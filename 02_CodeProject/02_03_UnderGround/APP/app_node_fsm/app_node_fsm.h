@@ -239,13 +239,7 @@ typedef struct {
     uint8_t            active_link_is_uplink; // 活动链路方向（1=上行，0=下行）
     uint8_t            hard_id;               // 节点硬件地址
 
-    // PRE_LINKED 状态相关
-    uint32_t           pre_linked_last_check_tick;  // 上次检查时刻（ms）
-    pre_linked_phase_t pre_linked_phase;            // 预链接子阶段
-    uint32_t           pre_phase_enter_tick;        // 进入子阶段时刻（ms）
-    uint8_t            self_reply_cur_is_f0;        // 当前发送的是 f0（1）还是 f1（0）
-    uint32_t           self_reply_next_bit_tick;    // 下一个码元切换时刻（ms）
-    uint8_t            pre_ack_retry_count;         // 预链接 ACK 重试次数
+    // PRE_LINKED 子状态数据已迁移至 app_scan_listen 模块
 } app_node_ctx_t;
 
 // ============================================================================

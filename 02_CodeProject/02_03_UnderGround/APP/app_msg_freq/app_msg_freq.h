@@ -111,6 +111,72 @@ uint8_t app_msg_freq_to_index(uint16_t f_hz);
  */
 bool app_msg_freq_is_valid(uint16_t f_hz);
 
+/* ============================================================================ */
+/* 频对管理                                                                     */
+/* ============================================================================ */
+
+/**
+ * @brief 上行链路频对结构体
+ * @details BFSK 调制使用两个频率表示 0 和 1
+ */
+typedef struct {
+    uint16_t f0_hz;  /*!< 频率0（Hz） */
+    uint16_t f1_hz;  /*!< 频率1（Hz） */
+} UplinkFreq_t;
+
+/**
+ * @brief 下行链路频对结构体
+ * @details BFSK 解调使用两个频率接收 0 和 1
+ */
+typedef struct {
+    uint16_t f0_hz;  /*!< 频率0（Hz） */
+    uint16_t f1_hz;  /*!< 频率1（Hz） */
+} DownlinkFreq_t;
+
+/**
+ * @brief 设置上行频对
+ * @param f0_hz 频率0（Hz）
+ * @param f1_hz 频率1（Hz）
+ * @return 0 = 成功，-1 = 频率无效
+ * @details 两个频率都必须在有效频点表内
+ */
+int32_t app_msg_freq_set_uplink(uint16_t f0_hz, uint16_t f1_hz);
+
+/**
+ * @brief 获取上行频对
+ * @param[out] p_freq 输出频对指针
+ * @return 0 = 成功，-1 = 参数无效或未设置
+ */
+int32_t app_msg_freq_get_uplink(UplinkFreq_t *p_freq);
+
+/**
+ * @brief 清除上行频对
+ * @details 设置为无效状态（都为 0）
+ */
+void app_msg_freq_clear_uplink(void);
+
+/**
+ * @brief 设置下行频对
+ * @param f0_hz 频率0（Hz）
+ * @param f1_hz 频率1（Hz）
+ * @return 0 = 成功，-1 = 频率无效
+ * @details 两个频率都必须在有效频点表内
+ */
+int32_t app_msg_freq_set_downlink(uint16_t f0_hz, uint16_t f1_hz);
+
+/**
+ * @brief 获取下行频对
+ * @param[out] p_freq 输出频对指针
+ * @return 0 = 成功，-1 = 参数无效或未设置
+ */
+int32_t app_msg_freq_get_downlink(DownlinkFreq_t *p_freq);
+
+/**
+ * @brief 清除下行频对
+ * @details 设置为无效状态（都为 0）
+ */
+void app_msg_freq_clear_downlink(void);
+
 #ifdef __cplusplus
 }
 #endif

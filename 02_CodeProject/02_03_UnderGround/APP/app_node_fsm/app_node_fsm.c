@@ -20,9 +20,6 @@
 // 扫频未启动标记
 #define APP_NODE_FSM_SWEEP_NOT_STARTED                (0U)
 
-// 预链接检查周期（ms）
-#define APP_NODE_FSM_PRE_LINKED_CHECK_INTERVAL_MS     (40U)
-
 // 槽点永不到达（无效值）
 #define APP_NODE_FSM_SLOT_NEVER_ARRIVE                (0xFFFFFFFFU)
 
@@ -95,7 +92,6 @@ static void _state_transition(node_state_t next_state, uint32_t now_tick);
 // ============================================================================
 
 static void _state_entry_boot(uint32_t now_tick);
-static void _state_entry_pre_linked(uint32_t now_tick);
 static void _state_entry_linked(uint32_t now_tick);
 static void _state_entry_sleep(uint32_t now_tick);
 static void _state_entry_fault(uint32_t now_tick);
@@ -197,7 +193,7 @@ static void _state_transition(node_state_t next_state, uint32_t now_tick)
         [NODE_SCAN_LISTEN]      = (state_entry_t)app_scan_listen_start,
         [NODE_SCAN]             = (state_entry_t)app_scan_start,
         [NODE_SCAN_WAIT_REPLY]  = (state_entry_t)app_scan_enter_wait_reply,
-        [NODE_PRE_LINKED]       = _state_entry_pre_linked,
+        [NODE_PRE_LINKED]       = app_scan_listen_enter_pre_linked,
         [NODE_LINKED]           = _state_entry_linked,
         [NODE_SLEEP]            = _state_entry_sleep,
         [NODE_FAULT]            = _state_entry_fault,
@@ -250,32 +246,6 @@ static void _state_entry_boot(uint32_t now_tick)
     bsw_adc_ringbuf_disable();
     mcal_timer_ic_stop(MCAL_TIMER_TIM1);
     bsw_led_set_state(LED_STATE_ALL_OFF);
-}
-
-/**
- * @brief PRE_LINKED 状态进入函数
- * @param now_tick 当前时刻（ms）
- * 
- * @details
- *  预链接状态：等待时间槽并回发频对
- *  - 启用 ADC 环形缓冲（监测总线）
- *  - 停止定时器输入捕获
- *  - 初始化子状态机参数
- *  - LED 显示预链接状态
- */
-static void _state_entry_pre_linked(uint32_t now_tick)
-{
-    bsw_adc_ringbuf_enable();
-    mcal_timer_ic_stop(MCAL_TIMER_TIM1);
-    
-    // 初始化预链接子状态机
-    s_ctx.pre_linked_last_check_tick = now_tick;
-    s_ctx.pre_linked_phase           = PRE_QUIET_OBSERVE;
-    s_ctx.pre_phase_enter_tick       = now_tick;
-    s_ctx.self_reply_cur_is_f0       = true;
-    s_ctx.pre_ack_retry_count        = 0;
-    
-    bsw_led_set_state(LED_STATE_PRELINK);
 }
 
 /**
@@ -403,50 +373,20 @@ static const phase_handler_t s_phase_handlers[] = {
  */
 static void _phase_quiet_observe(uint32_t now_tick)
 {
-    // 周期性检测总线信号
-    if ((now_tick - s_ctx.pre_linked_last_check_tick) >= APP_NODE_FSM_PRE_LINKED_CHECK_INTERVAL_MS)
+    /* 观察、避让、槽点到期后配置发射机，全部由监听模块完成 */
+    PreLinkedEvent_t event = app_scan_listen_pre_run_quiet_observe(now_tick,
+                                                                   s_ctx.uplink_freq.f0_hz,
+                                                                   s_ctx.uplink_freq.f1_hz);
+
+    /* 状态机只负责状态跳转：检测到他人应答 → 清频对，回到 SCAN_LISTEN */
+    if (event == PRE_EVENT_DETECTED_OTHERS)
     {
-        s_ctx.pre_linked_last_check_tick = now_tick;
-        
-        uint32_t rms_sq = bsw_adc_ringbuf_calc_rms_sq();
-        if (rms_sq > BSW_ADC_RINGBUF_SIGNAL_THRESHOLD)
-        {
-            // 检测到别人应答，退让重新扫频
-            s_ctx.uplink_freq.f0_hz  = FREQ_NOT_LOCKED;
-            s_ctx.uplink_freq.f1_hz  = FREQ_NOT_LOCKED;
-            s_ctx.sweep_result.f0_hz = FREQ_NOT_LOCKED;
-            s_ctx.sweep_result.f1_hz = FREQ_NOT_LOCKED;
-            _state_transition(NODE_SCAN_LISTEN, now_tick);
-            return;
-        }
+        s_ctx.uplink_freq.f0_hz  = FREQ_NOT_LOCKED;
+        s_ctx.uplink_freq.f1_hz  = FREQ_NOT_LOCKED;
+        s_ctx.sweep_result.f0_hz = FREQ_NOT_LOCKED;
+        s_ctx.sweep_result.f1_hz = FREQ_NOT_LOCKED;
+        _state_transition(NODE_SCAN_LISTEN, now_tick);
     }
-
-    // 计算自己的时间槽
-    uint32_t my_slot_offset = bsw_node_id_get_reply_delay_ms();
-    if (my_slot_offset == BSW_NODE_ID_SLOT_INVALID)
-    {
-        my_slot_offset = PRE_QUIET_OBSERVE_MAX_MS;
-    }
-
-    // 检查是否到达时间槽
-    uint32_t since_state_enter = (uint32_t)(now_tick - s_ctx.state_enter_tick);
-    if (since_state_enter < my_slot_offset
-        && since_state_enter < PRE_QUIET_OBSERVE_MAX_MS)
-    {
-        return;
-    }
-
-    // 槽点到期，开始回发频对
-    bsw_adc_ringbuf_disable();
-    
-    (void)bsw_ad9833_set_freq(BSW_AD9833_REG_0, s_ctx.uplink_freq.f0_hz);
-    (void)bsw_ad9833_set_freq(BSW_AD9833_REG_1, s_ctx.uplink_freq.f1_hz);
-    (void)bsw_ad9833_select(BSW_AD9833_REG_0);
-
-    s_ctx.pre_linked_phase         = PRE_SELF_REPLY;
-    s_ctx.pre_phase_enter_tick     = now_tick;
-    s_ctx.self_reply_cur_is_f0     = true;
-    s_ctx.self_reply_next_bit_tick = now_tick + PRE_BFSK_BIT_PERIOD_MS;
 }
 
 /**
@@ -462,7 +402,7 @@ static void _phase_quiet_observe(uint32_t now_tick)
 static void _phase_self_reply(uint32_t now_tick)
 {
     // 检查是否发送完成
-    if ((now_tick - s_ctx.pre_phase_enter_tick) >= PRE_REPLY_DURATION_MS)
+    if (app_scan_listen_pre_phase_elapsed(now_tick) >= PRE_REPLY_DURATION_MS)
     {
         // 2s 发送完毕，进入 PHASE3 等待 ACK
         (void)bsw_ad9833_sleep(true);
@@ -474,29 +414,19 @@ static void _phase_self_reply(uint32_t now_tick)
                             s_ctx.hard_id,
                             now_tick);  /* 传入系统时刻 */
         
-        s_ctx.pre_linked_phase     = PRE_WAIT_ACK;
-        s_ctx.pre_phase_enter_tick = now_tick;
+        app_scan_listen_pre_set_phase(PRE_WAIT_ACK, now_tick);
         return;
     }
     
     // 检查是否到达下一个码元切换时刻
-    if ((int32_t)(now_tick - s_ctx.self_reply_next_bit_tick) < 0)
+    if (!app_scan_listen_pre_bit_toggle_due(now_tick))
     {
         return;
     }
     
-    // 切换频率
-    if (s_ctx.self_reply_cur_is_f0)
-    {
-        (void)bsw_ad9833_select(BSW_AD9833_REG_1);
-        s_ctx.self_reply_cur_is_f0 = false;
-    }
-    else
-    {
-        (void)bsw_ad9833_select(BSW_AD9833_REG_0);
-        s_ctx.self_reply_cur_is_f0 = true;
-    }
-    s_ctx.self_reply_next_bit_tick = now_tick + PRE_BFSK_BIT_PERIOD_MS;
+    // 切换频率（f0 ↔ f1）
+    bool is_f0 = app_scan_listen_pre_toggle_bit(now_tick);
+    (void)bsw_ad9833_select(is_f0 ? BSW_AD9833_REG_0 : BSW_AD9833_REG_1);
 }
 
 /**
@@ -562,20 +492,15 @@ static void _phase_wait_ack(uint32_t now_tick)
     {
         bsw_bfsk_demod_stop();
         
-        if (s_ctx.pre_ack_retry_count < PRE_ACK_MAX_RETRY)
+        if (app_scan_listen_pre_try_retry())
         {
-            s_ctx.pre_ack_retry_count++;
-            
             // 重新发送频对
             (void)bsw_ad9833_sleep(false);
             (void)bsw_ad9833_set_freq(BSW_AD9833_REG_0, s_ctx.uplink_freq.f0_hz);
             (void)bsw_ad9833_set_freq(BSW_AD9833_REG_1, s_ctx.uplink_freq.f1_hz);
             (void)bsw_ad9833_select(BSW_AD9833_REG_0);
             
-            s_ctx.pre_linked_phase         = PRE_SELF_REPLY;
-            s_ctx.pre_phase_enter_tick     = now_tick;
-            s_ctx.self_reply_cur_is_f0     = true;
-            s_ctx.self_reply_next_bit_tick = now_tick + PRE_BFSK_BIT_PERIOD_MS;
+            app_scan_listen_pre_set_phase(PRE_SELF_REPLY, now_tick);
         }
         else
         {
@@ -787,7 +712,13 @@ static void _state_run_scan_wait_reply(uint32_t now_tick)
  */
 static void _state_run_pre_linked(uint32_t now_tick)
 {
-    phase_handler_t h = s_phase_handlers[s_ctx.pre_linked_phase];
+    pre_linked_phase_t phase = app_scan_listen_pre_get_phase();
+    if (phase >= (sizeof(s_phase_handlers) / sizeof(s_phase_handlers[0])))
+    {
+        return;
+    }
+    
+    phase_handler_t h = s_phase_handlers[phase];
     if (h != NULL)
     {
         h(now_tick);

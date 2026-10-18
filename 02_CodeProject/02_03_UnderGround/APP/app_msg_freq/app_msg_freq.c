@@ -99,3 +99,109 @@ bool app_msg_freq_is_valid(uint16_t f_hz)
     /* 校验频点是否在有效频点表内 */
     return (app_msg_freq_to_index(f_hz) != APP_MSG_FREQ_INVALID_INDEX);
 }
+
+/* ============================================================================ */
+/* 频对管理 - 静态存储                                                           */
+/* ============================================================================ */
+
+/**
+ * @brief 上行链路频对缓存
+ * @details 初始化为无效状态（0, 0）
+ */
+static UplinkFreq_t s_uplink_freq = {
+    .f0_hz = 0,
+    .f1_hz = 0,
+};
+
+/**
+ * @brief 下行链路频对缓存
+ * @details 初始化为无效状态（0, 0）
+ */
+static DownlinkFreq_t s_downlink_freq = {
+    .f0_hz = 0,
+    .f1_hz = 0,
+};
+
+/* ============================================================================ */
+/* 上行频对管理接口                                                              */
+/* ============================================================================ */
+
+int32_t app_msg_freq_set_uplink(uint16_t f0_hz, uint16_t f1_hz)
+{
+    /* 校验两个频率都在有效范围内 */
+    if (!app_msg_freq_is_valid(f0_hz) || !app_msg_freq_is_valid(f1_hz))
+    {
+        return -1;
+    }
+
+    s_uplink_freq.f0_hz = f0_hz;
+    s_uplink_freq.f1_hz = f1_hz;
+
+    return 0;
+}
+
+int32_t app_msg_freq_get_uplink(UplinkFreq_t *p_freq)
+{
+    if (p_freq == NULL)
+    {
+        return -1;
+    }
+
+    /* 检查是否已设置（不为 0） */
+    if (s_uplink_freq.f0_hz == 0 || s_uplink_freq.f1_hz == 0)
+    {
+        return -1;
+    }
+
+    *p_freq = s_uplink_freq;
+
+    return 0;
+}
+
+void app_msg_freq_clear_uplink(void)
+{
+    s_uplink_freq.f0_hz = 0;
+    s_uplink_freq.f1_hz = 0;
+}
+
+/* ============================================================================ */
+/* 下行频对管理接口                                                              */
+/* ============================================================================ */
+
+int32_t app_msg_freq_set_downlink(uint16_t f0_hz, uint16_t f1_hz)
+{
+    /* 校验两个频率都在有效范围内 */
+    if (!app_msg_freq_is_valid(f0_hz) || !app_msg_freq_is_valid(f1_hz))
+    {
+        return -1;
+    }
+
+    s_downlink_freq.f0_hz = f0_hz;
+    s_downlink_freq.f1_hz = f1_hz;
+
+    return 0;
+}
+
+int32_t app_msg_freq_get_downlink(DownlinkFreq_t *p_freq)
+{
+    if (p_freq == NULL)
+    {
+        return -1;
+    }
+
+    /* 检查是否已设置（不为 0） */
+    if (s_downlink_freq.f0_hz == 0 || s_downlink_freq.f1_hz == 0)
+    {
+        return -1;
+    }
+
+    *p_freq = s_downlink_freq;
+
+    return 0;
+}
+
+void app_msg_freq_clear_downlink(void)
+{
+    s_downlink_freq.f0_hz = 0;
+    s_downlink_freq.f1_hz = 0;
+}
