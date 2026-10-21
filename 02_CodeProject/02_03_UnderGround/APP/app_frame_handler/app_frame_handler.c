@@ -55,6 +55,7 @@
 #include "bsw_node_id.h"
 #include "app_sensor.h"
 #include "app_msg_send.h"
+#include "app_msg_freq.h"
 #include "app_link.h"
 #include "app_node_fsm.h"
 
@@ -234,6 +235,7 @@ static frame_handler_ret_t _handle_alarm_link_fail(const proto_frame_t *frame,
 
 /* 通用辅助函数 */
 static bool _is_ack_frame(const proto_frame_t *p_frame);
+static bool _is_handshake_reply_frame(const proto_frame_t *p_frame);
 static frame_handler_ret_t _send_frames(const proto_frame_t *p_frames, uint8_t count);
 static void _make_ack_frame(const proto_frame_t *req_frame, proto_frame_t *p_ack_frame);
 static void _make_nack_frame(const proto_frame_t *req_frame,
@@ -310,6 +312,15 @@ static const AlarmHandlerEntry_t s_alarm_handler_table[] =
 
 #define ALARM_HANDLER_TABLE_SIZE  (sizeof(s_alarm_handler_table) / sizeof(s_alarm_handler_table[0]))
 
+/* ========== 模块私有状态 ========== */
+
+/**
+ * @brief 本次 dispatch 的系统时刻（ms）
+ * @details 由各处理函数共享读取。之所以不逐个加 now_tick 形参：
+ *          处理函数走函数表分发，签名必须统一，改一个就要改全部。
+ */
+static uint32_t s_now_tick = 0;
+
 /* ========== 公共 API 实现 ========== */
 
 void app_frame_handler_init(void)
@@ -317,12 +328,16 @@ void app_frame_handler_init(void)
     /* 当前无需要初始化的内容（各 BSW 模块自己负责 init）*/
 }
 
-frame_handler_ret_t app_frame_handler_dispatch(const proto_frame_t *frame)
+frame_handler_ret_t app_frame_handler_dispatch(const proto_frame_t *frame,
+                                              uint32_t now_tick)
 {
     if (frame == NULL)
     {
         return FRAME_HANDLER_ERR_PARAM;
     }
+
+    /* 记录本次分发时刻，供各处理函数读取 */
+    s_now_tick = now_tick;
     
     /* 地址过滤：
      * 1. 目的地址 == 本机地址（单播）
@@ -883,18 +898,16 @@ static frame_handler_ret_t _handle_ask_nack(const proto_frame_t *frame,
  * 井上在扫频后确定通信频点，但不知道中继的地址，所以用广播地址发送 FREQ_PAIR。
  * 井下中继接收到此帧后：
  * 1. 提取源地址（SRC）和频点信息（f0_hz, f1_hz）
- * 2. 比较 SRC 与本机地址：
- *    - SRC > 本机地址 → SRC 是下级节点（向下通信）
- *    - SRC < 本机地址 → SRC 是上级节点（向上通信）
- * 3. 保存频点和节点关系，后续用此频点与该节点通信
+ * 2. 比较 SRC 与本机地址（地址越小越靠井上）：
+ *    - SRC > 本机地址 → SRC 是下级节点，存为下行频对 + 下级地址
+ *    - SRC < 本机地址 → SRC 是上级节点，存为上行频对 + 上级地址
+ * 3. 只有处于 SCAN_LISTEN（被动监听方）才回复同帧，把自己的地址回传给扫频方
  */
 static frame_handler_ret_t _handle_ask_freq_pair(const proto_frame_t *frame,
                                                   proto_frame_t *p_reply_buf,
                                                   uint8_t *p_reply_count)
 {
-    (void)p_reply_buf;
-    
-    /* 无需回复 */
+    /* 默认不回复，是否回复由下面的状态判定决定 */
     *p_reply_count = 0;
     
     /* 检查载荷长度：必须至少 4 字节（f0_hz(2) + f1_hz(2)） */
@@ -913,24 +926,52 @@ static frame_handler_ret_t _handle_ask_freq_pair(const proto_frame_t *frame,
     /* 获取本机地址 */
     uint8_t local_addr = bsw_node_id_get();
     
-    /* 比较地址确定节点关系并保存到 app_link */
+    /* 比较地址确定节点关系：保存频点 + 学习邻居地址 */
     if (peer_addr > local_addr)
     {
-        /* peer_addr > local_addr：peer 是下级节点（井上 -> 井下） */
-        app_link_set_downlink(peer_addr, f0_hz, f1_hz);
+        /* peer 是下级节点：该频对用于向下通信 */
+        app_msg_freq_set_downlink(f0_hz, f1_hz);
+        bsw_node_id_set_downstream(peer_addr);
     }
     else if (peer_addr < local_addr)
     {
-        /* peer_addr < local_addr：peer 是上级节点（井下 -> 井上） */
-        app_link_set_uplink(peer_addr, f0_hz, f1_hz);
+        /* peer 是上级节点：该频对用于向上通信 */
+        app_msg_freq_set_uplink(f0_hz, f1_hz);
+        bsw_node_id_set_upstream(peer_addr);
     }
-    /* else: peer_addr == local_addr，这不应该发生 */
-    
-    /* 为什么：通知状态机有新的频点对可用 */
-    /* 状态机根据当前状态决定是否进入 LINKED 或更新频点 */
-    /* 频点已由 app_link 保存，状态机只需处理状态转换逻辑 */
-    uint32_t now_tick = HAL_GetTick();
-    app_node_fsm_on_freq_pair_received(peer_addr, now_tick);
+    /* else: peer_addr == local_addr，这不应该发生，忽略 */
+
+    /* 是否回复：完全由状态机当前状态决定
+     *
+     * SCAN_LISTEN → 回复。本机是被动监听方，上级扫频后广播 ASK_FREQ_PAIR，
+     *               但它还不知道本机地址，必须靠这帧回传 SRC 才能完成寻址。
+     * SCAN / SCAN_WAIT_REPLY → 不回复。本机是扫频方，收到的正是对方的回复帧，
+     *               再回一次就会在总线上形成无限往复。
+     * PRE_LINKED → 不回复。WAIT_ACK 子阶段已在 app_scan_listen 内联收下该帧
+     *               并自行回复，这里再回就是重复帧。
+     * LINKED / 其他 → 不回复。握手期该帧是广播，所有 LINKED 节点都回复会撞车；
+     *               此时频点与地址已协商完成，本函数只做刷新。
+     */
+    if (app_node_fsm_get_state() == NODE_SCAN_LISTEN)
+    {
+        proto_frame_t *p_reply = &p_reply_buf[0];
+        p_reply->addr.dst          = peer_addr;      /* 回给发送方 */
+        p_reply->addr.src          = local_addr;     /* 对方靠这个字段学到本机地址 */
+        p_reply->type_info.type    = PROTO_TYPE_ASK;
+        p_reply->type_info.msg_num = PROTO_ASK_FREQ_PAIR;
+        p_reply->seq               = frame->seq;
+        p_reply->payload_len       = 4;
+        /* 原样回传频对：对方要拿它做精确比对来确认"这帧是回给我的" */
+        p_reply->payload[0] = frame->payload[0];
+        p_reply->payload[1] = frame->payload[1];
+        p_reply->payload[2] = frame->payload[2];
+        p_reply->payload[3] = frame->payload[3];
+
+        *p_reply_count = 1;
+    }
+
+    /* 通知状态机：频点已刷新，由其根据当前状态决定是否进入 LINKED */
+    app_node_fsm_on_freq_pair_received(peer_addr, s_now_tick);
     
     return FRAME_HANDLER_OK;
 }
@@ -1111,6 +1152,28 @@ static bool _is_ack_frame(const proto_frame_t *p_frame)
 }
 
 /**
+ * @brief 判断是否为建链握手回复帧（ASK_FREQ_PAIR）
+ * @param p_frame 待判断的帧
+ * @return true = 握手回复帧，应走"发完即走"通道
+ *
+ * @details
+ * 为什么握手回复帧不能走带重传的通道：
+ * 1. 扫频方收到回复后只学地址、不再回 ACK，所以这帧永远等不到确认；
+ * 2. 走 app_msg_send_frame() 会占着发送缓冲区按 5s 超时重发 3 次，
+ *    而此时本节点已经转入 LINKED 开始正常业务，重发会持续干扰链路 15 秒。
+ */
+static bool _is_handshake_reply_frame(const proto_frame_t *p_frame)
+{
+    if (p_frame == NULL)
+    {
+        return false;
+    }
+
+    return (p_frame->type_info.type == PROTO_TYPE_ASK)
+           && (p_frame->type_info.msg_num == PROTO_ASK_FREQ_PAIR);
+}
+
+/**
  * @brief 发送多个回复帧（智能选择发送方式）
  * @param p_frames 帧数组
  * @param count 帧数量
@@ -1139,9 +1202,9 @@ static frame_handler_ret_t _send_frames(const proto_frame_t *p_frames, uint8_t c
     {
         msg_send_ret_t send_ret;
         
-        if (_is_ack_frame(&p_frames[i]))
+        if (_is_ack_frame(&p_frames[i]) || _is_handshake_reply_frame(&p_frames[i]))
         {
-            /* ACK/NACK 帧：直接发送，不等待对方确认 */
+            /* ACK/NACK 与握手回复帧：直接发送，不等待对方确认 */
             send_ret = app_msg_send_ack(&p_frames[i]);
         }
         else

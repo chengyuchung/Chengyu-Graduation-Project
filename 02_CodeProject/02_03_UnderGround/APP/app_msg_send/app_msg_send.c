@@ -23,6 +23,7 @@
 #include "app_msg_send.h"
 #include "bsw_proto.h"
 #include "bsw_bfsk_mod.h"
+#include "app_msg_freq.h"   /* 频点唯一权威源 + APP_MSG_FREQ_BIT_PERIOD_MS */
 #include <string.h>
 
 /* ========== 私有类型定义 ========== */
@@ -84,6 +85,37 @@ static void msg_send_clear_buffer(void)
 }
 
 /**
+ * @brief 装载发送方向频点到调制器
+ * @return msg_send_ret_t - MSG_SEND_OK 表示装载成功
+ *
+ * @details
+ * 为什么每次发送前都必须装载：
+ * 1. bsw_bfsk_mod_send() 只校验 data/len 和调制器状态，不校验 bit_period_ms。
+ *    若从未调用过 set_freq，码元周期为 0，整帧会在一个 tick 内瞬间发完，
+ *    空中波形完全错误，对端永远解不出来。
+ * 2. 频点唯一权威源是 app_msg_freq；中继节点的上/下行频对不同，
+ *    且收/发方向相互独立（可以收下行、发上行），每次发送前按
+ *    发送方向重新装载，才不会用错频对。
+ */
+static msg_send_ret_t msg_send_load_freq(void)
+{
+    /* 发送用发侧频对 */
+    const app_freq_pair_t *p_freq = app_msg_freq_tx_pair();
+
+    /* 频点未锁定：物理层无载波可用，直接拒绍发送 */
+    if (!app_msg_freq_is_locked(p_freq))
+    {
+        return MSG_SEND_ERR_MOD_FAIL;
+    }
+
+    bsw_bfsk_mod_ret_t ret = bsw_bfsk_mod_set_freq(p_freq->f0_hz,
+                                                   p_freq->f1_hz,
+                                                   APP_MSG_FREQ_BIT_PERIOD_MS);
+
+    return (ret == BSW_BFSK_MOD_OK) ? MSG_SEND_OK : MSG_SEND_ERR_MOD_FAIL;
+}
+
+/**
  * @brief 将协议帧打包并发送到调制器
  * @param p_frame 待发送的帧
  * @return msg_send_ret_t - MSG_SEND_OK 表示发送成功
@@ -119,6 +151,12 @@ static msg_send_ret_t msg_send_pack_and_send(const proto_frame_t *p_frame)
     }
     
     /* 为什么：调用调制器的发送函数，注意参数类型的匹配 */
+    /* 为什么：先装载频点（含码元周期），再交给调制器发送 */
+    if (msg_send_load_freq() != MSG_SEND_OK)
+    {
+        return MSG_SEND_ERR_MOD_FAIL;
+    }
+
     bsw_bfsk_mod_ret_t mod_ret = bsw_bfsk_mod_send(
         s_tx_buffer.packed_buf,
         s_tx_buffer.packed_len
@@ -207,6 +245,12 @@ msg_send_ret_t app_msg_send_ack(const proto_frame_t *p_frame)
     }
     
     /* 为什么：调用调制器发送，发完即走，不保存到缓冲区 */
+    /* 为什么：先装载频点，再发完即走，不保存到缓冲区 */
+    if (msg_send_load_freq() != MSG_SEND_OK)
+    {
+        return MSG_SEND_ERR_MOD_FAIL;
+    }
+
     bsw_bfsk_mod_ret_t mod_ret = bsw_bfsk_mod_send(tx_buf, (uint16_t)tx_len);
     
     if (mod_ret != BSW_BFSK_MOD_OK)
@@ -261,7 +305,12 @@ void app_msg_send_notify_nack(uint8_t seq)
     /* 匹配 - 触发重传（如未达到最大次数） */
     if (s_tx_buffer.retry_count < MSG_SEND_MAX_RETRY)
     {
-        /* 为什么：立即重传打包后的字节流 */
+        /* 为什么：重传与首发走同一条物理层配置路径 */
+        if (msg_send_load_freq() != MSG_SEND_OK)
+        {
+            return;
+        }
+
         bsw_bfsk_mod_ret_t mod_ret = bsw_bfsk_mod_send(
             s_tx_buffer.packed_buf,
             s_tx_buffer.packed_len
@@ -311,7 +360,12 @@ void app_msg_send_tick(uint32_t now_tick)
         /* 超时 */
         if (s_tx_buffer.retry_count < MSG_SEND_MAX_RETRY)
         {
-            /* 为什么：还可以重传，直接重发打包好的字节流 */
+            /* 为什么：重传前重新装载频点，避免用错链路方向 */
+            if (msg_send_load_freq() != MSG_SEND_OK)
+            {
+                return;
+            }
+
             bsw_bfsk_mod_ret_t mod_ret = bsw_bfsk_mod_send(
                 s_tx_buffer.packed_buf,
                 s_tx_buffer.packed_len

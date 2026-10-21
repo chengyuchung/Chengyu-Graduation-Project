@@ -34,7 +34,7 @@
  *   // 此函数内部完成：业务处理 → 组装回复帧 → 发送 → 返回
  *   proto_frame_t frame;
  *   proto_rx_take_frame(&frame);
- *   frame_handler_ret_t ret = app_frame_handler_dispatch(&frame);
+ *   frame_handler_ret_t ret = app_frame_handler_dispatch(&frame, now_tick);
  */
 
 #ifndef APP_FRAME_HANDLER_H
@@ -67,11 +67,16 @@ void app_frame_handler_init(void);
 
 /**
  * @brief   分发帧到对应处理函数
- * @param   frame  待处理的帧对象
+ * @param   frame     待处理的帧对象
+ * @param   now_tick  当前系统时刻（ms）
  * @return  处理结果
  * @note    根据 frame->type_info.type 分发到具体处理函数
+ * @note    为什么时刻由调用方传入：全工程统一约定时基由最外层注入，
+ *          这样 HAL_GetTick 与 FreeRTOS xTaskGetTickCount 可以一处切换，
+ *          帧处理器内部不得自行取时基
  */
-frame_handler_ret_t app_frame_handler_dispatch(const proto_frame_t *frame);
+frame_handler_ret_t app_frame_handler_dispatch(const proto_frame_t *frame,
+                                              uint32_t now_tick);
 
 #ifdef __cplusplus
 }

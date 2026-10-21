@@ -31,6 +31,10 @@
 #include "bsw_led.h"         /* LED 指示 */
 #include "bsw_ad9833.h"      /* DDS 发射频率配置 */
 #include "bsw_node_id.h"     /* 应答时间槽 */
+#include "bsw_bfsk_demod.h"  /* BFSK 解调器 */
+#include "bsw_bfsk_mod.h"    /* 调制器状态查询（等回复帧发完）*/
+#include "app_msg_send.h"    /* 发送握手回复帧 */
+#include "bsw_proto.h"       /* 协议层接口 */
 #include <string.h>
 
 /* ============================================================================ */
@@ -151,6 +155,12 @@ static struct
     bool               self_reply_cur_is_f0;       /* 标志：当前发送 f0（true）还是 f1（false） */
     uint32_t           self_reply_next_bit_tick;   /* 下一个码元切换时刻（ms），SELF_REPLY 用 */
     uint8_t            pre_ack_retry_count;        /* ACK 重试计数，WAIT_ACK 用 */
+
+    /* 握手收尾（WAIT_ACK 专用）
+     * 为什么需要粘滞标志：帧已被 proto_rx_take_frame() 取走，下一 tick 不会再
+     * 进入同一个分支，所以"已确认、只等发完"这个中间态必须自己记住。*/
+    bool               wait_ack_link_ready;        /* 频对已校验、回复帧已发出 */
+    uint32_t           wait_ack_tx_done_deadline;  /* 等调制器回 IDLE 的截止时刻（ms）*/
 } s_ctx = {0};
 
 /* ============================================================================ */
@@ -206,6 +216,9 @@ static void _update_amp_table(uint8_t idx, uint16_t amplitude)
  *   - 70% 门限：过滤掉幅值差距太大的频点（可能是干扰）
  *   - 幅值相近原则：表明这两个频点来自同一信号源（双频 BFSK）
  *   - 最小间隔 150Hz：保证两个频点在频域可清晰区分
+ *   - 幅值只决定"选哪一对"，不决定 f0/f1 的命名；命名恒按频率高低
+ *     （f0 = 低频点 = bit0，f1 = 高频点 = bit1），与调制/解调层约定一致。
+ *     若按幅值命名，当高幅值频点恰为高频时 f0 > f1，解调 bit 流将整体反相。
  * 
  * @note
  *   - 调用方：app_node_fsm 主任务（不从 ISR 调用）
@@ -287,17 +300,12 @@ static int32_t _select_freq_pair(uint16_t *p_out_f0, uint16_t *p_out_f1)
             {
                 best_amp_diff = amp_diff;
                 
-                /* f0 为幅值较大的，f1 为幅值较小的 */
-                if (amp_a >= amp_b)
-                {
-                    best_f0_idx = idx_a;
-                    best_f1_idx = idx_b;
-                }
-                else
-                {
-                    best_f0_idx = idx_b;
-                    best_f1_idx = idx_a;
-                }
+                /* f0/f1 一律按频率高低命名，不得按幅值命名：
+                 * bsw_bfsk_mod / bsw_bfsk_demod 约定 f0 = 低频点 = bit0，
+                 * f1 = 高频点 = bit1；索引与频率单调对应，比较索引即可。
+                 * 幅值仅用于决定"选哪一对"，不参与命名。 */
+                best_f0_idx = (idx_a < idx_b) ? idx_a : idx_b;
+                best_f1_idx = (idx_a < idx_b) ? idx_b : idx_a;
             }
         }
     }
@@ -385,6 +393,55 @@ int32_t app_scan_listen_select_freq_pair(uint16_t *p_out_f0, uint16_t *p_out_f1)
     return _select_freq_pair(p_out_f0, p_out_f1);
 }
 
+void app_scan_listen_on_freq_detected(uint16_t f_hz, uint16_t amplitude, uint32_t now_tick)
+{
+    uint8_t idx = app_msg_freq_to_index(f_hz);
+    if (idx == APP_MSG_FREQ_INVALID_INDEX)
+    {
+        return;
+    }
+
+    _update_amp_table(idx, amplitude);
+
+    /* 首次命中才启动 850ms 会话倒计时，之后的命中只累积幅度 */
+    if (s_ctx.start_tick == SWEEP_NOT_STARTED)
+    {
+        s_ctx.start_tick   = now_tick;
+        s_ctx.timeout_tick = now_tick + SWEEP_SESSION_TIMEOUT_MS;
+    }
+}
+
+ScanListenEvent_t app_scan_listen_run(uint32_t now_tick,
+                                      uint16_t *p_f0_hz,
+                                      uint16_t *p_f1_hz)
+{
+    if (p_f0_hz == NULL || p_f1_hz == NULL)
+    {
+        return SCAN_LISTEN_EVENT_NONE;
+    }
+
+    if (s_ctx.start_tick == SWEEP_NOT_STARTED)
+    {
+        return SCAN_LISTEN_EVENT_NONE;
+    }
+
+    if ((uint32_t)(now_tick - s_ctx.start_tick) < SWEEP_SESSION_TIMEOUT_MS)
+    {
+        return SCAN_LISTEN_EVENT_NONE;
+    }
+
+    /* 会话结束：先复位计时，无论决选成败，下一轮都要从首次命中重新计时 */
+    s_ctx.start_tick   = SWEEP_NOT_STARTED;
+    s_ctx.timeout_tick = SWEEP_NOT_STARTED;
+
+    if (_select_freq_pair(p_f0_hz, p_f1_hz) == 0)
+    {
+        return SCAN_LISTEN_EVENT_PAIR_SELECTED;
+    }
+
+    return SCAN_LISTEN_EVENT_SELECT_FAILED;
+}
+
 /* ============================================================================ */
 /* 预链接状态机 API 实现                                                        */
 /* ============================================================================ */
@@ -446,6 +503,9 @@ void app_scan_listen_pre_set_phase(pre_linked_phase_t phase, uint32_t now_tick)
 {
     s_ctx.pre_linked_phase     = phase;
     s_ctx.pre_phase_enter_tick = now_tick;
+
+    /* 阶段切换一律清除握手收尾标志（重发路径不能残留上一轮的中间态）*/
+    s_ctx.wait_ack_link_ready = false;
     
     /* 进入 SELF_REPLY：从 f0 开始，下一个码元周期后切换 */
     if (phase == PRE_SELF_REPLY)
@@ -589,4 +649,179 @@ PreLinkedEvent_t app_scan_listen_pre_run_quiet_observe(uint32_t now_tick,
     app_scan_listen_pre_set_phase(PRE_SELF_REPLY, now_tick);
 
     return PRE_EVENT_SLOT_REACHED;
+}
+
+/**
+ * @brief 运行预链接 SELF_REPLY 子阶段（完整逻辑）
+ */
+PreLinkedEvent_t app_scan_listen_pre_run_self_reply(uint32_t now_tick,
+                                                    uint16_t f0_hz,
+                                                    uint16_t f1_hz,
+                                                    uint8_t  hard_id)
+{
+    /* 检查是否发送完成 */
+    if (app_scan_listen_pre_phase_elapsed(now_tick) >= PRE_REPLY_DURATION_MS)
+    {
+        /* 发送完毕：停止发射，启动解调器监听 ACK，进入 WAIT_ACK */
+        (void)bsw_ad9833_sleep(true);
+
+        bsw_bfsk_demod_start(f0_hz,
+                             f1_hz,
+                             PRE_BFSK_BIT_PERIOD_MS,
+                             PRE_ACK_TIMEOUT_MS,
+                             hard_id,
+                             now_tick);
+
+        app_scan_listen_pre_set_phase(PRE_WAIT_ACK, now_tick);
+        return PRE_EVENT_SEND_COMPLETE;
+    }
+    
+    /* 检查是否到达下一个码元切换时刻 */
+    if (!app_scan_listen_pre_bit_toggle_due(now_tick))
+    {
+        return PRE_EVENT_NONE;
+    }
+    
+    /* 切换频率（f0 ↔ f1） */
+    bool is_f0 = app_scan_listen_pre_toggle_bit(now_tick);
+    (void)bsw_ad9833_select(is_f0 ? BSW_AD9833_REG_0 : BSW_AD9833_REG_1);
+    
+    return PRE_EVENT_NONE;
+}
+
+/**
+ * @brief 回复 ASK_FREQ_PAIR 帧（原样回传频对，交换地址）
+ * @param p_req 上级发来的 ASK_FREQ_PAIR 帧
+ *
+ * @details
+ *  为什么必须回这一帧：上级扫频时用的是广播地址，它根本不知道本机地址。
+ *  本帧的 SRC 字段就是本机地址的唯一传递途径，上级收到后才能存为下级地址。
+ *  频对原样回传，让上级能用精确比对确认"这帧确实是回给我的"。
+ *
+ * @note 走 app_msg_send_ack() 通道：发完即走。上级不会再给这帧回 ACK，
+ *       若走带重传的通道会白白占用发送缓冲区并重发 3 次，干扰已建立的链路。
+ */
+static void _reply_ask_freq_pair(const proto_frame_t *p_req)
+{
+    proto_frame_t reply;
+
+    reply.addr.dst           = p_req->addr.src;   /* 回给上级 */
+    reply.addr.src           = bsw_node_id_get(); /* 上级靠这个字段学到本机地址 */
+    reply.type_info.type     = PROTO_TYPE_ASK;
+    reply.type_info.msg_num  = PROTO_ASK_FREQ_PAIR;
+    reply.seq                = p_req->seq;
+    reply.payload_len        = 4;
+    reply.payload[0]         = p_req->payload[0];
+    reply.payload[1]         = p_req->payload[1];
+    reply.payload[2]         = p_req->payload[2];
+    reply.payload[3]         = p_req->payload[3];
+
+    (void)app_msg_send_ack(&reply);
+}
+
+/**
+ * @brief 运行预链接 WAIT_ACK 子阶段（完整逻辑）
+ */
+PreLinkedEvent_t app_scan_listen_pre_run_wait_ack(uint32_t now_tick,
+                                                  uint16_t f0_hz,
+                                                  uint16_t f1_hz)
+{
+    /* 握手已确认，回复帧已发出：只等调制器把它发完。
+     * 为什么必须等：LINKED 入口会立即启动解调器并操作 AD9833，
+     * 若功放还在发帧，两边抢同一颗 DDS，链路第一帧必然损坏。
+     * 减法用有符号比较，避免 tick 回绕误判。*/
+    if (s_ctx.wait_ack_link_ready)
+    {
+        bool tx_done = (bsw_bfsk_mod_get_state() == BSW_BFSK_MOD_IDLE);
+        bool expired = ((int32_t)(now_tick - s_ctx.wait_ack_tx_done_deadline) >= 0);
+
+        if (tx_done || expired)
+        {
+            s_ctx.wait_ack_link_ready = false;
+            return PRE_EVENT_ACK_RECEIVED;
+        }
+        return PRE_EVENT_NONE;
+    }
+
+    bsw_bfsk_demod_state_t demod_state = bsw_bfsk_demod_get_state();
+    
+    if (demod_state == BSW_BFSK_DEMOD_DONE_OK)
+    {
+        bsw_bfsk_demod_result_t demod_result;
+        if (bsw_bfsk_demod_take_result(&demod_result, now_tick) == BSW_BFSK_DEMOD_OK)
+        {
+            /* 初始化协议接收器（首次） */
+            static bool s_proto_rx_initialized = false;
+            if (!s_proto_rx_initialized)
+            {
+                proto_rx_init(bsw_node_id_get());
+                s_proto_rx_initialized = true;
+            }
+            
+            /* 把 bit 流喂给协议层 */
+            proto_rx_feed_bits(demod_result.bit_buf, demod_result.bit_count);
+            
+            /* 检查是否有解析好的帧 */
+            if (proto_rx_get_state() == PROTO_RX_DONE)
+            {
+                proto_frame_t frame;
+                if (proto_rx_take_frame(&frame) == PROTO_ERR_OK)
+                {
+                    /* 检查是否是 ACK 帧（ASK_FREQ_PAIR: type=0x2, msg_num=0xC） */
+                    if (frame.type_info.type == PROTO_TYPE_ASK 
+                        && frame.type_info.msg_num == PROTO_ASK_FREQ_PAIR)
+                    {
+                        if (frame.payload_len >= 4)
+                        {
+                            uint16_t ack_f0 = frame.payload[0] | (frame.payload[1] << 8);
+                            uint16_t ack_f1 = frame.payload[2] | (frame.payload[3] << 8);
+                            
+                            if (ack_f0 == f0_hz && ack_f1 == f1_hz)
+                            {
+                                /* 频对精确匹配就是寻址手段：
+                                 * 握手第一帧是广播，总线上所有 WAIT_ACK 节点都收得到，
+                                 * 只有频对对得上的节点才知道"这帧是发给我的"。*/
+                                bsw_node_id_set_upstream(frame.addr.src);
+
+                                /* 回复同帧，把本机地址传给上级 */
+                                _reply_ask_freq_pair(&frame);
+
+                                bsw_bfsk_demod_stop();
+
+                                /* 转入收尾等待：下一 tick 起只轮询调制器状态 */
+                                s_ctx.wait_ack_link_ready       = true;
+                                s_ctx.wait_ack_tx_done_deadline = now_tick
+                                                                + PRE_WAIT_ACK_TX_DONE_MAX_MS;
+                                return PRE_EVENT_NONE;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return PRE_EVENT_NONE;
+    }
+    else if (demod_state == BSW_BFSK_DEMOD_DONE_TIMEOUT)
+    {
+        bsw_bfsk_demod_stop();
+        
+        if (app_scan_listen_pre_try_retry())
+        {
+            /* 重新发送频对 */
+            (void)bsw_ad9833_sleep(false);
+            (void)bsw_ad9833_set_freq(BSW_AD9833_REG_0, f0_hz);
+            (void)bsw_ad9833_set_freq(BSW_AD9833_REG_1, f1_hz);
+            (void)bsw_ad9833_select(BSW_AD9833_REG_0);
+            
+            app_scan_listen_pre_set_phase(PRE_SELF_REPLY, now_tick);
+            return PRE_EVENT_ACK_TIMEOUT_RETRY;
+        }
+        else
+        {
+            /* 重发次数用尽 */
+            return PRE_EVENT_ACK_TIMEOUT_GIVEUP;
+        }
+    }
+    
+    return PRE_EVENT_NONE;
 }

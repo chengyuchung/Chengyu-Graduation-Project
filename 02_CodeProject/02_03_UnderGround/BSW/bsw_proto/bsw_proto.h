@@ -45,8 +45,8 @@
  *   TYPE     | 枚举名           | 用途           | 子类型分类
  *   ---------|------------------|----------------|-----------------------------------------------
  *   0x0      | PROTO_TYPE_QUERY   | 查询帧（请求上报）| 4 种（VERSION、TEMP_PRESS、BATTERY、FAULT）
- *   0x1      | PROTO_TYPE_CONTROL | 控制帧（设置参数）| 5 种（SET_SLEEP_DUR、SLEEP、WAKE、SET_TEMP_THRESH、SET_PRESS_THRESH）
- *   0x2      | PROTO_TYPE_ASK     | 询问/应答帧（握手）| 询问：HEARTBEAT(0x0) / 应答：ALIVE(0x8)、ACK(0x9)、NACK(0xA)、RETRY_REQ(0xB)、FREQ_PAIR(0xC)
+ *   0x1      | PROTO_TYPE_CONTROL | 控制帧（设置参数）| 6 种（SET_SLEEP_DUR、SLEEP、WAKE、SET_TEMP_THRESH、SET_PRESS_THRESH、SCAN）
+ *   0x2      | PROTO_TYPE_ASK     | 询问/应答帧（握手）| 询问：HEARTBEAT(0x0) / 应答：ALIVE(0x8)、ACK(0x9)、NACK(0xA)、FREQ_PAIR(0xB)
  *   0x4      | PROTO_TYPE_ALARM   | 警报帧（告警）    | 5 种（LOW_BATT、TEMP_OVER、PRESS_OVER、SENSOR_FAULT、LINK_FAIL）
  *   其他     | PROTO_TYPE_RESERVED | 保留              | -
  *
@@ -185,6 +185,7 @@ typedef enum
     PROTO_CONTROL_WAKE             = 0x2,   /* (空) 强制唤醒（中继/井上） */
     PROTO_CONTROL_SET_TEMP_THRESH  = 0x3,   /* 载荷 [temp_low(2)][temp_high(2)] 0.01°C */
     PROTO_CONTROL_SET_PRESS_THRESH = 0x4,   /* 载荷 [press_low(2)][press_high(2)] 0.01MPa */
+    PROTO_CONTROL_SCAN             = 0x5,   /* (空) 命令下级节点进入扫频状态（仅由上级下发，节点不得自行进入） */
 } proto_control_msg_t;
 
 /**

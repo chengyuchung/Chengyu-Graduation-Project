@@ -8,6 +8,8 @@
 
 #include "app_msg_freq.h"
 #include <string.h>
+#include "bsw_freq_storage.h"
+#include "bsw_node_id.h"   /* 邻居地址随频对一起落盘/恢复 */
 
 /* ============================================================================ */
 /* 静态数据 - 19 个频点表                                                        */
@@ -101,26 +103,114 @@ bool app_msg_freq_is_valid(uint16_t f_hz)
 }
 
 /* ============================================================================ */
-/* 频对管理 - 静态存储                                                           */
+/* 频对管理 - 静态存储（全工程唯一权威源）                                        */
 /* ============================================================================ */
 
 /**
  * @brief 上行链路频对缓存
- * @details 初始化为无效状态（0, 0）
+ * @details 初始化为无效状态（APP_FREQ_NOT_LOCKED）
  */
-static UplinkFreq_t s_uplink_freq = {
-    .f0_hz = 0,
-    .f1_hz = 0,
+static app_freq_pair_t s_uplink_freq = {
+    .f0_hz = APP_FREQ_NOT_LOCKED,
+    .f1_hz = APP_FREQ_NOT_LOCKED,
 };
 
 /**
  * @brief 下行链路频对缓存
- * @details 初始化为无效状态（0, 0）
+ * @details 初始化为无效状态（APP_FREQ_NOT_LOCKED）
  */
-static DownlinkFreq_t s_downlink_freq = {
-    .f0_hz = 0,
-    .f1_hz = 0,
+static app_freq_pair_t s_downlink_freq = {
+    .f0_hz = APP_FREQ_NOT_LOCKED,
+    .f1_hz = APP_FREQ_NOT_LOCKED,
 };
+
+/**
+ * @brief 接收（解调）方向标志
+ * @details 决定解调器用上行还是下行频对。
+ *          中继转发时可与发送方向不同（例：收下行、发上行）。
+ */
+static app_freq_dir_t s_rx_dir = APP_FREQ_DIR_UPLINK;
+
+/**
+ * @brief 发送（调制/转发）方向标志
+ * @details 决定调制器用上行还是下行频对。
+ */
+static app_freq_dir_t s_tx_dir = APP_FREQ_DIR_UPLINK;
+
+/* ============================================================================ */
+/* 生命周期与持久化                                                              */
+/* ============================================================================ */
+
+void app_msg_freq_init(void)
+{
+    bsw_freq_storage_init();
+
+    uint16_t uf0 = APP_FREQ_NOT_LOCKED;
+    uint16_t uf1 = APP_FREQ_NOT_LOCKED;
+    uint16_t df0 = APP_FREQ_NOT_LOCKED;
+    uint16_t df1 = APP_FREQ_NOT_LOCKED;
+    uint8_t  up_addr = BSW_NODE_ADDR_UNKNOWN;
+    uint8_t  dn_addr = BSW_NODE_ADDR_UNKNOWN;
+    (void)bsw_freq_storage_load_all(&uf0, &uf1, &df0, &df1, &up_addr, &dn_addr);
+
+    /* load_all 内部只做范围校验（100~2000Hz），这里再做精确表内校验，防 Flash 垃圾数据 */
+    /* 频对的两个频点都必须在表内才认为有效，否则整对作废 */
+    bool uplink_locked = (app_msg_freq_is_valid(uf0) && app_msg_freq_is_valid(uf1));
+    if (uplink_locked)
+    {
+        s_uplink_freq.f0_hz = uf0;
+        s_uplink_freq.f1_hz = uf1;
+    }
+    else
+    {
+        s_uplink_freq.f0_hz = APP_FREQ_NOT_LOCKED;
+        s_uplink_freq.f1_hz = APP_FREQ_NOT_LOCKED;
+    }
+
+    bool downlink_locked = (app_msg_freq_is_valid(df0) && app_msg_freq_is_valid(df1));
+    if (downlink_locked)
+    {
+        s_downlink_freq.f0_hz = df0;
+        s_downlink_freq.f1_hz = df1;
+    }
+    else
+    {
+        s_downlink_freq.f0_hz = APP_FREQ_NOT_LOCKED;
+        s_downlink_freq.f1_hz = APP_FREQ_NOT_LOCKED;
+    }
+
+    /* 邻居地址与频对成对恢复：只在对应频对有效时才认这个地址。
+     *
+     * 为什么不能无条件恢复：
+     * 1. 频对无效意味着这一侧根本通不了，地址留着也用不上；
+     * 2. 更关键的是，陈旧地址会让 bsw_node_id_can_accept_broadcast()
+     *    返回 false，导致重新握手时拒收上级的广播 ASK_FREQ_PAIR，
+     *    节点永远卡在 SCAN_LISTEN 建不了链。
+     *
+     * 不调 set 时地址保持 bsw_node_id_init() 刚置的 UNKNOWN，语义正确。 */
+    if (uplink_locked)
+    {
+        bsw_node_id_set_upstream(up_addr);
+    }
+    if (downlink_locked)
+    {
+        bsw_node_id_set_downstream(dn_addr);
+    }
+
+    s_rx_dir = APP_FREQ_DIR_UPLINK;
+    s_tx_dir = APP_FREQ_DIR_UPLINK;
+}
+
+int32_t app_msg_freq_persist(void)
+{
+    /* 频对与邻居地址一次写入：Flash 按页擦除，分两次写会互相抹掉。
+     * 地址取自 bsw_node_id（握手时由 ASK_FREQ_PAIR 帧的 SRC 字段学到），
+     * 未学到时为 BSW_NODE_ADDR_UNKNOWN，落盘后读回仍为未知，语义一致。 */
+    return bsw_freq_storage_save_all(s_uplink_freq.f0_hz,   s_uplink_freq.f1_hz,
+                                     s_downlink_freq.f0_hz, s_downlink_freq.f1_hz,
+                                     bsw_node_id_get_upstream(),
+                                     bsw_node_id_get_downstream());
+}
 
 /* ============================================================================ */
 /* 上行频对管理接口                                                              */
@@ -128,7 +218,7 @@ static DownlinkFreq_t s_downlink_freq = {
 
 int32_t app_msg_freq_set_uplink(uint16_t f0_hz, uint16_t f1_hz)
 {
-    /* 校验两个频率都在有效范围内 */
+    /* 校验两个频率都在有效频点表内 */
     if (!app_msg_freq_is_valid(f0_hz) || !app_msg_freq_is_valid(f1_hz))
     {
         return -1;
@@ -140,28 +230,10 @@ int32_t app_msg_freq_set_uplink(uint16_t f0_hz, uint16_t f1_hz)
     return 0;
 }
 
-int32_t app_msg_freq_get_uplink(UplinkFreq_t *p_freq)
-{
-    if (p_freq == NULL)
-    {
-        return -1;
-    }
-
-    /* 检查是否已设置（不为 0） */
-    if (s_uplink_freq.f0_hz == 0 || s_uplink_freq.f1_hz == 0)
-    {
-        return -1;
-    }
-
-    *p_freq = s_uplink_freq;
-
-    return 0;
-}
-
 void app_msg_freq_clear_uplink(void)
 {
-    s_uplink_freq.f0_hz = 0;
-    s_uplink_freq.f1_hz = 0;
+    s_uplink_freq.f0_hz = APP_FREQ_NOT_LOCKED;
+    s_uplink_freq.f1_hz = APP_FREQ_NOT_LOCKED;
 }
 
 /* ============================================================================ */
@@ -182,26 +254,85 @@ int32_t app_msg_freq_set_downlink(uint16_t f0_hz, uint16_t f1_hz)
     return 0;
 }
 
-int32_t app_msg_freq_get_downlink(DownlinkFreq_t *p_freq)
-{
-    if (p_freq == NULL)
-    {
-        return -1;
-    }
-
-    /* 检查是否已设置（不为 0） */
-    if (s_downlink_freq.f0_hz == 0 || s_downlink_freq.f1_hz == 0)
-    {
-        return -1;
-    }
-
-    *p_freq = s_downlink_freq;
-
-    return 0;
-}
-
 void app_msg_freq_clear_downlink(void)
 {
-    s_downlink_freq.f0_hz = 0;
-    s_downlink_freq.f1_hz = 0;
+    s_downlink_freq.f0_hz = APP_FREQ_NOT_LOCKED;
+    s_downlink_freq.f1_hz = APP_FREQ_NOT_LOCKED;
+}
+
+/* ============================================================================ */
+/* 读接口（零拷贝，适合每 tick 调用）                                            */
+/* ============================================================================ */
+
+const app_freq_pair_t* app_msg_freq_uplink(void)
+{
+    return &s_uplink_freq;
+}
+
+const app_freq_pair_t* app_msg_freq_downlink(void)
+{
+    return &s_downlink_freq;
+}
+
+const app_freq_pair_t* app_msg_freq_rx_pair(void)
+{
+    return (s_rx_dir == APP_FREQ_DIR_DOWNLINK) ? &s_downlink_freq
+                                              : &s_uplink_freq;
+}
+
+const app_freq_pair_t* app_msg_freq_tx_pair(void)
+{
+    return (s_tx_dir == APP_FREQ_DIR_DOWNLINK) ? &s_downlink_freq
+                                              : &s_uplink_freq;
+}
+
+const app_freq_pair_t* app_msg_freq_active(void)
+{
+    return app_msg_freq_rx_pair();
+}
+
+bool app_msg_freq_is_locked(const app_freq_pair_t *p_pair)
+{
+    if (p_pair == NULL)
+    {
+        return false;
+    }
+
+    return (p_pair->f0_hz != APP_FREQ_NOT_LOCKED)
+           && (p_pair->f1_hz != APP_FREQ_NOT_LOCKED);
+}
+
+/* ============================================================================ */
+/* 方向标志管理（收 / 发 独立）                                                  */
+/* ============================================================================ */
+
+void app_msg_freq_set_rx_dir(app_freq_dir_t dir)
+{
+    s_rx_dir = dir;
+}
+
+app_freq_dir_t app_msg_freq_get_rx_dir(void)
+{
+    return s_rx_dir;
+}
+
+void app_msg_freq_set_tx_dir(app_freq_dir_t dir)
+{
+    s_tx_dir = dir;
+}
+
+app_freq_dir_t app_msg_freq_get_tx_dir(void)
+{
+    return s_tx_dir;
+}
+
+void app_msg_freq_set_dir(app_freq_dir_t dir)
+{
+    s_rx_dir = dir;
+    s_tx_dir = dir;
+}
+
+app_freq_dir_t app_msg_freq_get_dir(void)
+{
+    return s_rx_dir;
 }

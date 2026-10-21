@@ -131,6 +131,13 @@ void app_scan_listen_update_amp_table(uint8_t idx, uint16_t amplitude);
  *  2. 计算强度门限 = max_amp * 70%
  *  3. 筛选超过门限的频点
  *  4. 在强频点中找幅值最接近的两个，且满足最小间隔要求（≥150Hz）
+ *
+ * @note
+ *  命名契约（跨模块，勿改）：
+ *  - *p_out_f0 恒为低频点，对应 bit=0；*p_out_f1 恒为高频点，对应 bit=1
+ *  - 与 bsw_bfsk_mod_send() / bsw_bfsk_demod_start() 的 (f0_hz, f1_hz) 语义一致
+ *  - 幅值大小只影响"选中哪一对"，绝不影响 f0/f1 的先后
+ *  - 故返回值恒满足 *p_out_f0 < *p_out_f1，调用方可据此断言
  */
 int32_t app_scan_listen_select_freq_pair(uint16_t *p_out_f0, uint16_t *p_out_f1);
 
@@ -199,13 +206,23 @@ bool app_scan_listen_pre_try_retry(void);
  * @brief 预链接事件类型
  */
 typedef enum {
-    PRE_EVENT_NONE,              /*!< 继续等待 */
+    PRE_EVENT_NONE,              /*!< 继续等待，无需状态转移 */
     PRE_EVENT_DETECTED_OTHERS,   /*!< 检测到他人应答，需要转移到 SCAN_LISTEN */
-    PRE_EVENT_SLOT_REACHED,      /*!< 自己的时间槽到了，开始回发 */
-    PRE_EVENT_SEND_COMPLETE,     /*!< 2s 发送完毕，等待 ACK */
+    PRE_EVENT_SLOT_REACHED,      /*!< 自己的时间槽到了，开始回发（内部已切换到 PRE_SELF_REPLY） */
+    PRE_EVENT_SEND_COMPLETE,     /*!< 2s 发送完毕，等待 ACK（内部已切换到 PRE_WAIT_ACK） */
     PRE_EVENT_ACK_RECEIVED,      /*!< 收到 ACK，转移到 LINKED */
-    PRE_EVENT_ACK_TIMEOUT,       /*!< ACK 超时，重试或退让 */
+    PRE_EVENT_ACK_TIMEOUT_RETRY, /*!< ACK 超时，已重发频对（内部已切换到 PRE_SELF_REPLY） */
+    PRE_EVENT_ACK_TIMEOUT_GIVEUP,/*!< ACK 超时且重试用尽，转移到 SCAN_LISTEN */
 } PreLinkedEvent_t;
+
+/**
+ * @brief SCAN_LISTEN 状态事件
+ */
+typedef enum {
+    SCAN_LISTEN_EVENT_NONE = 0,     /*!< 继续监听 */
+    SCAN_LISTEN_EVENT_PAIR_SELECTED,/*!< 会话超时且决选成功，频对已通过输出参数带出 */
+    SCAN_LISTEN_EVENT_SELECT_FAILED,/*!< 会话超时但决选失败（有效频点不足或间隔不够） */
+} ScanListenEvent_t;
 
 /**
  * @brief 运行预链接 QUIET_OBSERVE 子阶段（完整逻辑）
@@ -225,6 +242,83 @@ typedef enum {
 PreLinkedEvent_t app_scan_listen_pre_run_quiet_observe(uint32_t now_tick,
                                                        uint16_t f0_hz,
                                                        uint16_t f1_hz);
+
+/**
+ * @brief 运行预链接 SELF_REPLY 子阶段（完整逻辑）
+ * @param now_tick 当前时刻（ms）
+ * @param f0_hz    发送的上行频点 0（Hz），发送完成后用于启动解调器
+ * @param f1_hz    发送的上行频点 1（Hz），发送完成后用于启动解调器
+ * @param hard_id  节点硬件地址，用于启动解调器
+ * @return 事件类型
+ * 
+ * @details
+ *  1. 未到发送时长 → 到码元切换时刻则切换 AD9833 通道，返回 PRE_EVENT_NONE
+ *  2. 发送时长到 → 停止发射，启动 BFSK 解调器，切换到 PRE_WAIT_ACK，
+ *     返回 PRE_EVENT_SEND_COMPLETE
+ *
+ * @note AD9833 与解调器的操作均在本函数内完成，调用方无需处理该事件
+ */
+PreLinkedEvent_t app_scan_listen_pre_run_self_reply(uint32_t now_tick,
+                                                    uint16_t f0_hz,
+                                                    uint16_t f1_hz,
+                                                    uint8_t  hard_id);
+
+/**
+ * @brief 运行预链接 WAIT_ACK 子阶段（完整逻辑）
+ * @param now_tick 当前时刻（ms）
+ * @param f0_hz    上行频点 0（Hz），重试时使用
+ * @param f1_hz    上行频点 1（Hz），重试时使用
+ * @return 事件类型
+ * 
+ * @details
+ *  1. 解调器返回 DONE_OK：解析 ACK 帧
+ *     - 帧类型匹配且频对匹配 → PRE_EVENT_ACK_RECEIVED
+ *     - 否则继续等待 → PRE_EVENT_NONE
+ *  2. 解调器超时 → 判断是否还有重试机会
+ *     - 还有重试 → 重新配置发射机，切换回 PRE_SELF_REPLY，返回 PRE_EVENT_ACK_TIMEOUT_RETRY
+ *     - 重试用尽 → 返回 PRE_EVENT_ACK_TIMEOUT_GIVEUP
+ *  3. 解调器其他状态 → PRE_EVENT_NONE
+ *
+ * @note 协议解析（proto_rx_*）在本函数内完成
+ */
+PreLinkedEvent_t app_scan_listen_pre_run_wait_ack(uint32_t now_tick,
+                                                  uint16_t f0_hz,
+                                                  uint16_t f1_hz);
+
+/* ============================================================================ */
+/* SCAN_LISTEN 状态运行接口                                                     */
+/* ============================================================================ */
+
+/**
+ * @brief 运行 SCAN_LISTEN 状态（850ms 会话超时 + 频对决选）
+ * @param now_tick   当前时刻（ms）
+ * @param[out] p_f0_hz 决选出的低频点（仅 PAIR_SELECTED 时有效，不可为 NULL）
+ * @param[out] p_f1_hz 决选出的高频点（仅 PAIR_SELECTED 时有效，不可为 NULL）
+ * @return 事件类型
+ * 
+ * @details
+ *  1. 会话未启动或未到 850ms → SCAN_LISTEN_EVENT_NONE
+ *  2. 到达 850ms → 复位会话计时，执行频对决选
+ *  3. 决选成功 → SCAN_LISTEN_EVENT_PAIR_SELECTED；失败 → SCAN_LISTEN_EVENT_SELECT_FAILED
+ * 
+ * @note 状态转移与频对写入上下文由调用方（app_node_fsm）负责
+ */
+ScanListenEvent_t app_scan_listen_run(uint32_t now_tick,
+                                      uint16_t *p_f0_hz,
+                                      uint16_t *p_f1_hz);
+
+/**
+ * @brief 处理扫频检测事件（SCAN_LISTEN 状态专用）
+ * @param f_hz 检测到的频率（Hz）
+ * @param amplitude 信号幅度
+ * @param now_tick 当前时刻（ms）
+ * 
+ * @details
+ *  1. 验证频率在扫频表内（±15Hz 容差）
+ *  2. 更新幅度表
+ *  3. 首次命中启动 850ms 会话倒计时
+ */
+void app_scan_listen_on_freq_detected(uint16_t f_hz, uint16_t amplitude, uint32_t now_tick);
 
 #ifdef __cplusplus
 }

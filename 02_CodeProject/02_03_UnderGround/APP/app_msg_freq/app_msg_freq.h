@@ -5,28 +5,35 @@
  * @details
  * 功能：
  * - 定义 19 个通信频点（125Hz ~ 1025Hz，步进 50Hz）
- * - 频率到索引的映射
- * - 频率验证（是否在表内，±15Hz 容差）
- * - 频点查询和转换工具
+ * - 频率到索引的映射与验证（±15Hz 容差）
+ * - 【唯一权威源】持有上行/下行运行时频对 + 当前活动链路方向
+ * - 【唯一落盘口】封装 Flash 持久化（bsw_freq_storage）
  * 
  * 架构说明：
- * - 从 app_node_fsm 分离出频点表相关的通用工具
- * - app_scan_listen、app_scan、监听模块都依赖这个模块
- * - 职责单一：管理频点表，不涉及业务逻辑
+ * - 从 app_node_fsm 分离出频点表相关的通用工具，并收拢了原先散落在
+ *   app_node_fsm（s_ctx.uplink_freq / downlink_freq / active_link_is_uplink）
+ *   和本模块两处的频点状态，消除双份真相
+ * - app_scan_listen、app_scan、app_link、app_frame_handler、app_msg_send
+ *   一律通过本模块读写频点，不得自行保存副本
+ * - 职责边界：只管"频点数据 + 持久化"，不管"何时切换状态"，
+ *   状态跳转仍由 app_node_fsm 负责
  * 
  * 模块职责：
- * 1. 维护 19 个频点的静态数据
- * 2. 提供频率 ↔ 索引转换接口
- * 3. 提供频率验证接口
- * 4. 提供频点查询接口
+ * 1. 维护 19 个频点的静态数据，提供频率 ↔ 索引转换与验证
+ * 2. 持有上行/下行频对与活动方向的运行时状态
+ * 3. 封装 Flash 读写，提供 init() / persist() 单一出入口
  * 
  * 初始化：
- * - 本模块无初始化函数，可直接调用工具函数
+ * - app_msg_freq_init() 必须在系统启动时调用一次（内部含 Flash 读回）
+ * - 频点表工具函数（is_valid / to_index / from_index）无状态，可随时调用
  * 
  * 使用示例：
- * 1. 验证频率是否在表内：app_msg_freq_is_valid(f_hz)
- * 2. 频率转索引：app_msg_freq_to_index(f_hz, &index)
- * 3. 索引转频率：app_msg_freq_from_index(index)
+ * 1. 启动：app_msg_freq_init();
+ * 2. 验证频率：app_msg_freq_is_valid(f_hz)
+ * 3. 读当前频对：const app_freq_pair_t *p = app_msg_freq_active();
+ * 4. 建链成功后落盘：(void)app_msg_freq_set_uplink(f0, f1); app_msg_freq_persist();
+ * 
+ * @dependency bsw_freq_storage.h   (Flash 持久化)
  */
 
 #ifndef APP_MSG_FREQ_H
@@ -70,6 +77,12 @@ extern "C" {
  */
 #define APP_MSG_FREQ_INVALID_INDEX      (0xFFU)
 
+/**
+ * @brief BFSK 调制码元周期（毫秒）
+ * @details 每个比特持续的时间，用于调制器设置
+ */
+#define APP_MSG_FREQ_BIT_PERIOD_MS      (40U)
+
 /* ============================================================================ */
 /* 公开 API 声明                                                                */
 /* ============================================================================ */
@@ -112,70 +125,132 @@ uint8_t app_msg_freq_to_index(uint16_t f_hz);
 bool app_msg_freq_is_valid(uint16_t f_hz);
 
 /* ============================================================================ */
-/* 频对管理                                                                     */
+/* 频对管理 —— 全工程唯一权威源                                                  */
+/*   上行/下行频点 + 活动方向 + Flash 持久化 全部收敛在本模块                     */
+/*   其他模块（app_node_fsm / app_link / app_frame_handler / app_msg_send）       */
+/*   一律通过本模块读写，不得自行保存频点副本，也不得直接调用 bsw_freq_storage     */
 /* ============================================================================ */
 
 /**
- * @brief 上行链路频对结构体
- * @details BFSK 调制使用两个频率表示 0 和 1
+ * @brief BFSK 频对
+ * @note  命名契约（跨模块，勿改）：
+ *        f0_hz = 低频点 = bit0，f1_hz = 高频点 = bit1
+ *        与 bsw_bfsk_mod_send() / bsw_bfsk_demod_start() 语义一致
+ *        恒满足 f0_hz < f1_hz；无效值统一为 APP_FREQ_NOT_LOCKED
  */
 typedef struct {
-    uint16_t f0_hz;  /*!< 频率0（Hz） */
-    uint16_t f1_hz;  /*!< 频率1（Hz） */
-} UplinkFreq_t;
+    uint16_t f0_hz;   /*!< 低频点（Hz），bit = 0 */
+    uint16_t f1_hz;   /*!< 高频点（Hz），bit = 1 */
+} app_freq_pair_t;
 
 /**
- * @brief 下行链路频对结构体
- * @details BFSK 解调使用两个频率接收 0 和 1
+ * @brief 活动链路方向
+ * @details 中继节点同时持有上/下行频对，用本方向标记当前正在通信的是哪一侧
  */
-typedef struct {
-    uint16_t f0_hz;  /*!< 频率0（Hz） */
-    uint16_t f1_hz;  /*!< 频率1（Hz） */
-} DownlinkFreq_t;
+typedef enum {
+    APP_FREQ_DIR_UPLINK   = 0,   /*!< 与上级节点通信 */
+    APP_FREQ_DIR_DOWNLINK = 1,   /*!< 与下级节点通信 */
+} app_freq_dir_t;
+
+/** @brief 频点未锁定（无效）标记 */
+#define APP_FREQ_NOT_LOCKED   ((uint16_t)0U)
+
+/* ---------- 生命周期与持久化 ---------- */
+
+/**
+ * @brief 初始化频点管理模块（含 Flash 读回）
+ * @details 内部依次调用 bsw_freq_storage_init() 与 load_all()，
+ *          把上电前保存的上/下行频对恢复到本模块。系统启动时调用一次。
+ * @note    取代原先 app_node_fsm_init() 内的 Flash 恢复逻辑
+ */
+void app_msg_freq_init(void);
+
+/**
+ * @brief 把当前上/下行频对写入 Flash
+ * @return 0 = 成功，非 0 = 失败
+ * @note    全工程唯一落盘出口；调用时机由业务层决定（建链成功 / 断链作废）
+ */
+int32_t app_msg_freq_persist(void);
+
+/* ---------- 读接口（零拷贝，适合每 tick 调用） ---------- */
+
+/** @brief 上行频对指针（恒非 NULL） */
+const app_freq_pair_t* app_msg_freq_uplink(void);
+
+/** @brief 下行频对指针（恒非 NULL） */
+const app_freq_pair_t* app_msg_freq_downlink(void);
+
+/** @brief 接收（解调）方向的频对指针（恒非 NULL） */
+const app_freq_pair_t* app_msg_freq_rx_pair(void);
+
+/** @brief 发送（调制/转发）方向的频对指针（恒非 NULL） */
+const app_freq_pair_t* app_msg_freq_tx_pair(void);
+
+/**
+ * @brief 当前活动方向的频对指针（恒非 NULL）
+ * @deprecated 收/发方向已拆为独立标志，本接口等价于 app_msg_freq_rx_pair()。
+ *             新代码请按用途显式调用 rx_pair() / tx_pair()，避免中继收发串频对。
+ */
+const app_freq_pair_t* app_msg_freq_active(void);
+
+/**
+ * @brief 频对是否已锁定
+ * @return true = 两个频点都有效（非 APP_FREQ_NOT_LOCKED）
+ */
+bool app_msg_freq_is_locked(const app_freq_pair_t *p_pair);
+
+/* ---------- 写接口 ---------- */
 
 /**
  * @brief 设置上行频对
- * @param f0_hz 频率0（Hz）
- * @param f1_hz 频率1（Hz）
- * @return 0 = 成功，-1 = 频率无效
- * @details 两个频率都必须在有效频点表内
+ * @return 0 = 成功，-1 = 频点不在表内
  */
 int32_t app_msg_freq_set_uplink(uint16_t f0_hz, uint16_t f1_hz);
 
 /**
- * @brief 获取上行频对
- * @param[out] p_freq 输出频对指针
- * @return 0 = 成功，-1 = 参数无效或未设置
- */
-int32_t app_msg_freq_get_uplink(UplinkFreq_t *p_freq);
-
-/**
- * @brief 清除上行频对
- * @details 设置为无效状态（都为 0）
- */
-void app_msg_freq_clear_uplink(void);
-
-/**
  * @brief 设置下行频对
- * @param f0_hz 频率0（Hz）
- * @param f1_hz 频率1（Hz）
- * @return 0 = 成功，-1 = 频率无效
- * @details 两个频率都必须在有效频点表内
+ * @return 0 = 成功，-1 = 频点不在表内
  */
 int32_t app_msg_freq_set_downlink(uint16_t f0_hz, uint16_t f1_hz);
 
-/**
- * @brief 获取下行频对
- * @param[out] p_freq 输出频对指针
- * @return 0 = 成功，-1 = 参数无效或未设置
- */
-int32_t app_msg_freq_get_downlink(DownlinkFreq_t *p_freq);
+/** @brief 作废上行频对（写 APP_FREQ_NOT_LOCKED，不做表内校验） */
+void app_msg_freq_clear_uplink(void);
+
+/** @brief 作废下行频对（写 APP_FREQ_NOT_LOCKED，不做表内校验） */
+void app_msg_freq_clear_downlink(void);
+
+/* ---------- 方向标志（收 / 发 独立） ---------- */
 
 /**
- * @brief 清除下行频对
- * @details 设置为无效状态（都为 0）
+ * @brief 设置接收（解调）方向
+ * @details 决定 bsw_bfsk_demod_start() 用哪一侧频对解调
  */
-void app_msg_freq_clear_downlink(void);
+void app_msg_freq_set_rx_dir(app_freq_dir_t dir);
+
+/** @brief 获取接收（解调）方向 */
+app_freq_dir_t app_msg_freq_get_rx_dir(void);
+
+/**
+ * @brief 设置发送（调制/转发）方向
+ * @details 决定 bsw_bfsk_mod_set_freq() 用哪一侧频对发送
+ */
+void app_msg_freq_set_tx_dir(app_freq_dir_t dir);
+
+/** @brief 获取发送（调制/转发）方向 */
+app_freq_dir_t app_msg_freq_get_tx_dir(void);
+
+/**
+ * @brief 同时设置收/发方向
+ * @details 握手建链时收发同侧，用本接口一次性设置；
+ *          中继转发时收发异侧，须分别调用 set_rx_dir() / set_tx_dir()。
+ */
+void app_msg_freq_set_dir(app_freq_dir_t dir);
+
+/**
+ * @brief 获取当前活动链路方向
+ * @deprecated 收/发已拆分，本接口返回接收方向。新代码请用 get_rx_dir() / get_tx_dir()。
+ */
+app_freq_dir_t app_msg_freq_get_dir(void);
 
 #ifdef __cplusplus
 }

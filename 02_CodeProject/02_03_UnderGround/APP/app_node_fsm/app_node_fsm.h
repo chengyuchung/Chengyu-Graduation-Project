@@ -72,17 +72,10 @@ typedef struct {
 } node_xact_flags_t;
 
 // ============================================================================
-// 频点对结构体
+// 频点对结构体（已迁移到 app_msg_freq.h）
 // ============================================================================
-
-/**
- * @brief 工作频点对
- * @details BFSK 双频通信的频点对 (f0, f1)
- */
-typedef struct {
-    uint16_t f0_hz;  // 低频点（Hz）
-    uint16_t f1_hz;  // 高频点（Hz）
-} node_freq_pair_t;
+// 统一使用 app_freq_pair_t 作为全工程唯一频对类型：
+//   f0_hz = 低频点 = bit0，f1_hz = 高频点 = bit1，恒满足 f0 < f1
 
 // ============================================================================
 // 扫频参数宏定义（已迁移到 app_msg_freq.h）
@@ -130,11 +123,9 @@ typedef enum {
 } node_role_t;
 
 // ============================================================================
-// 链路方向常量
+// 链路方向常量（已迁移到 app_msg_freq.h）
 // ============================================================================
-
-#define LINK_UPLINK   (1U)  // 上行链路（向井上）
-#define LINK_DOWNLINK (0U)  // 下行链路（向井下）
+// 使用 app_freq_dir_t 枚举：APP_FREQ_DIR_UPLINK / APP_FREQ_DIR_DOWNLINK
 
 // ============================================================================
 // 标志位状态常量
@@ -144,10 +135,9 @@ typedef enum {
 #define FLAG_CLEARED (0U)  // 标志位清零
 
 // ============================================================================
-// 频率状态常量
+// 频率状态常量（已迁移到 app_msg_freq.h）
 // ============================================================================
-
-#define FREQ_NOT_LOCKED (0U)  // 频率未锁定
+// 使用 APP_FREQ_NOT_LOCKED
 
 // ============================================================================
 // 时刻状态常量
@@ -176,6 +166,16 @@ typedef enum {
 #define PRE_BFSK_BIT_PERIOD_MS   (40U)    // BFSK 码元周期（ms）
 
 /**
+ * @brief 握手回复帧发出后，等调制器回到 IDLE 的兜底时限（ms）
+ * @details
+ *  推导：ASK_FREQ_PAIR 回复帧 = 5(帧头) + 4(载荷) + 2(CRC) = 11 字节
+ *        → 88 bit × 40ms = 3520ms，再加预热/冷却各 10ms ≈ 3540ms，取整 4000ms。
+ *  为什么需要兜底：调制器状态机靠 bsw_bfsk_mod_run() 推进，若周期任务尚未接线，
+ *        get_state() 永远不会回到 IDLE，没兜底就会把握手卡死在这里。
+ */
+#define PRE_WAIT_ACK_TX_DONE_MAX_MS (4000U)
+
+/**
  * @brief 预链接子状态
  * @details PRE_LINKED 状态的内部阶段
  */
@@ -200,7 +200,8 @@ typedef enum {
 
 /**
  * @brief 节点状态机全局上下文
- * @details 包含状态机运行所需的所有状态信息
+ * @details 只包含状态机自身的运行信息（状态、时刻、事务标志、硬件地址）
+ *          频点、扫频子状态、预链接子状态均已下沉到各自的专职模块
  */
 typedef struct {
     // 状态机基本信息
@@ -209,36 +210,14 @@ typedef struct {
 
     // 事务标志位
     node_xact_flags_t  flags;              // 链路活动标志
-    uint8_t            pending_buffer[64]; // 待发送缓冲（保留）
-    uint16_t           pending_len;        // 待发送长度（保留）
 
-    // 扫频相关
-    node_freq_pair_t   sweep_result;                       // 扫频结果频对
-    uint16_t           sweep_amp_table[APP_MSG_FREQ_COUNT]; // 幅度表
-    uint32_t           sweep_start_tick;                  // 扫频开始时刻（ms）
-    uint32_t           sweep_timeout_tick;                // 扫频超时时刻（ms）
+    // 节点身份
+    uint8_t            hard_id;            // 节点硬件地址
 
-    // SCAN 状态相关
-    uint8_t            scan_freq_index;       // 当前扫频索引
-    uint32_t           scan_freq_next_tick;   // 下一个频点切换时刻（ms）
-    
-    // SCAN_WAIT_REPLY 状态相关
-    uint32_t           scan_wait_reply_start_tick;     // 等待回应开始时刻（ms）
-    scan_wait_reply_phase_t scan_wait_reply_phase;     // 等待回应子阶段
-    uint32_t           scan_ack_sent_tick;             // ACK 发送时刻（ms）
-    uint8_t            scan_ack_retry_count;           // ACK 重发次数
-    uint32_t           scan_1010_detected_tick;        // 检测到 1010 的时刻（ms）
-    uint16_t           reply_last_freq;                // 上次检测到的频率（Hz）
-    uint16_t           reply_detected_f0;              // 检测到的低频点（Hz）
-    uint16_t           reply_detected_f1;              // 检测到的高频点（Hz）
-    uint8_t            reply_toggle_count;             // 频率切换计数
-
-    // 链路频点
-    node_freq_pair_t   uplink_freq;          // 上行频点
-    node_freq_pair_t   downlink_freq;        // 下行频点
-    uint8_t            active_link_is_uplink; // 活动链路方向（1=上行，0=下行）
-    uint8_t            hard_id;               // 节点硬件地址
-
+    // 频点数据（上/下行频对、活动方向）已迁移至 app_msg_freq 模块：
+    //   读：app_msg_freq_uplink() / downlink() / active() / is_locked()
+    //   写：app_msg_freq_set_uplink() / set_downlink() / clear_*() / set_dir()
+    // SCAN 与 SCAN_WAIT_REPLY 子状态数据已迁移至 app_scan 模块
     // PRE_LINKED 子状态数据已迁移至 app_scan_listen 模块
 } app_node_ctx_t;
 
@@ -290,32 +269,6 @@ node_state_t app_node_fsm_get_state(void);
 bool app_node_fsm_is_clean(void);
 
 /**
- * @brief 检查上行频点是否锁定
- * @return true = 已锁定，false = 未锁定
- */
-bool app_node_fsm_is_uplink_locked(void);
-
-/**
- * @brief 检查下行频点是否锁定
- * @return true = 已锁定，false = 未锁定
- */
-bool app_node_fsm_is_downlink_locked(void);
-
-/**
- * @brief 获取上行频点
- * @param[out] p_f0_hz 低频点（输出，可为 NULL）
- * @param[out] p_f1_hz 高频点（输出，可为 NULL）
- */
-void app_node_fsm_get_uplink_freq(uint16_t *p_f0_hz, uint16_t *p_f1_hz);
-
-/**
- * @brief 获取下行频点
- * @param[out] p_f0_hz 低频点（输出，可为 NULL）
- * @param[out] p_f1_hz 高频点（输出，可为 NULL）
- */
-void app_node_fsm_get_downlink_freq(uint16_t *p_f0_hz, uint16_t *p_f1_hz);
-
-/**
  * @brief 获取状态机上下文（只读）
  * @return 指向上下文的常量指针
  * 
@@ -345,6 +298,17 @@ bool app_node_fsm_has_uplink(void);
  * @return true = 有下级，false = 无下级（井下节点）
  */
 bool app_node_fsm_has_downlink(void);
+
+/**
+ * @brief 请求状态转换
+ * @param new_state 目标状态
+ * @param now_tick  当前时刻（ms）
+ * 
+ * @details
+ * 用于模块间的状态转换请求（如 app_link 在 LINKED 进入时发现频点无效，
+ * 请求转换到 SCAN_LISTEN）
+ */
+void app_node_fsm_request_state_transition(node_state_t new_state, uint32_t now_tick);
 
 // ============================================================================
 // 事件注入 API - 扫频相关

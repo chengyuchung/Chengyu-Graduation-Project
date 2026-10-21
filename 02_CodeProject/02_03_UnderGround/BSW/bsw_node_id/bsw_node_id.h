@@ -90,6 +90,18 @@ void bsw_node_id_set_downstream(uint8_t addr);
 uint8_t bsw_node_id_get_downstream(void);
 
 /**
+ * @brief   上级地址是否已学到（来自 ACK / FREQ_PAIR 回复帧的 SRC 字段）
+ * @return  true = 已知，false = 仍为 BSW_NODE_ADDR_UNKNOWN
+ */
+bool bsw_node_id_has_upstream(void);
+
+/**
+ * @brief   下级地址是否已学到（来自 ACK / FREQ_PAIR 回复帧的 SRC 字段）
+ * @return  true = 已知，false = 仍为 BSW_NODE_ADDR_UNKNOWN
+ */
+bool bsw_node_id_has_downstream(void);
+
+/**
  * @brief   判断当前是否可以接收广播地址的帧
  * @return  true = 可以接收广播（上级或下级地址未知）
  *          false = 不接收广播（上下级地址都已知）

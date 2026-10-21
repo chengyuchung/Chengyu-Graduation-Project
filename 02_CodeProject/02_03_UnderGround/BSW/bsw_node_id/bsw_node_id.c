@@ -11,6 +11,11 @@ static uint8_t s_downstream_addr = BSW_NODE_ADDR_UNKNOWN;  /* 下级节点地址
 
 void bsw_node_id_init(uint8_t hard_id)
 {
+    /* 显式复位邻居地址：上一轮建链学到的上/下级已不可信，
+     * 需重新通过 ACK / FREQ_PAIR 回复帧的 SRC 字段学习 */
+    s_upstream_addr   = BSW_NODE_ADDR_UNKNOWN;
+    s_downstream_addr = BSW_NODE_ADDR_UNKNOWN;
+
     if (hard_id > BSW_NODE_ID_ADDR_MAX) {
         s_node_id = BSW_NODE_ID_INVALID;
         return;
@@ -49,6 +54,16 @@ void bsw_node_id_set_downstream(uint8_t addr)
 uint8_t bsw_node_id_get_downstream(void)
 {
     return s_downstream_addr;
+}
+
+bool bsw_node_id_has_upstream(void)
+{
+    return (s_upstream_addr != BSW_NODE_ADDR_UNKNOWN);
+}
+
+bool bsw_node_id_has_downstream(void)
+{
+    return (s_downstream_addr != BSW_NODE_ADDR_UNKNOWN);
 }
 
 bool bsw_node_id_can_accept_broadcast(void)
