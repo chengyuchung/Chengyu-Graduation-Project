@@ -4,37 +4,30 @@
  * 
  * @details
  * 功能：
- * - SCAN_LISTEN 状态的完整逻辑封装
- * - ADC 频率检测处理
- * - 幅度表管理（19 个频点）
- * - 频率验证（是否在扫频表内，±15Hz 容差）
- * - 频对决选算法（70% 门限 + 最接近原则）
- * - 850ms 超时管理
- * - PRE_LINKED 预链接状态完整初始化
+ * - NODE_SCAN_LISTEN 主状态的完整业务封装（四阶段子状态机）
+ * - LISTEN_PHASE_SWEEP        ：监听上级扫频、累积幅度表、850ms 会话到期决选频对
+ * - LISTEN_PHASE_QUIET_OBSERVE：静默观察，等待自己的时隙（监测总线避让他人）
+ * - LISTEN_PHASE_SELF_REPLY   ：在决选频对上回发 1010 波形
+ * - LISTEN_PHASE_WAIT_ACK     ：等待上级 ASK_FREQ_PAIR 确认，校验频对后回复
  * 
  * 架构说明：
- * - 从 app_node_fsm 分离出 SCAN_LISTEN 和 PRE_LINKED 状态的业务逻辑
- * - app_node_fsm 负责状态转换协调
- * - app_scan_listen 负责扫频监听和预链接的具体实现
+ * - 原 NODE_PRE_LINKED 主状态已折叠为本模块的子阶段
+ * - 子阶段推进、上行频点写入（app_msg_freq）、失败回退（clear_uplink + 退回
+ *   SWEEP）全部内部完成，app_node_fsm 只消费 SCAN_LISTEN_EVENT_LINKED
  * 
  * 模块职责：
- * 1. 管理扫频监听过程（启动/停止/超时）
- * 2. 处理 ADC 频率检测事件，更新幅度表
- * 3. 执行频对决选算法
- * 4. 预链接状态初始化（硬件配置 + 子状态机初始化）
+ * 1. 管理扫频监听过程（启动/停止/超时/幅度表/决选）
+ * 2. 驱动握手子状态机（避让 → 回发 → 等确认 → 上报 LINKED）
  * 
  * 初始化：
  * - app_scan_listen_init() 在系统启动时调用
  * 
  * 使用流程：
  * 1. app_scan_listen_init() 初始化模块
- * 2. 进入 SCAN_LISTEN 状态时调用 app_scan_listen_start()
- * 3. ADC 检测到频率时调用 app_scan_listen_on_freq_detected()
- * 4. 周期调用 app_scan_listen_run() 检查超时
- * 5. 超时后调用 app_scan_listen_select_freq_pair() 决选频对
- * 6. 决选成功后调用 app_scan_listen_enter_pre_linked() 完整初始化预链接状态
- * 7. 预链接子状态数据由本模块持有，app_node_fsm 通过 app_scan_listen_pre_xxx() 访问
- * 8. 退出状态时调用 app_scan_listen_stop()
+ * 2. 进入 NODE_SCAN_LISTEN 时调用 app_scan_listen_start()（子阶段复位到 SWEEP）
+ * 3. ADC 检测到频率时调用 app_scan_listen_on_freq_detected()（仅 SWEEP 阶段累积）
+ * 4. 周期调用 app_scan_listen_run() 驱动子状态机
+ * 5. 退出状态时调用 app_scan_listen_stop()
  */
 
 #ifndef APP_SCAN_LISTEN_H
@@ -46,7 +39,37 @@ extern "C" {
 
 #include <stdint.h>
 #include <stdbool.h>
-#include "app_node_fsm.h"   /* pre_linked_phase_t */
+
+/* 子状态定义与数据同处本模块，不再反向依赖 app_node_fsm.h（打破循环 include） */
+
+/* ============================================================================ */
+/* 握手参数（原 app_node_fsm.h 的 PRE_* 宏，随子状态下沉到本模块）                 */
+/* ============================================================================ */
+
+#define LISTEN_QUIET_OBSERVE_MAX_MS   (4000U) /* 静默观察最大时长（ms） */
+#define LISTEN_REPLY_DURATION_MS      (1000U) /* 回应发送时长（ms） */
+#define LISTEN_ACK_TIMEOUT_MS         (5000U) /* 等待上级确认的解调超时（ms） */
+#define LISTEN_ACK_MAX_RETRY          (1U)    /* 确认超时后的最大重发次数 */
+
+/**
+ * @brief 握手回复帧发出后，等调制器回到 IDLE 的兜底时限（ms）
+ * @details 11 字节帧 = 88bit × 40ms ≈ 3520ms，加预热/冷却余量取整 4000ms。
+ *          为什么需要兜底：调制器状态机靠 bsw_bfsk_mod_run() 推进，若周期任务
+ *          尚未接线，get_state() 永远不会回 IDLE，没兜底握手会卡死在这里。
+ */
+#define LISTEN_WAIT_ACK_TX_DONE_MAX_MS (4000U)
+
+/**
+ * @brief NODE_SCAN_LISTEN 子阶段
+ * @details 原 pre_linked_phase_t（PRE_QUIET_OBSERVE/SELF_REPLY/WAIT_ACK）
+ *          折叠进本模块后新增 SWEEP 阶段（原 SCAN_LISTEN 主逻辑）
+ */
+typedef enum {
+    LISTEN_PHASE_SWEEP = 0,      /*!< 监听上级扫频、累积幅度表、决选频对 */
+    LISTEN_PHASE_QUIET_OBSERVE,  /*!< 静默观察，等待自己的时隙 */
+    LISTEN_PHASE_SELF_REPLY,     /*!< 回发频对 1010 波形 */
+    LISTEN_PHASE_WAIT_ACK,       /*!< 等待上级确认（ASK_FREQ_PAIR 频对校验） */
+} listen_phase_t;
 
 /* ============================================================================ */
 /* 公开常量                                                                      */
@@ -142,170 +165,50 @@ void app_scan_listen_update_amp_table(uint8_t idx, uint16_t amplitude);
 int32_t app_scan_listen_select_freq_pair(uint16_t *p_out_f0, uint16_t *p_out_f1);
 
 /* ============================================================================ */
-/* PRE_LINKED 预链接子状态机 API                                                */
+/* 子阶段查询（只读）                                                             */
 /* ============================================================================ */
 
 /**
- * @brief 进入预链接状态（PRE_LINKED 状态入口函数）
- * @param now_tick 当前时刻（ms）
- * 
- * @details
- *  1. 启用 ADC 环形缓冲（监测总线）
- *  2. 停止定时器输入捕获
- *  3. 初始化子状态机（PRE_QUIET_OBSERVE、重试计数清零）
- *  4. LED 显示预链接状态
+ * @brief 获取当前子阶段
+ * @details 供 app_frame_handler 帧过滤：仅 SWEEP / WAIT_ACK 阶段接收上级的
+ *          ASK_FREQ_PAIR。子阶段推进全部在本模块内部完成，外部只读
  */
-void app_scan_listen_enter_pre_linked(uint32_t now_tick);
-
-/**
- * @brief 获取当前预链接子阶段
- */
-pre_linked_phase_t app_scan_listen_pre_get_phase(void);
-
-/**
- * @brief 切换预链接子阶段
- * @param phase 目标子阶段
- * @param now_tick 当前时刻（ms）
- * @details 记录阶段进入时刻；进入 PRE_SELF_REPLY 时从 f0 开始并设置下一码元切换时刻
- */
-void app_scan_listen_pre_set_phase(pre_linked_phase_t phase, uint32_t now_tick);
-
-/**
- * @brief 获取当前子阶段已持续时长（ms）
- */
-uint32_t app_scan_listen_pre_phase_elapsed(uint32_t now_tick);
-
-/**
- * @brief 判断是否到达总线检测周期（到达时自动更新检测时刻）
- * @return true = 本次需要检测总线
- */
-bool app_scan_listen_pre_bus_check_due(uint32_t now_tick);
-
-/**
- * @brief 判断是否到达下一个码元切换时刻
- */
-bool app_scan_listen_pre_bit_toggle_due(uint32_t now_tick);
-
-/**
- * @brief 切换当前码元（f0 ↔ f1），并更新下一码元切换时刻
- * @return true = 切换后为 f0，false = 切换后为 f1
- */
-bool app_scan_listen_pre_toggle_bit(uint32_t now_tick);
-
-/**
- * @brief 尝试消耗一次 ACK 重试机会
- * @return true = 还有重试机会（计数已 +1），false = 重试次数已用尽
- */
-bool app_scan_listen_pre_try_retry(void);
+listen_phase_t app_scan_listen_get_phase(void);
 
 /* ============================================================================ */
-/* PRE_LINKED 事件驱动接口                                                      */
+/* SCAN_LISTEN 事件类型                                                          */
 /* ============================================================================ */
-
-/**
- * @brief 预链接事件类型
- */
-typedef enum {
-    PRE_EVENT_NONE,              /*!< 继续等待，无需状态转移 */
-    PRE_EVENT_DETECTED_OTHERS,   /*!< 检测到他人应答，需要转移到 SCAN_LISTEN */
-    PRE_EVENT_SLOT_REACHED,      /*!< 自己的时间槽到了，开始回发（内部已切换到 PRE_SELF_REPLY） */
-    PRE_EVENT_SEND_COMPLETE,     /*!< 2s 发送完毕，等待 ACK（内部已切换到 PRE_WAIT_ACK） */
-    PRE_EVENT_ACK_RECEIVED,      /*!< 收到 ACK，转移到 LINKED */
-    PRE_EVENT_ACK_TIMEOUT_RETRY, /*!< ACK 超时，已重发频对（内部已切换到 PRE_SELF_REPLY） */
-    PRE_EVENT_ACK_TIMEOUT_GIVEUP,/*!< ACK 超时且重试用尽，转移到 SCAN_LISTEN */
-} PreLinkedEvent_t;
 
 /**
  * @brief SCAN_LISTEN 状态事件
+ * @details 只上报"需要主状态转移"的事件：子阶段推进、避让/重发用尽的
+ *          回退（clear_uplink + 退回 SWEEP）全部在模块内部消化
  */
 typedef enum {
-    SCAN_LISTEN_EVENT_NONE = 0,     /*!< 继续监听 */
-    SCAN_LISTEN_EVENT_PAIR_SELECTED,/*!< 会话超时且决选成功，频对已通过输出参数带出 */
-    SCAN_LISTEN_EVENT_SELECT_FAILED,/*!< 会话超时但决选失败（有效频点不足或间隔不够） */
+    SCAN_LISTEN_EVENT_NONE = 0, /*!< 继续推进当前子阶段 */
+    SCAN_LISTEN_EVENT_LINKED,   /*!< 收到上级确认且频对匹配 → NODE_LINKED */
 } ScanListenEvent_t;
 
-/**
- * @brief 运行预链接 QUIET_OBSERVE 子阶段（完整逻辑）
- * @param now_tick 当前时刻（ms）
- * @param f0_hz    待回发的上行频点 0（Hz）
- * @param f1_hz    待回发的上行频点 1（Hz）
- * @return 事件类型
- * 
- * @details
- *  1. 周期性检测总线信号（40ms 一次），检测到他人应答 → PRE_EVENT_DETECTED_OTHERS
- *  2. 未到自己的时间槽 → PRE_EVENT_NONE
- *  3. 时间槽到达 → 内部完成关 ADC、配置 AD9833、切换到 PRE_SELF_REPLY
- *     → PRE_EVENT_SLOT_REACHED
- *
- * @note 状态跳转与频对清除由调用方（app_node_fsm）根据返回事件处理
- */
-PreLinkedEvent_t app_scan_listen_pre_run_quiet_observe(uint32_t now_tick,
-                                                       uint16_t f0_hz,
-                                                       uint16_t f1_hz);
-
-/**
- * @brief 运行预链接 SELF_REPLY 子阶段（完整逻辑）
- * @param now_tick 当前时刻（ms）
- * @param f0_hz    发送的上行频点 0（Hz），发送完成后用于启动解调器
- * @param f1_hz    发送的上行频点 1（Hz），发送完成后用于启动解调器
- * @param hard_id  节点硬件地址，用于启动解调器
- * @return 事件类型
- * 
- * @details
- *  1. 未到发送时长 → 到码元切换时刻则切换 AD9833 通道，返回 PRE_EVENT_NONE
- *  2. 发送时长到 → 停止发射，启动 BFSK 解调器，切换到 PRE_WAIT_ACK，
- *     返回 PRE_EVENT_SEND_COMPLETE
- *
- * @note AD9833 与解调器的操作均在本函数内完成，调用方无需处理该事件
- */
-PreLinkedEvent_t app_scan_listen_pre_run_self_reply(uint32_t now_tick,
-                                                    uint16_t f0_hz,
-                                                    uint16_t f1_hz,
-                                                    uint8_t  hard_id);
-
-/**
- * @brief 运行预链接 WAIT_ACK 子阶段（完整逻辑）
- * @param now_tick 当前时刻（ms）
- * @param f0_hz    上行频点 0（Hz），重试时使用
- * @param f1_hz    上行频点 1（Hz），重试时使用
- * @return 事件类型
- * 
- * @details
- *  1. 解调器返回 DONE_OK：解析 ACK 帧
- *     - 帧类型匹配且频对匹配 → PRE_EVENT_ACK_RECEIVED
- *     - 否则继续等待 → PRE_EVENT_NONE
- *  2. 解调器超时 → 判断是否还有重试机会
- *     - 还有重试 → 重新配置发射机，切换回 PRE_SELF_REPLY，返回 PRE_EVENT_ACK_TIMEOUT_RETRY
- *     - 重试用尽 → 返回 PRE_EVENT_ACK_TIMEOUT_GIVEUP
- *  3. 解调器其他状态 → PRE_EVENT_NONE
- *
- * @note 协议解析（proto_rx_*）在本函数内完成
- */
-PreLinkedEvent_t app_scan_listen_pre_run_wait_ack(uint32_t now_tick,
-                                                  uint16_t f0_hz,
-                                                  uint16_t f1_hz);
+/* 三个子阶段驱动函数（quiet_observe / self_reply / wait_ack）已降为
+ * app_scan_listen.c 内部 static，由 app_scan_listen_run() 按子阶段分派 */
 
 /* ============================================================================ */
 /* SCAN_LISTEN 状态运行接口                                                     */
 /* ============================================================================ */
 
 /**
- * @brief 运行 SCAN_LISTEN 状态（850ms 会话超时 + 频对决选）
- * @param now_tick   当前时刻（ms）
- * @param[out] p_f0_hz 决选出的低频点（仅 PAIR_SELECTED 时有效，不可为 NULL）
- * @param[out] p_f1_hz 决选出的高频点（仅 PAIR_SELECTED 时有效，不可为 NULL）
- * @return 事件类型
+ * @brief 运行 NODE_SCAN_LISTEN 子状态机（四阶段分派）
+ * @param now_tick 当前时刻（ms）
+ * @return 事件类型（唯一对外事件为 SCAN_LISTEN_EVENT_LINKED）
  * 
  * @details
- *  1. 会话未启动或未到 850ms → SCAN_LISTEN_EVENT_NONE
- *  2. 到达 850ms → 复位会话计时，执行频对决选
- *  3. 决选成功 → SCAN_LISTEN_EVENT_PAIR_SELECTED；失败 → SCAN_LISTEN_EVENT_SELECT_FAILED
- * 
- * @note 状态转移与频对写入上下文由调用方（app_node_fsm）负责
+ *  SWEEP        : 首次命中起 850ms 会话到期后决选频对，成功则写入上行频点
+ *                 与方向并转 QUIET_OBSERVE，失败则复位重新监听
+ *  QUIET_OBSERVE: 周期监测总线避让；时隙到期配置发射机转 SELF_REPLY
+ *  SELF_REPLY   : 回发 1010 波形 LISTEN_REPLY_DURATION_MS 后启动解调器转 WAIT_ACK
+ *  WAIT_ACK     : 频对校验通过且回复帧发完 → LINKED；重发用尽 → 内部退回 SWEEP
  */
-ScanListenEvent_t app_scan_listen_run(uint32_t now_tick,
-                                      uint16_t *p_f0_hz,
-                                      uint16_t *p_f1_hz);
+ScanListenEvent_t app_scan_listen_run(uint32_t now_tick);
 
 /**
  * @brief 处理扫频检测事件（SCAN_LISTEN 状态专用）

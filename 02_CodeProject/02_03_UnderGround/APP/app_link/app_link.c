@@ -10,7 +10,7 @@
 
 #include "app_link.h"
 #include <stdbool.h>
-#include "app_node_fsm.h"     /* 节点上下文、hard_id、PRE_BFSK_BIT_PERIOD_MS */
+#include "app_node_fsm.h"     /* 节点上下文、hard_id、APP_BFSK_BIT_PERIOD_MS */
 #include "app_msg_freq.h"     /* 频点唯一权威源 */
 #include "app_frame_handler.h" /* 帧业务处理（LINKED 接收流水线） */
 #include "bsw_node_id.h"
@@ -93,7 +93,7 @@ void app_link_enter(uint32_t now_tick)
     /* 启动 BFSK 解调器（收侧频对） */
     bsw_bfsk_demod_start(p_rx_freq->f0_hz,
                          p_rx_freq->f1_hz,
-                         PRE_BFSK_BIT_PERIOD_MS,
+                         APP_BFSK_BIT_PERIOD_MS,
                          APP_LINK_DEMOD_TIMEOUT_MS,
                          p_ctx->hard_id,
                          now_tick);  /* 传入系统时刻 */

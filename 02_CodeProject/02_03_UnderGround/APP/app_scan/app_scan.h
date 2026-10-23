@@ -3,19 +3,19 @@
  * @brief   主动扫频模块 - 向下级发送扫频信号并等待下级回应
  *
  * @details
- * 本模块持有 SCAN 与 SCAN_WAIT_REPLY 两个状态的全部业务逻辑和硬件操作：
- * - SCAN：逐个发送 19 个扫频点，850ms 会话到期后上报事件
- * - SCAN_WAIT_REPLY：检测下级的 1010 回应波形，确认频对后启动解调器等待确认
+ * 本模块持有 NODE_SCAN 主状态的全部业务逻辑和硬件操作，内部按子阶段推进：
+ * - SCAN_PHASE_SWEEP     ：逐个发送 19 个扫频点，850ms 会话到期后自动转下一阶段
+ * - SCAN_PHASE_WAIT_REPLY：检测下级的 1010 回应波形，确认频对后启动解调器
+ * - SCAN_PHASE_ACK_SENT  ：确认窗口内无重复 1010 则链路建立
  *
- * app_node_fsm 只根据本模块返回的事件做状态跳转和频对落盘。
+ * 子阶段推进完全在模块内部完成，只把"需要主状态转移"的结果以事件形式上报：
+ * app_node_fsm 收到 LINKED 转 NODE_LINKED，收到 GIVEUP 转 NODE_SCAN_LISTEN。
  *
  * 使用流程：
  * 1. app_scan_init() 系统启动时调用一次
- * 2. 进入 SCAN：app_scan_start()，周期调用 app_scan_run()，
- *    收到 SCAN_EVENT_SWEEP_DONE 后由状态机转入 SCAN_WAIT_REPLY
- * 3. 进入 SCAN_WAIT_REPLY：app_scan_enter_wait_reply()
- *    - ADC 检测到频率时调用 app_scan_on_freq_detected()
- *    - 周期调用 app_scan_run_wait_reply() 处理超时与确认
+ * 2. 进入 NODE_SCAN：app_scan_start()（子阶段复位到 SCAN_PHASE_SWEEP）
+ * 3. 周期调用 app_scan_run() 推进子阶段
+ *    ADC 检测到频率时调用 app_scan_on_freq_detected()（模块内部按子阶段门禁）
  * 4. 需要中止扫频时调用 app_scan_stop()
  */
 
@@ -29,29 +29,53 @@ extern "C" {
 #include <stdint.h>
 #include <stdbool.h>
 #include "app_msg_freq.h"    /* app_freq_pair_t */
-#include "app_node_fsm.h"    /* scan_wait_reply_phase_t */
+
+/* ============================================================================ */
+/* 扫频参数（原定义在 app_node_fsm.h，随子状态下沉到本模块）                        */
+/* ============================================================================ */
+
+#define SCAN_FREQ_DURATION_MS       (40U)    /*!< 单个频点发送时长（ms） */
+#define SCAN_WAIT_REPLY_TIMEOUT_MS  (5000U)  /*!< 等待下级 1010 回应超时（ms） */
+#define SCAN_ACK_CONFIRM_TIMEOUT_MS (6000U)  /*!< ACK 确认窗口（ms） */
+#define SCAN_ACK_MAX_RETRY          (2U)     /*!< ACK 最大重发次数 */
+
+/**
+ * @brief 扫频会话总时长（ms）
+ * @note  收发两侧必须一致。监听侧 app_scan_listen.c 目前另有一份同值私有定义，
+ *        后续应统一到此处，避免两侧参数漂移。
+ */
+#define SWEEP_SESSION_TIMEOUT_MS    (850U)
+
+/* 1010 回应检测参数（原 app_node_fsm.h 的 REPLY_* 宏，仅本模块使用） */
+#define REPLY_1010_MIN_BIT_COUNT    (8U)   /*!< 1010 最少位数 */
+#define REPLY_1010_MIN_TOGGLE_COUNT (6U)   /*!< 1010 最少切换次数 */
+#define REPLY_MIN_AMPLITUDE_MARGIN  (50U)  /*!< 最小幅度裕度 */
+#define REPLY_FREQ_DIFF_MIN_HZ      (100U) /*!< 最小频率差（Hz） */
+#define REPLY_FREQ_TOLERANCE_HZ     (30U)  /*!< 频率容差（Hz） */
 
 /* ============================================================================ */
 /* 事件类型                                                                      */
 /* ============================================================================ */
 
 /**
- * @brief SCAN 状态事件
+ * @brief NODE_SCAN 主状态的子阶段
+ * @details 原 NODE_SCAN_WAIT_REPLY 主状态已折叠为 WAIT_REPLY / ACK_SENT 两个子阶段，
+ *          子状态定义与子状态数据同处本模块，不再反向依赖 app_node_fsm.h。
  */
 typedef enum {
-    SCAN_EVENT_NONE = 0,        /*!< 继续发送，无需状态转移 */
-    SCAN_EVENT_SWEEP_DONE,      /*!< 850ms 扫频会话结束，转入 SCAN_WAIT_REPLY */
-} ScanEvent_t;
+    SCAN_PHASE_SWEEP = 0,   /*!< 逐点发送 19 个扫频点 */
+    SCAN_PHASE_WAIT_REPLY,  /*!< 扫频完毕，检测下级 1010 回应（原 SCAN_WAIT_1010） */
+    SCAN_PHASE_ACK_SENT,    /*!< ACK 已发送，等待确认窗口到期（原 SCAN_ACK_SENT） */
+} scan_phase_t;
 
 /**
- * @brief SCAN_WAIT_REPLY 状态事件
+ * @brief SCAN 状态事件（只上报需要主状态转移的事件）
  */
 typedef enum {
-    SCAN_WAIT_EVENT_NONE = 0,       /*!< 继续等待 */
-    SCAN_WAIT_EVENT_NO_REPLY,       /*!< 下级始终没有回应，回 SCAN_LISTEN（ADC 已在模块内关闭） */
-    SCAN_WAIT_EVENT_LINK_CONFIRMED, /*!< 确认窗口内无重复 1010，链路建立，转 LINKED */
-    SCAN_WAIT_EVENT_RETRY_EXHAUSTED,/*!< ACK 重发次数用尽，回 SCAN_LISTEN 并清下行频点 */
-} ScanWaitReplyEvent_t;
+    SCAN_EVENT_NONE = 0,  /*!< 扫频事务进行中，子阶段推进已在模块内完成 */
+    SCAN_EVENT_LINKED,    /*!< 下级链路确认完成 → NODE_LINKED */
+    SCAN_EVENT_GIVEUP,    /*!< 无回应或重发用尽，下行频对已在模块内作废 → NODE_SCAN_LISTEN */
+} ScanEvent_t;
 
 /* ============================================================================ */
 /* 公开 API 声明                                                                */
@@ -82,52 +106,36 @@ void app_scan_start(uint32_t now_tick);
 void app_scan_stop(void);
 
 /**
- * @brief 运行 SCAN 状态：按 SCAN_FREQ_DURATION_MS 逐点切换频率并检查会话超时
+ * @brief 运行 NODE_SCAN：内部推进子阶段，只上报需要主状态转移的事件
  * @param now_tick 当前时刻（ms）
- * @return SCAN_EVENT_SWEEP_DONE 表示会话结束，其余返回 SCAN_EVENT_NONE
+ * @return SCAN_EVENT_LINKED / SCAN_EVENT_GIVEUP / SCAN_EVENT_NONE
  *
  * @details
- *  19 个频点发完后 AD9833 进入睡眠，但仍等满 850ms，
- *  让接收方有足够时间处理幅度表。
+ *  SCAN_PHASE_SWEEP：按 SCAN_FREQ_DURATION_MS 逐点切换频率；19 个频点发完后
+ *                   AD9833 进入睡眠，但仍等满 850ms 让接收方处理幅度表；
+ *                   会话到期后模块内部自动转入 SCAN_PHASE_WAIT_REPLY。
+ *  SCAN_PHASE_WAIT_REPLY：超过 SCAN_WAIT_REPLY_TIMEOUT_MS 无回应 → GIVEUP。
+ *  SCAN_PHASE_ACK_SENT  ：确认窗口到期 → LINKED；重复 1010 且重发用尽 → GIVEUP。
  */
 ScanEvent_t app_scan_run(uint32_t now_tick);
 
 /**
- * @brief 进入等待下级回应阶段（SCAN_WAIT_REPLY 状态入口）
- * @param now_tick 当前时刻（ms）
- *
- * @details
- *  1. AD9833 进入睡眠，启用 ADC 环形缓冲（接收模式）
- *  2. 复位 1010 检测参数，进入 SCAN_WAIT_1010 子阶段
- */
-void app_scan_enter_wait_reply(uint32_t now_tick);
-
-/**
- * @brief 运行 SCAN_WAIT_REPLY 状态：处理等待超时、确认窗口与 ACK 重发
- * @param now_tick 当前时刻（ms）
- * @return 事件类型
- *
- * @details
- *  SCAN_WAIT_1010：超过 SCAN_WAIT_REPLY_TIMEOUT_MS 无回应 → NO_REPLY
- *  SCAN_ACK_SENT ：确认窗口到期 → LINK_CONFIRMED；重复 1010 且重发用尽 → RETRY_EXHAUSTED
- */
-ScanWaitReplyEvent_t app_scan_run_wait_reply(uint32_t now_tick);
-
-/**
- * @brief 处理 ADC 检测到的频率（1010 回应检测，仅 SCAN_WAIT_REPLY 状态调用）
+ * @brief 处理 ADC 检测到的频率（1010 回应检测）
  * @param f_hz      检测到的频率（Hz）
  * @param amplitude 信号幅度
  * @param now_tick  当前时刻（ms）
- * @param[out] p_pair 确认成功时输出下行频对（f0 < f1），不可为 NULL
- * @return true = 已确认有效频对（模块内已关 ADC、启动解调器并进入 SCAN_ACK_SENT），
- *         false = 尚未确认
  *
- * @note 频对写入 app_msg_freq 权威源和 Flash 备份由调用方（app_node_fsm）负责
+ * @details
+ *  子阶段门禁在模块内部完成：仅 SCAN_PHASE_WAIT_REPLY / SCAN_PHASE_ACK_SENT
+ *  生效，SCAN_PHASE_SWEEP 期间（本机正在发射）直接忽略，调用方无需查询子阶段。
+ *
+ *  确认成功后模块内部一次性完成：写下行频对到 app_msg_freq 权威源 →
+ *  设置收发方向 → Flash 落盘 → 关 ADC、启动解调器 → 进入 SCAN_PHASE_ACK_SENT。
+ *  状态机不再参与任何频点写入与落盘。
  */
-bool app_scan_on_freq_detected(uint16_t f_hz,
+void app_scan_on_freq_detected(uint16_t f_hz,
                                uint16_t amplitude,
-                               uint32_t now_tick,
-                               app_freq_pair_t *p_pair);
+                               uint32_t now_tick);
 
 #ifdef __cplusplus
 }

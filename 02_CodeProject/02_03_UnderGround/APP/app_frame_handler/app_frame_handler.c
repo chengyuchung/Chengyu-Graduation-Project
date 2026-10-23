@@ -58,6 +58,7 @@
 #include "app_msg_freq.h"
 #include "app_link.h"
 #include "app_node_fsm.h"
+#include "app_scan_listen.h"  /* listen_phase_t / app_scan_listen_get_phase() 帧过滤门禁 */
 
 /* ========== 配置宏定义 ========== */
 
@@ -909,50 +910,110 @@ static frame_handler_ret_t _handle_ask_freq_pair(const proto_frame_t *frame,
 {
     /* 默认不回复，是否回复由下面的状态判定决定 */
     *p_reply_count = 0;
-    
-    /* 检查载荷长度：必须至少 4 字节（f0_hz(2) + f1_hz(2)） */
+
+    /* 1. 载荷长度校验：必须至少 4 字节（f0_hz(2) + f1_hz(2)） */
     if (frame->payload_len < 4)
     {
-        return FRAME_HANDLER_OK;  /* 载荷不足，忽略 */
+        return FRAME_HANDLER_ERR_PARAM;  /* 载荷不足，失败 */
     }
-    
+
     /* 解析频点信息（小端字节序） */
     uint16_t f0_hz = (uint16_t)((frame->payload[1] << 8) | frame->payload[0]);
     uint16_t f1_hz = (uint16_t)((frame->payload[3] << 8) | frame->payload[2]);
-    
-    /* 提取源地址（发送方的地址） */
+
+    /* 提取源地址 */
     uint8_t peer_addr = frame->addr.src;
-    
-    /* 获取本机地址 */
     uint8_t local_addr = bsw_node_id_get();
-    
-    /* 比较地址确定节点关系：保存频点 + 学习邻居地址 */
-    if (peer_addr > local_addr)
+
+    /* 2. 地址合法性校验 */
+    if ((local_addr >= BSW_NODE_ADDR_BROADCAST) || (peer_addr >= BSW_NODE_ADDR_BROADCAST))
     {
-        /* peer 是下级节点：该频对用于向下通信 */
-        app_msg_freq_set_downlink(f0_hz, f1_hz);
-        bsw_node_id_set_downstream(peer_addr);
+        return FRAME_HANDLER_ERR_ADDR_MISMATCH;
     }
-    else if (peer_addr < local_addr)
+    if (peer_addr == local_addr)
     {
-        /* peer 是上级节点：该频对用于向上通信 */
-        app_msg_freq_set_uplink(f0_hz, f1_hz);
+        return FRAME_HANDLER_ERR_ADDR_MISMATCH;  /* 自环帧 */
+    }
+
+    /* 3. 根据状态进行频点校验 */
+    node_state_t current_state = app_node_fsm_get_state();
+    
+    if (current_state == NODE_SCAN_LISTEN)
+    {
+        /* SCAN_LISTEN 含握手子阶段（原 NODE_PRE_LINKED 已折叠进来）：
+         * 只有 LISTEN_PHASE_SWEEP 与 LISTEN_PHASE_WAIT_ACK 才接收上级 FREQ_PAIR。
+         * QUIET_OBSERVE / SELF_REPLY 期间本机要么在避让、要么正在发 1010，
+         * 此时收到的频对帧与本轮握手无关，一律拒绝。*/
+        listen_phase_t phase = app_scan_listen_get_phase();
+        if ((phase != LISTEN_PHASE_SWEEP) && (phase != LISTEN_PHASE_WAIT_ACK))
+        {
+            return FRAME_HANDLER_ERR_ADDR_MISMATCH;  /* 当前子阶段不接收 FREQ_PAIR */
+        }
+
+        /* 被动监听方决选出频点后，期望与上级广播的频对精确匹配。
+         * 频对匹配本身就是寻址手段：握手帧是广播，只有频点对得上的节点才认领。*/
+        const app_freq_pair_t *p_uplink = app_msg_freq_uplink();
+        if (p_uplink->f0_hz != f0_hz || p_uplink->f1_hz != f1_hz)
+        {
+            return FRAME_HANDLER_ERR_PARAM;  /* 频点不匹配，非当前会话的帧 */
+        }
         bsw_node_id_set_upstream(peer_addr);
     }
-    /* else: peer_addr == local_addr，这不应该发生，忽略 */
+    else if (current_state == NODE_SCAN)
+    {
+        /* SCAN（含等待回应子阶段）：本机在扫频，收下级回复 */
+        if (!app_node_fsm_has_downlink())
+        {
+            return FRAME_HANDLER_ERR_ADDR_MISMATCH;
+        }
+        if (app_msg_freq_set_downlink(f0_hz, f1_hz) != 0)
+        {
+            return FRAME_HANDLER_ERR_PARAM;
+        }
+        bsw_node_id_set_downstream(peer_addr);
+    }
+    else if (current_state == NODE_LINKED)
+    {
+        /* LINKED：已链接，根据方向更新频点 */
+        if (peer_addr > local_addr)
+        {
+            /* peer 是下级 */
+            if (!app_node_fsm_has_downlink())
+                return FRAME_HANDLER_ERR_ADDR_MISMATCH;
+            if (app_msg_freq_set_downlink(f0_hz, f1_hz) != 0)
+                return FRAME_HANDLER_ERR_PARAM;
+            bsw_node_id_set_downstream(peer_addr);
+        }
+        else
+        {
+            /* peer 是上级 */
+            if (!app_node_fsm_has_uplink())
+                return FRAME_HANDLER_ERR_ADDR_MISMATCH;
+            if (app_msg_freq_set_uplink(f0_hz, f1_hz) != 0)
+                return FRAME_HANDLER_ERR_PARAM;
+            bsw_node_id_set_upstream(peer_addr);
+        }
+    }
+    else
+    {
+        return FRAME_HANDLER_ERR_ADDR_MISMATCH;  /* 其他状态拒绝 */
+    }
 
-    /* 是否回复：完全由状态机当前状态决定
+    /* 是否回复：完全由状态机当前状态（含子阶段）决定
      *
-     * SCAN_LISTEN → 回复。本机是被动监听方，上级扫频后广播 ASK_FREQ_PAIR，
-     *               但它还不知道本机地址，必须靠这帧回传 SRC 才能完成寻址。
-     * SCAN / SCAN_WAIT_REPLY → 不回复。本机是扫频方，收到的正是对方的回复帧，
+     * SCAN_LISTEN + LISTEN_PHASE_SWEEP → 回复。本机是被动监听方，上级扫频后
+     *               广播 ASK_FREQ_PAIR，但它还不知道本机地址，必须靠这帧回传
+     *               SRC 才能完成寻址。
+     * SCAN_LISTEN + 握手子阶段（尤其 WAIT_ACK）→ 不回复。WAIT_ACK 子阶段已在
+     *               app_scan_listen 内联收下该帧并经 _reply_ask_freq_pair() 自行
+     *               回复，这里再回就是重复帧。
+     * SCAN（含等待应答子阶段）→ 不回复。本机是扫频方，收到的正是对方的回复帧，
      *               再回一次就会在总线上形成无限往复。
-     * PRE_LINKED → 不回复。WAIT_ACK 子阶段已在 app_scan_listen 内联收下该帧
-     *               并自行回复，这里再回就是重复帧。
      * LINKED / 其他 → 不回复。握手期该帧是广播，所有 LINKED 节点都回复会撞车；
      *               此时频点与地址已协商完成，本函数只做刷新。
      */
-    if (app_node_fsm_get_state() == NODE_SCAN_LISTEN)
+    if ((app_node_fsm_get_state() == NODE_SCAN_LISTEN)
+        && (app_scan_listen_get_phase() == LISTEN_PHASE_SWEEP))
     {
         proto_frame_t *p_reply = &p_reply_buf[0];
         p_reply->addr.dst          = peer_addr;      /* 回给发送方 */

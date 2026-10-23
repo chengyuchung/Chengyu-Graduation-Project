@@ -2,7 +2,7 @@
  * @file    app_node_fsm.c
  * @brief   井下节点状态机实现
  * @details
- *  - 状态机状态转换：BOOT → SCAN_LISTEN ↔ SCAN → PRE_LINKED → LINKED
+ *  - 状态机状态转换：BOOT → SCAN_LISTEN ↔ SCAN → LINKED
  *  - 支持三种节点角色：井上、井下、中继
  *  - 双频 BFSK 通信协议实现
  */
@@ -81,19 +81,9 @@ static void _state_entry_fault(uint32_t now_tick);
 static void _state_run_boot(uint32_t now_tick);
 static void _state_run_scan_listen(uint32_t now_tick);
 static void _state_run_scan(uint32_t now_tick);
-static void _state_run_scan_wait_reply(uint32_t now_tick);
-static void _state_run_pre_linked(uint32_t now_tick);
 static void _state_run_linked(uint32_t now_tick);
 static void _state_run_sleep(uint32_t now_tick);
 static void _state_run_fault(uint32_t now_tick);
-
-// ============================================================================
-// 前向声明 - 预链接子状态机处理函数
-// ============================================================================
-
-static void _phase_quiet_observe(uint32_t now_tick);
-static void _phase_self_reply(uint32_t now_tick);
-static void _phase_wait_ack(uint32_t now_tick);
 
 /**
  * @brief 根据频点有效性和节点角色选择初始状态
@@ -161,8 +151,6 @@ static void _state_transition(node_state_t next_state, uint32_t now_tick)
         [NODE_BOOT]             = _state_entry_boot,
         [NODE_SCAN_LISTEN]      = (state_entry_t)app_scan_listen_start,
         [NODE_SCAN]             = (state_entry_t)app_scan_start,
-        [NODE_SCAN_WAIT_REPLY]  = (state_entry_t)app_scan_enter_wait_reply,
-        [NODE_PRE_LINKED]       = app_scan_listen_enter_pre_linked,
         [NODE_LINKED]           = app_link_enter,
         [NODE_SLEEP]            = _state_entry_sleep,
         [NODE_FAULT]            = _state_entry_fault,
@@ -239,84 +227,12 @@ static void _state_entry_fault(uint32_t now_tick)
 /* 状态运行函数实现                                                               */
 /* ============================================================================ */
 
-/**
- * @brief 预链接子状态处理函数表
- * @details 使用函数表模式，避免 switch 语句
- */
-typedef void (*phase_handler_t)(uint32_t now_tick);
-
-static void _phase_quiet_observe(uint32_t now_tick);
-static void _phase_self_reply(uint32_t now_tick);
-static void _phase_wait_ack(uint32_t now_tick);
-
-static const phase_handler_t s_phase_handlers[] = {
-    [PRE_QUIET_OBSERVE] = _phase_quiet_observe,
-    [PRE_SELF_REPLY]    = _phase_self_reply,
-    [PRE_WAIT_ACK]      = _phase_wait_ack,
-};
-
-/**
- * @brief PHASE1：等待自己的时间槽，期间监测总线避让
- * @param now_tick 当前时刻（ms）
- * 
- * @details 纯事件驱动型，所有逻辑由 app_scan_listen_pre_run_quiet_observe() 完成
- */
-static void _phase_quiet_observe(uint32_t now_tick)
-{
-    const app_freq_pair_t *p_up = app_msg_freq_uplink();
-    PreLinkedEvent_t event = app_scan_listen_pre_run_quiet_observe(now_tick,
-                                                                  p_up->f0_hz,
-                                                                  p_up->f1_hz);
-
-    /* 状态机只负责状态转移 */
-    if (event == PRE_EVENT_DETECTED_OTHERS)
-    {
-        app_msg_freq_clear_uplink();
-        _state_transition(NODE_SCAN_LISTEN, now_tick);
-    }
-}
-
-/**
- * @brief PHASE2：在 (f0, f1) 上交替发送
- * @param now_tick 当前时刻（ms）
- * 
- * @details
- *  发送、发送完成后的解调器启动、切到 WAIT_ACK 全部由监听模块完成。
- *  该阶段不产生状态机层面的跳转，因此忽略返回事件。
- */
-static void _phase_self_reply(uint32_t now_tick)
-{
-    const app_freq_pair_t *p_up = app_msg_freq_uplink();
-    (void)app_scan_listen_pre_run_self_reply(now_tick,
-                                             p_up->f0_hz,
-                                             p_up->f1_hz,
-                                             s_ctx.hard_id);
-}
-
-/**
- * @brief PHASE3：等待井上节点的 ACK 确认
- * @param now_tick 当前时刻（ms）
- * 
- * @details 纯事件驱动型，所有解调和协议处理由 app_scan_listen_pre_run_wait_ack() 完成
- */
-static void _phase_wait_ack(uint32_t now_tick)
-{
-    const app_freq_pair_t *p_up = app_msg_freq_uplink();
-    PreLinkedEvent_t event = app_scan_listen_pre_run_wait_ack(now_tick,
-                                                             p_up->f0_hz,
-                                                             p_up->f1_hz);
-
-    /* 状态机只负责状态转移；解调器停止、重发等动作已在监听模块内完成 */
-    if (event == PRE_EVENT_ACK_RECEIVED)
-    {
-        _state_transition(NODE_LINKED, now_tick);
-    }
-    else if (event == PRE_EVENT_ACK_TIMEOUT_GIVEUP)
-    {
-        app_msg_freq_clear_uplink();
-        _state_transition(NODE_SCAN_LISTEN, now_tick);
-    }
-}
+/* 原 PRE_LINKED 的三个子阶段处理函数（_phase_quiet_observe / _phase_self_reply /
+ * _phase_wait_ack）与 s_phase_handlers 函数表已随主状态折叠下沉到 app_scan_listen.c：
+ *   - 由 app_scan_listen_run() 内部按 listen_phase_t 四阶段分派
+ *   - 握手频对、码元节拍、ACK 重试计数均为该模块私有上下文
+ *   - 两个 giveup 出口（避让他人应答 / ACK 重发用尽）内化为 _reset_to_sweep()
+ * 因此状态机不再持有握手子状态机，只消费 SCAN_LISTEN_EVENT_LINKED 一个事件。 */
 
 /**
  * @brief BOOT 状态运行函数
@@ -333,24 +249,22 @@ static void _state_run_boot(uint32_t now_tick)
  * @param now_tick 当前时刻（ms）
  * 
  * @details
- *  监听上级扫频信号，850ms 会话硬超时检查：
- *  - 频对未决选成功 → 回到 SCAN_LISTEN（重新监听下一轮扫频）
- *  - 频对决选成功 → 设置上行频点，转移到 PRE_LINKED
+ *  被动监听上级扫频，全部业务均由 app_scan_listen 内部按 listen_phase_t 四阶段推进：
+ *  幅度表累积 → 850ms 会话超时 → 频对决选 + 写入上行频对（SWEEP）
+ *  → 静默观察避让（QUIET_OBSERVE）→ 回发 1010（SELF_REPLY）→ 等确认（WAIT_ACK）。
+ *  状态机只消费一个需要主状态转移的事件：
+ *  - LINKED：握手完成，转入正常通信
+ *  握手放弃（避让他人应答 / ACK 重发用尽）已在模块内 _reset_to_sweep() 内化，
+ *  主状态仍留在 SCAN_LISTEN，无需状态机介入。
  */
 static void _state_run_scan_listen(uint32_t now_tick)
 {
-    uint16_t best_f0 = 0, best_f1 = 0;
-    ScanListenEvent_t event = app_scan_listen_run(now_tick, &best_f0, &best_f1);
+    ScanListenEvent_t event = app_scan_listen_run(now_tick);
 
-    if (event == SCAN_LISTEN_EVENT_PAIR_SELECTED)
+    if (event == SCAN_LISTEN_EVENT_LINKED)
     {
-        /* 频对决选成功：该频对来自上级扫频，即本节点的上行频对 */
-        (void)app_msg_freq_set_uplink(best_f0, best_f1);
-        app_msg_freq_set_dir(APP_FREQ_DIR_UPLINK);
-
-        _state_transition(NODE_PRE_LINKED, now_tick);
+        _state_transition(NODE_LINKED, now_tick);
     }
-    /* PAIR_SELECTED_FAILED 或 NONE 都继续留在 SCAN_LISTEN */
 }
 
 /**
@@ -358,68 +272,22 @@ static void _state_run_scan_listen(uint32_t now_tick)
  * @param now_tick 当前时刻（ms）
  * 
  * @details
- *  主动扫频：委托给 app_scan 模块的 app_scan_run()
+ *  主动扫频：委托给 app_scan 模块。逐点发送 → 等待 1010 回应 → ACK 确认
+ *  这三个子阶段均在 app_scan 内部推进，状态机只处理需要主状态转移的事件：
+ *  - LINKED：与下级链路确认完成
+ *  - GIVEUP：无回应或重发用尽（下行频对已由 app_scan 作废）
  */
 static void _state_run_scan(uint32_t now_tick)
 {
     ScanEvent_t event = app_scan_run(now_tick);
     
-    if (event == SCAN_EVENT_SWEEP_DONE)
+    if (event == SCAN_EVENT_LINKED)
     {
-        /* 会话结束，转入等待回应阶段 */
-        _state_transition(NODE_SCAN_WAIT_REPLY, now_tick);
-    }
-}
-
-/**
- * @brief SCAN_WAIT_REPLY 状态运行函数
- * @param now_tick 当前时刻（ms）
- * 
- * @details
- *  等待下级回应：委托给 app_scan 模块的 app_scan_run_wait_reply()
- */
-static void _state_run_scan_wait_reply(uint32_t now_tick)
-{
-    ScanWaitReplyEvent_t event = app_scan_run_wait_reply(now_tick);
-    
-    if (event == SCAN_WAIT_EVENT_NO_REPLY)
-    {
-        /* 下级无回应，作废下行频对并转回 SCAN_LISTEN */
-        app_msg_freq_clear_downlink();
-        _state_transition(NODE_SCAN_LISTEN, now_tick);
-    }
-    else if (event == SCAN_WAIT_EVENT_LINK_CONFIRMED)
-    {
-        /* 确认窗口无重复 1010，链路建立 */
         _state_transition(NODE_LINKED, now_tick);
     }
-    else if (event == SCAN_WAIT_EVENT_RETRY_EXHAUSTED)
+    else if (event == SCAN_EVENT_GIVEUP)
     {
-        /* ACK 重发用尽，作废下行频对并回 SCAN_LISTEN */
-        app_msg_freq_clear_downlink();
         _state_transition(NODE_SCAN_LISTEN, now_tick);
-    }
-}
-
-/**
- * @brief PRE_LINKED 状态运行函数
- * @param now_tick 当前时刻（ms）
- * 
- * @details
- *  调用子状态机处理函数（通过函数表）
- */
-static void _state_run_pre_linked(uint32_t now_tick)
-{
-    pre_linked_phase_t phase = app_scan_listen_pre_get_phase();
-    if (phase >= (sizeof(s_phase_handlers) / sizeof(s_phase_handlers[0])))
-    {
-        return;
-    }
-    
-    phase_handler_t h = s_phase_handlers[phase];
-    if (h != NULL)
-    {
-        h(now_tick);
     }
 }
 
@@ -432,13 +300,28 @@ static void _state_run_pre_linked(uint32_t now_tick)
  * @param now_tick 当前时刻（ms）
  * 
  * @details
- *  正常通信状态。接收流水线（demod → proto → frame_handler）已下沉到 app_link 模块，
- *  状态机只周期驱动 app_link_run()，不做任何自发状态转移。
- *  节点进入扫频状态的唯一入口是上级下发的 PROTO_CONTROL_SCAN 帧。
+ *  正常通信状态。接收流水线（demod → proto → frame_handler）与上行断链检测
+ *  均已下沉到 app_link 模块，状态机只消费其上报的事件做主状态转移。
+ *
+ *  【中心化扫频控制】两类转移的权限不同：
+ *  - 转 NODE_SCAN      ：禁止自发，唯一入口是上级下发 PROTO_CONTROL_SCAN 帧
+ *                        → app_node_fsm_on_scan_order()
+ *  - 转 NODE_SCAN_LISTEN：允许自发，由 app_link 判定与上级通信断裂后上报
  */
 static void _state_run_linked(uint32_t now_tick)
 {
-    app_link_run(now_tick);
+    LinkEvent_t event = app_link_run(now_tick);
+
+    if (event == LINK_EVENT_NEED_LISTEN)
+    {
+        /* 与上级通信断裂：作废上行频对后退回监听，等上级重新扫频。
+         * 作废的理由与 app_scan_listen 握手放弃出口 _reset_to_sweep() 一致：
+         * 断链后旧频点已不可信，留着会让"上行已锁定"的判断误成立。
+         * 不调 persist，Flash 里的备份保留，不影响下次上电快速恢复；
+         * 重新决选成功后由 app_scan_listen 的 _run_sweep() set_uplink 覆盖。 */
+        app_msg_freq_clear_uplink();
+        _state_transition(NODE_SCAN_LISTEN, now_tick);
+    }
 }
 
 /**
@@ -520,8 +403,6 @@ void app_node_fsm_run(uint32_t now_tick)
         [NODE_BOOT]             = _state_run_boot,
         [NODE_SCAN_LISTEN]      = _state_run_scan_listen,
         [NODE_SCAN]             = _state_run_scan,
-        [NODE_SCAN_WAIT_REPLY]  = _state_run_scan_wait_reply,
-        [NODE_PRE_LINKED]       = _state_run_pre_linked,
         [NODE_LINKED]           = _state_run_linked,
         [NODE_SLEEP]            = _state_run_sleep,
         [NODE_FAULT]            = _state_run_fault,
@@ -584,9 +465,12 @@ const app_node_ctx_t *app_node_fsm_get_ctx(void)
  * @param now_tick 当前时刻（ms）
  * 
  * @details
- *  两个状态处理扫频检测：
+ *  两个主状态处理扫频检测：
  *  1. SCAN_LISTEN：下级节点监听上级的 19 频点扫频
- *  2. SCAN_WAIT_REPLY：上级节点监听下级的 1010 交替波形
+ *     （子阶段门禁由 app_scan_listen 内部判定：仅 LISTEN_PHASE_SWEEP 才累积幅度表，
+ *      握手期间喂幅度会污染决选结果并导致重复决选）
+ *  2. SCAN       ：上级节点监听下级的 1010 交替波形
+ *     （具体子阶段门禁由 app_scan 内部判定）
  */
 void app_node_fsm_on_sweep_detected(uint16_t f_hz, uint16_t amplitude, uint32_t now_tick)
 {
@@ -597,19 +481,12 @@ void app_node_fsm_on_sweep_detected(uint16_t f_hz, uint16_t amplitude, uint32_t 
         return;
     }
     
-    // SCAN_WAIT_REPLY 状态：上级节点监听下级的 1010 交替波形
-    if (s_ctx.state == NODE_SCAN_WAIT_REPLY)
+    // SCAN 状态：上级节点监听下级的 1010 交替波形
+    // 子阶段门禁（仅 WAIT_REPLY / ACK_SENT 才检测）与下行频对写入、
+    // 方向设置、Flash 落盘均在 app_scan 内部完成，状态机不参与业务
+    if (s_ctx.state == NODE_SCAN)
     {
-        app_freq_pair_t pair = {0, 0};
-        if (app_scan_on_freq_detected(f_hz, amplitude, now_tick, &pair))
-        {
-            /* 1010 检测成功：确认的频对是与下级通信的下行频对 */
-            (void)app_msg_freq_set_downlink(pair.f0_hz, pair.f1_hz);
-            app_msg_freq_set_dir(APP_FREQ_DIR_DOWNLINK);
-
-            /* 落盘走全工程唯一出口（上行频对保持原值） */
-            (void)app_msg_freq_persist();
-        }
+        app_scan_on_freq_detected(f_hz, amplitude, now_tick);
         return;
     }
 }

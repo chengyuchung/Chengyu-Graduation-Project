@@ -37,16 +37,21 @@ extern "C" {
 // ============================================================================
 
 /**
- * @brief 节点状态机状态
- * @details 状态转换流程：
- *  BOOT → SCAN_LISTEN ↔ SCAN → PRE_LINKED → LINKED ↔ SLEEP/FAULT
+ * @brief 节点状态机主状态
+ * @details 只保留主状态。握手/等回应这类阶段属于子状态，不得提升为主状态：
+ *  - 原 NODE_SCAN_WAIT_REPLY 已折叠为 NODE_SCAN 的子阶段
+ *    （scan_phase_t，定义在 app_scan.h）
+ *  - 原 NODE_PRE_LINKED 已折叠为 NODE_SCAN_LISTEN 的子阶段
+ *    （listen_phase_t，定义在 app_scan_listen.h）
+ *
+ *  状态转换流程：
+ *  BOOT → SCAN_LISTEN → LINKED ↔ SLEEP/FAULT
+ *         SCAN（唯一入口：上级下发 PROTO_CONTROL_SCAN）→ LINKED
  */
 typedef enum {
     NODE_BOOT = 0,              // 启动状态
-    NODE_SCAN_LISTEN,           // 被动监听上级扫频
-    NODE_SCAN,                  // 主动扫频下级
-    NODE_SCAN_WAIT_REPLY,       // 等待下级回应
-    NODE_PRE_LINKED,            // 预链接（回发频对）
+    NODE_SCAN_LISTEN,           // 被动监听上级扫频（含握手子阶段）
+    NODE_SCAN,                  // 主动扫频下级（含等待回应子阶段）
     NODE_LINKED,                // 已链接（正常通信）
     NODE_SLEEP,                 // 休眠状态
     NODE_FAULT                  // 故障状态
@@ -96,17 +101,17 @@ typedef struct {
 // - SWEEP_MIN_VALID_FREQ_CNT → 内部使用 (10)
 // - SWEEP_AMP_STRENGTH_THRESHOLD_PERCENT → 内部使用 (70%)
 
-#define SWEEP_SESSION_TIMEOUT_MS                (850U)  // 扫频会话超时（ms）
-
 // ============================================================================
-// 时间常量宏定义
+// 扫频时间常量（已迁移到 app_scan.h）
 // ============================================================================
+// 使用 app_scan.h 中的常量：
+//   SWEEP_SESSION_TIMEOUT_MS  (850)   扫频会话超时
+//   SCAN_FREQ_DURATION_MS     (40)    单个频点发送时长
+//   SCAN_WAIT_REPLY_TIMEOUT_MS(5000)  等待下级回应超时
+//   SCAN_ACK_CONFIRM_TIMEOUT_MS(6000) ACK 确认窗口
+//   SCAN_ACK_MAX_RETRY        (2)     ACK 最大重发次数
 
 #define ADC_CHECK_PERIOD_MS         (40U)    // ADC 检查周期（ms）
-#define SCAN_FREQ_DURATION_MS       (40U)    // 单个频点发送时长（ms）
-#define SCAN_WAIT_REPLY_TIMEOUT_MS  (5000U)  // 等待回应超时（ms）
-#define SCAN_ACK_CONFIRM_TIMEOUT_MS (6000U)  // ACK 确认超时（ms）
-#define SCAN_ACK_MAX_RETRY          (2U)     // ACK 最大重发次数
 
 // ============================================================================
 // 节点角色枚举
@@ -146,53 +151,39 @@ typedef enum {
 #define QUIET_NOT_STARTED (0U)  // 静默计时未开始
 
 // ============================================================================
-// 1010 检测参数宏定义
+// 1010 检测参数宏定义（已迁移到 app_scan.h）
 // ============================================================================
-
-#define REPLY_1010_MIN_BIT_COUNT    (8U)   // 1010 最少位数
-#define REPLY_1010_MIN_TOGGLE_COUNT (6U)   // 1010 最少切换次数
-#define REPLY_MIN_AMPLITUDE_MARGIN  (50U)  // 最小幅度裕度
-#define REPLY_FREQ_DIFF_MIN_HZ      (100U) // 最小频率差（Hz）
-#define REPLY_FREQ_TOLERANCE_HZ     (30U)  // 频率容差（Hz）
+// 使用 app_scan.h 中的 REPLY_1010_MIN_BIT_COUNT / REPLY_1010_MIN_TOGGLE_COUNT /
+// REPLY_MIN_AMPLITUDE_MARGIN / REPLY_FREQ_DIFF_MIN_HZ / REPLY_FREQ_TOLERANCE_HZ
 
 // ============================================================================
-// PRE_LINKED 参数宏定义
+// 协议级共享参数
 // ============================================================================
 
-#define PRE_QUIET_OBSERVE_MAX_MS (4000U)  // 静默观察最大时长（ms）
-#define PRE_REPLY_DURATION_MS    (1000U)  // 回应发送时长（ms）
-#define PRE_ACK_TIMEOUT_MS       (5000U)  // ACK 超时（ms）
-#define PRE_ACK_MAX_RETRY        (1U)     // ACK 最大重试次数
-#define PRE_BFSK_BIT_PERIOD_MS   (40U)    // BFSK 码元周期（ms）
-
 /**
- * @brief 握手回复帧发出后，等调制器回到 IDLE 的兜底时限（ms）
- * @details
- *  推导：ASK_FREQ_PAIR 回复帧 = 5(帧头) + 4(载荷) + 2(CRC) = 11 字节
- *        → 88 bit × 40ms = 3520ms，再加预热/冷却各 10ms ≈ 3540ms，取整 4000ms。
- *  为什么需要兜底：调制器状态机靠 bsw_bfsk_mod_run() 推进，若周期任务尚未接线，
- *        get_state() 永远不会回到 IDLE，没兜底就会把握手卡死在这里。
+ * @brief BFSK 码元周期（ms）
+ * @details 全工程唯一码元周期定义：app_link 启动解调器、app_scan_listen 握手回发
+ *          都要用，属协议级参数，故留在本头文件而非某个专职模块。
  */
-#define PRE_WAIT_ACK_TX_DONE_MAX_MS (4000U)
+#define APP_BFSK_BIT_PERIOD_MS   (40U)
 
-/**
- * @brief 预链接子状态
- * @details PRE_LINKED 状态的内部阶段
- */
-typedef enum {
-    PRE_QUIET_OBSERVE = 0,  // 静默观察，等待时间槽
-    PRE_SELF_REPLY    = 1,  // 回发频对（1010 波形）
-    PRE_WAIT_ACK      = 2,  // 等待 ACK 确认
-} pre_linked_phase_t;
+// 握手（原 PRE_LINKED）时序参数已随主状态折叠下沉到 app_scan_listen.h：
+//   LISTEN_QUIET_OBSERVE_MAX_MS(4000) / LISTEN_REPLY_DURATION_MS(1000)
+//   LISTEN_ACK_TIMEOUT_MS(5000) / LISTEN_ACK_MAX_RETRY(1)
+//   LISTEN_WAIT_ACK_TX_DONE_MAX_MS(4000)
 
-/**
- * @brief SCAN_WAIT_REPLY 子阶段
- * @details SCAN_WAIT_REPLY 状态的内部阶段
- */
-typedef enum {
-    SCAN_WAIT_1010 = 0,  // 等待 1010 波形
-    SCAN_ACK_SENT  = 1,  // ACK 已发送，等待确认
-} scan_wait_reply_phase_t;
+// LISTEN_WAIT_ACK_TX_DONE_MAX_MS 的推导（定义见 app_scan_listen.h）：
+//   ASK_FREQ_PAIR 回复帧 = 5(帧头) + 4(载荷) + 2(CRC) = 11 字节
+//   → 88 bit × 40ms = 3520ms，再加预热/冷却各 10ms ≈ 3540ms，取整 4000ms。
+//   为什么需要兜底：调制器状态机靠 bsw_bfsk_mod_run() 推进，若周期任务尚未接线，
+//   get_state() 永远不会回到 IDLE，没兜底就会把握手卡死在这里。
+
+// PRE_LINKED 子阶段枚举已随主状态折叠迁移到 app_scan_listen.h 的 listen_phase_t：
+//   LISTEN_PHASE_SWEEP / LISTEN_PHASE_QUIET_OBSERVE /
+//   LISTEN_PHASE_SELF_REPLY / LISTEN_PHASE_WAIT_ACK
+
+// SCAN_WAIT_REPLY 子阶段枚举已随主状态折叠迁移到 app_scan.h 的 scan_phase_t：
+//   SCAN_PHASE_SWEEP / SCAN_PHASE_WAIT_REPLY / SCAN_PHASE_ACK_SENT
 
 // ============================================================================
 // 节点全局上下文结构体

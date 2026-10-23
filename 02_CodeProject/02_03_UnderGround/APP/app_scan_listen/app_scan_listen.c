@@ -1,30 +1,27 @@
 /**
  * @file    app_scan_listen.c
- * @brief   扫频监听模块 - 被动接收上级扫频信号
+ * @brief   扫频监听模块 - NODE_SCAN_LISTEN 主状态的全部业务实现
  * 
  * @details
- * 功能职责：
- * - 被动监听上级节点的扫频信号（SCAN_LISTEN 状态）
- * - 累积各频点的信号幅度
- * - 执行频对决选算法（70% 门限 + 最接近原则）
- * - 初始化预链接状态（PRE_LINKED 硬件配置和子状态机）
+ * 功能职责（四阶段子状态机，原 NODE_PRE_LINKED 已折叠进来）：
+ * - LISTEN_PHASE_SWEEP        ：监听上级扫频、累积幅度表、850ms 会话到期决选频对
+ * - LISTEN_PHASE_QUIET_OBSERVE：静默观察等待自己的时隙，监测总线避让他人
+ * - LISTEN_PHASE_SELF_REPLY   ：在决选频对上回发 1010 波形
+ * - LISTEN_PHASE_WAIT_ACK     ：等待上级 ASK_FREQ_PAIR 确认，校验频对后回复
  * 
  * 架构：
- * - 扫频幅度表管理：app_scan_listen_update_amp_table()
- * - 频对决选算法：app_scan_listen_select_freq_pair()
- * - 预链接状态初始化：app_scan_listen_enter_pre_linked()
- * - 预链接子状态机 API：app_scan_listen_pre_xxx()
+ * - 子阶段推进、上行频点写入（app_msg_freq）、失败回退（clear_uplink +
+ *   退回 SWEEP）全部内部完成，对外只上报 SCAN_LISTEN_EVENT_LINKED
+ * - app_scan_listen_get_phase() 只读，供 app_frame_handler 帧过滤
  * 
  * 并发安全：
  * - 模块维护的所有静态数据访问由 app_node_fsm 单一任务独占
  * - ISR 中的 ADC 中断通过 app_scan_listen_update_amp_table() 更新幅度表
  * - 不含锁/信号量；调用方负责外部同步
- * 
- * @note 预链接子状态机数据存储于本模块，app_node_fsm 通过公开 API 访问
  */
 
 #include "app_scan_listen.h"
-#include "app_node_fsm.h"   /* pre_linked_phase_t 枚举与 PRE_* 参数宏 */
+#include "app_node_fsm.h"   /* APP_BFSK_BIT_PERIOD_MS（协议级共享码元周期） */
 #include "app_msg_freq.h"   /* APP_MSG_FREQ_* 常数 */
 #include "bsw_adc_ringbuf.h" /* ADC 环形缓冲操作 */
 #include "mcal_timer.h"      /* 定时器控制 */
@@ -112,14 +109,14 @@
 #define SWEEP_MIN_VALID_FREQ_CNT        (10U)
 
 /* ============================================================================ */
-/* 预链接宏定义 - 子状态机参数                                                  */
+/* 握手子状态机宏定义 - 模块内部参数                                              */
 /* ============================================================================ */
 
 /**
- * @brief 预链接总线检测周期（ms）
+ * @brief 握手总线检测周期（ms）
  * @details QUIET_OBSERVE 阶段每隔该周期检测一次总线信号（避让他人）
  */
-#define PRE_LINKED_CHECK_INTERVAL_MS    (40U)
+#define LISTEN_BUS_CHECK_INTERVAL_MS    (40U)
 
 /* ============================================================================ */
 /* 内部数据结构 - 模块上下文                                                     */
@@ -136,7 +133,7 @@
  *   - 访问者：app_node_fsm 主任务（独占）+ ADC 中断 ISR（写幅度表）
  *   - 同步机制：app_node_fsm 负责外部同步，ISR 通过 app_scan_listen_update_amp_table() 更新
  *   - 幅度表更新：ADC ISR 单向写，app_node_fsm 读取（无竞态）
- *   - 预链接状态：app_node_fsm 独占访问（通过 app_scan_listen_pre_xxx() API）
+ *   - 握手子阶段：app_node_fsm 独占驱动（仅通过 app_scan_listen_run()，子阶段推进全部内部完成）
  */
 static struct
 {
@@ -147,14 +144,15 @@ static struct
     uint8_t  is_active;                      /* 标志：正在监听（1）或已停止（0） */
     uint8_t  is_initialized;                 /* 标志：初始化完成 */
     
-    /* ===== 预链接子状态机相关 ===== */
-    /* @rationale: 预链接子状态机数据从 app_node_fsm 迁移至此 */
-    uint32_t           pre_linked_last_check_tick; /* 上次检查总线的时刻（ms），QUIET_OBSERVE 用 */
-    pre_linked_phase_t pre_linked_phase;           /* 当前子阶段（PRE_QUIET_OBSERVE/SELF_REPLY/WAIT_ACK） */
-    uint32_t           pre_phase_enter_tick;       /* 进入当前阶段的时刻（ms） */
-    bool               self_reply_cur_is_f0;       /* 标志：当前发送 f0（true）还是 f1（false） */
-    uint32_t           self_reply_next_bit_tick;   /* 下一个码元切换时刻（ms），SELF_REPLY 用 */
-    uint8_t            pre_ack_retry_count;        /* ACK 重试计数，WAIT_ACK 用 */
+    /* ===== 握手子状态机相关（原 NODE_PRE_LINKED 已折叠为本状态子阶段） ===== */
+    listen_phase_t listen_phase;             /* 当前子阶段（SWEEP/QUIET_OBSERVE/SELF_REPLY/WAIT_ACK） */
+    uint32_t       phase_enter_tick;         /* 进入当前阶段的时刻（ms） */
+    uint32_t       bus_check_last_tick;      /* 上次检查总线的时刻（ms），QUIET_OBSERVE 用 */
+    uint16_t       hs_f0_hz;                 /* 握手频对低频点（Hz），SWEEP 决选成功后写入 */
+    uint16_t       hs_f1_hz;                 /* 握手频对高频点（Hz） */
+    bool           self_reply_cur_is_f0;     /* 标志：当前发送 f0（true）还是 f1（false） */
+    uint32_t       self_reply_next_bit_tick; /* 下一个码元切换时刻（ms），SELF_REPLY 用 */
+    uint8_t        ack_retry_count;          /* ACK 重试计数，WAIT_ACK 用 */
 
     /* 握手收尾（WAIT_ACK 专用）
      * 为什么需要粘滞标志：帧已被 proto_rx_take_frame() 取走，下一 tick 不会再
@@ -170,6 +168,20 @@ static struct
 /* ============================================================================ */
 /* 内部函数声明                                                                  */
 /* ============================================================================ */
+
+/* 子状态机内部函数（折叠后不再对 app_node_fsm 暴露） */
+static void _enter_handshake(uint32_t now_tick);
+static void _reset_to_sweep(void);
+static void _run_sweep(uint32_t now_tick);
+static void _run_quiet_observe(uint32_t now_tick);
+static void _run_self_reply(uint32_t now_tick);
+static ScanListenEvent_t _run_wait_ack(uint32_t now_tick);
+static void _set_phase(listen_phase_t phase, uint32_t now_tick);
+static uint32_t _phase_elapsed(uint32_t now_tick);
+static bool _bus_check_due(uint32_t now_tick);
+static bool _bit_toggle_due(uint32_t now_tick);
+static bool _toggle_bit(uint32_t now_tick);
+static bool _try_retry(void);
 
 /**
  * @brief 更新幅度表（保留各频点的最大幅值）
@@ -348,6 +360,9 @@ void app_scan_listen_start(uint32_t now_tick)
     /* 标记为活动状态 */
     s_ctx.is_active = 1;
     
+    /* 子阶段复位：进入 NODE_SCAN_LISTEN 一律从扫频监听开始 */
+    s_ctx.listen_phase = LISTEN_PHASE_SWEEP;
+    
     /* 硬件配置：启用 ADC 环形缓冲（开始接收信号） */
     bsw_adc_ringbuf_enable();
     
@@ -395,6 +410,14 @@ int32_t app_scan_listen_select_freq_pair(uint16_t *p_out_f0, uint16_t *p_out_f1)
 
 void app_scan_listen_on_freq_detected(uint16_t f_hz, uint16_t amplitude, uint32_t now_tick)
 {
+    /* 子阶段门禁：仅 SWEEP 阶段累积幅度表。
+     * 握手期间（QUIET_OBSERVE/SELF_REPLY/WAIT_ACK）总线上是本机发射
+     * 或他人应答，喂进来会污染幅度表并引发重复决选 */
+    if (s_ctx.listen_phase != LISTEN_PHASE_SWEEP)
+    {
+        return;
+    }
+
     uint8_t idx = app_msg_freq_to_index(f_hz);
     if (idx == APP_MSG_FREQ_INVALID_INDEX)
     {
@@ -411,107 +434,165 @@ void app_scan_listen_on_freq_detected(uint16_t f_hz, uint16_t amplitude, uint32_
     }
 }
 
-ScanListenEvent_t app_scan_listen_run(uint32_t now_tick,
-                                      uint16_t *p_f0_hz,
-                                      uint16_t *p_f1_hz)
+ScanListenEvent_t app_scan_listen_run(uint32_t now_tick)
 {
-    if (p_f0_hz == NULL || p_f1_hz == NULL)
+    switch (s_ctx.listen_phase)
     {
-        return SCAN_LISTEN_EVENT_NONE;
+    case LISTEN_PHASE_SWEEP:
+        _run_sweep(now_tick);
+        break;
+
+    case LISTEN_PHASE_QUIET_OBSERVE:
+        _run_quiet_observe(now_tick);
+        break;
+
+    case LISTEN_PHASE_SELF_REPLY:
+        _run_self_reply(now_tick);
+        break;
+
+    case LISTEN_PHASE_WAIT_ACK:
+        return _run_wait_ack(now_tick);
+
+    default:
+        break;
     }
 
+    return SCAN_LISTEN_EVENT_NONE;
+}
+
+/**
+ * @brief SWEEP 子阶段：850ms 会话到期决选，成功则写入频对并转入握手
+ * @param now_tick 当前时刻（ms）
+ *
+ * @details 业务内聚：决选成功 → 写上行频点与方向（原 app_node_fsm 的
+ *          _state_run_scan_listen 职责）→ _enter_handshake()。
+ *          决选失败只复位计时，留在 SWEEP 等下一轮上级扫频，不产生对外事件。
+ */
+static void _run_sweep(uint32_t now_tick)
+{
     if (s_ctx.start_tick == SWEEP_NOT_STARTED)
     {
-        return SCAN_LISTEN_EVENT_NONE;
+        return;
     }
 
     if ((uint32_t)(now_tick - s_ctx.start_tick) < SWEEP_SESSION_TIMEOUT_MS)
     {
-        return SCAN_LISTEN_EVENT_NONE;
+        return;
     }
 
     /* 会话结束：先复位计时，无论决选成败，下一轮都要从首次命中重新计时 */
     s_ctx.start_tick   = SWEEP_NOT_STARTED;
     s_ctx.timeout_tick = SWEEP_NOT_STARTED;
 
-    if (_select_freq_pair(p_f0_hz, p_f1_hz) == 0)
+    uint16_t f0_hz = 0, f1_hz = 0;
+    if (_select_freq_pair(&f0_hz, &f1_hz) != 0)
     {
-        return SCAN_LISTEN_EVENT_PAIR_SELECTED;
+        return;  /* 决选失败：留在 SWEEP 重新监听 */
     }
 
-    return SCAN_LISTEN_EVENT_SELECT_FAILED;
+    /* 决选出的频对来自上级扫频 → 本节点的上行频对。
+     * 频点/方向写入内聚到本模块，状态机零业务写入（与原 fsm 行为一致） */
+    (void)app_msg_freq_set_uplink(f0_hz, f1_hz);
+    app_msg_freq_set_dir(APP_FREQ_DIR_UPLINK);
+    s_ctx.hs_f0_hz = f0_hz;
+    s_ctx.hs_f1_hz = f1_hz;
+
+    _enter_handshake(now_tick);
 }
 
 /* ============================================================================ */
-/* 预链接状态机 API 实现                                                        */
+/* 握手子状态机内部实现                                                        */
 /* ============================================================================ */
 
 /**
- * @brief 进入预链接状态（PRE_LINKED 状态入口函数）
+ * @brief 进入握手子状态机（SWEEP 决选成功后由 _run_sweep 调用）
  * @param now_tick 当前系统时刻（ms）
  * 
  * @details
- *   初始化预链接状态的硬件配置和子状态机参数：
+ *   初始化握手阶段的硬件配置和子状态机参数：
  *   1. 启用 ADC 环形缓冲（用于 QUIET_OBSERVE 阶段监测总线）
  *   2. 停止定时器输入捕获
- *   3. 初始化子状态机为 PRE_QUIET_OBSERVE
- *   4. 清零重试计数
- *   5. LED 显示预链接状态
+ *   3. 子阶段切到 LISTEN_PHASE_QUIET_OBSERVE
+ *   4. 清零码元节拍与重试计数
+ *   5. LED 显示预链接指示
  * 
- * @note
- *   - 调用者：app_node_fsm 主任务（状态转移时）
- *   - 线程安全：app_node_fsm 独占调用
- *   - 后续：app_node_fsm 通过 _state_run_pre_linked() 驱动子状态机
+ * @note 握手频对 hs_f0_hz/hs_f1_hz 由 _run_sweep() 先行写入，本函数不复位
  */
-void app_scan_listen_enter_pre_linked(uint32_t now_tick)
+static void _enter_handshake(uint32_t now_tick)
 {
     /* 硬件配置 */
     bsw_adc_ringbuf_enable();
     mcal_timer_ic_stop(MCAL_TIMER_TIM1);
     
-    /* 为什么：初始化预链接子状态机所有参数 */
-    s_ctx.pre_linked_last_check_tick = now_tick;
-    s_ctx.pre_linked_phase           = PRE_QUIET_OBSERVE;
-    s_ctx.pre_phase_enter_tick       = now_tick;
-    s_ctx.self_reply_cur_is_f0       = true;
-    s_ctx.self_reply_next_bit_tick   = now_tick;
-    s_ctx.pre_ack_retry_count        = 0;
+    /* 为什么：初始化握手子状态机的节拍与重试计数 */
+    s_ctx.bus_check_last_tick      = now_tick;
+    s_ctx.self_reply_cur_is_f0     = true;
+    s_ctx.self_reply_next_bit_tick = now_tick;
+    s_ctx.ack_retry_count          = 0;
+    
+    /* 子阶段切到静默观察（同时记录进入时刻、清除握手收尾标志）*/
+    _set_phase(LISTEN_PHASE_QUIET_OBSERVE, now_tick);
     
     /* 用户反馈 */
     bsw_led_set_state(LED_STATE_PRELINK);
 }
 
 /**
- * @brief 获取当前预链接子阶段
- * @return 当前子阶段（PRE_QUIET_OBSERVE/SELF_REPLY/WAIT_ACK）
+ * @brief 放弃握手，回到 SWEEP 子阶段重新监听
+ * 
+ * @details
+ *   两个 giveup 出口共用：QUIET_OBSERVE 检测到他人应答、WAIT_ACK 重发次数用尽。
+ *   原 NODE_PRE_LINKED → NODE_SCAN_LISTEN 的主状态回退已折叠为本函数，
+ *   对外行为与原先一致：作废上行频对 + 按 app_scan_listen_start() 复位软硬件。
  */
-pre_linked_phase_t app_scan_listen_pre_get_phase(void)
+static void _reset_to_sweep(void)
 {
-    return s_ctx.pre_linked_phase;
+    /* 静默发射机：giveup 可能发生在重发路径之后，功放若仍在输出会污染总线 */
+    (void)bsw_ad9833_sleep(true);
+    
+    /* 作废本轮决选出的上行频对（与 app_link 断链出口行为一致）*/
+    app_msg_freq_clear_uplink();
+    
+    /* 清除握手收尾中间态 */
+    s_ctx.wait_ack_link_ready = false;
+    s_ctx.ack_retry_count     = 0;
+    
+    /* 复用监听入口：清幅度表、复位会话计时、开 ADC、关 IC、LED 回 LISTEN，
+     * 并把子阶段复位为 LISTEN_PHASE_SWEEP */
+    app_scan_listen_start(0U);
 }
 
 /**
- * @brief 设置预链接子阶段并记录进入时刻
+ * @brief 获取当前子阶段（供 app_frame_handler 做接收帧过滤门禁）
+ * @return 当前子阶段（SWEEP/QUIET_OBSERVE/SELF_REPLY/WAIT_ACK）
+ */
+listen_phase_t app_scan_listen_get_phase(void)
+{
+    return s_ctx.listen_phase;
+}
+
+/**
+ * @brief 设置握手子阶段并记录进入时刻
  * @param phase 目标子阶段
  * @param now_tick 当前时刻（ms）
  * 
  * @details
- *   特殊逻辑：进入 PRE_SELF_REPLY 时从 f0 开始，并计算下一个码元切换时刻。
+ *   特殊逻辑：进入 LISTEN_PHASE_SELF_REPLY 时从 f0 开始，并计算下一个码元切换时刻。
  *   为什么：确保码元周期定时准确。
  */
-void app_scan_listen_pre_set_phase(pre_linked_phase_t phase, uint32_t now_tick)
+static void _set_phase(listen_phase_t phase, uint32_t now_tick)
 {
-    s_ctx.pre_linked_phase     = phase;
-    s_ctx.pre_phase_enter_tick = now_tick;
+    s_ctx.listen_phase     = phase;
+    s_ctx.phase_enter_tick = now_tick;
 
     /* 阶段切换一律清除握手收尾标志（重发路径不能残留上一轮的中间态）*/
     s_ctx.wait_ack_link_ready = false;
     
     /* 进入 SELF_REPLY：从 f0 开始，下一个码元周期后切换 */
-    if (phase == PRE_SELF_REPLY)
+    if (phase == LISTEN_PHASE_SELF_REPLY)
     {
         s_ctx.self_reply_cur_is_f0     = true;
-        s_ctx.self_reply_next_bit_tick = now_tick + PRE_BFSK_BIT_PERIOD_MS;
+        s_ctx.self_reply_next_bit_tick = now_tick + APP_BFSK_BIT_PERIOD_MS;
     }
 }
 
@@ -520,9 +601,9 @@ void app_scan_listen_pre_set_phase(pre_linked_phase_t phase, uint32_t now_tick)
  * @param now_tick 当前时刻（ms）
  * @return 经过的时间（ms）
  */
-uint32_t app_scan_listen_pre_phase_elapsed(uint32_t now_tick)
+static uint32_t _phase_elapsed(uint32_t now_tick)
 {
-    return (uint32_t)(now_tick - s_ctx.pre_phase_enter_tick);
+    return (uint32_t)(now_tick - s_ctx.phase_enter_tick);
 }
 
 /**
@@ -534,15 +615,15 @@ uint32_t app_scan_listen_pre_phase_elapsed(uint32_t now_tick)
  *   QUIET_OBSERVE 阶段每 40ms 检测一次总线，判断是否有他人在应答。
  *   为什么自动更新时刻：简化调用方逻辑，避免重复检测。
  */
-bool app_scan_listen_pre_bus_check_due(uint32_t now_tick)
+static bool _bus_check_due(uint32_t now_tick)
 {
-    if ((uint32_t)(now_tick - s_ctx.pre_linked_last_check_tick) < PRE_LINKED_CHECK_INTERVAL_MS)
+    if ((uint32_t)(now_tick - s_ctx.bus_check_last_tick) < LISTEN_BUS_CHECK_INTERVAL_MS)
     {
         return false;
     }
     
     /* 为什么：自动更新检测时刻 */
-    s_ctx.pre_linked_last_check_tick = now_tick;
+    s_ctx.bus_check_last_tick = now_tick;
     return true;
 }
 
@@ -551,7 +632,7 @@ bool app_scan_listen_pre_bus_check_due(uint32_t now_tick)
  * @param now_tick 当前时刻（ms）
  * @return true = 到达切换时刻，false = 还未到达
  */
-bool app_scan_listen_pre_bit_toggle_due(uint32_t now_tick)
+static bool _bit_toggle_due(uint32_t now_tick)
 {
     return ((int32_t)(now_tick - s_ctx.self_reply_next_bit_tick) >= 0);
 }
@@ -565,10 +646,10 @@ bool app_scan_listen_pre_bit_toggle_due(uint32_t now_tick)
  *   SELF_REPLY 阶段需要在 f0 和 f1 之间交替，形成 1010 波形。
  *   返回值表示切换后的频点，调用方用于控制 AD9833 输出。
  */
-bool app_scan_listen_pre_toggle_bit(uint32_t now_tick)
+static bool _toggle_bit(uint32_t now_tick)
 {
     s_ctx.self_reply_cur_is_f0     = !s_ctx.self_reply_cur_is_f0;
-    s_ctx.self_reply_next_bit_tick = now_tick + PRE_BFSK_BIT_PERIOD_MS;
+    s_ctx.self_reply_next_bit_tick = now_tick + APP_BFSK_BIT_PERIOD_MS;
     return s_ctx.self_reply_cur_is_f0;
 }
 
@@ -577,50 +658,48 @@ bool app_scan_listen_pre_toggle_bit(uint32_t now_tick)
  * @return true = 还有重试机会（计数已 +1），false = 重试次数已用尽
  * 
  * @details
- *   WAIT_ACK 阶段在超时后最多重试 PRE_ACK_MAX_RETRY 次。
+ *   WAIT_ACK 阶段在超时后最多重试 LISTEN_ACK_MAX_RETRY 次。
  *   为什么返回 bool：简化调用方的条件判断。
  */
-bool app_scan_listen_pre_try_retry(void)
+static bool _try_retry(void)
 {
-    if (s_ctx.pre_ack_retry_count >= PRE_ACK_MAX_RETRY)
+    if (s_ctx.ack_retry_count >= LISTEN_ACK_MAX_RETRY)
     {
         return false;
     }
     
-    s_ctx.pre_ack_retry_count++;
+    s_ctx.ack_retry_count++;
     return true;
 }
 
 /* ============================================================================ */
-/* 预链接事件驱动 - QUIET_OBSERVE 阶段                                           */
+/* 握手子阶段驱动（QUIET_OBSERVE / SELF_REPLY / WAIT_ACK）                                           */
 /* ============================================================================ */
 
 /**
- * @brief PRE_QUIET_OBSERVE 子阶段：等待自己的时间槽，期间监测总线避让
+ * @brief LISTEN_PHASE_QUIET_OBSERVE：等待自己的时间槽，期间监测总线避让
  * @param now_tick 当前时刻（ms）
- * @param f0_hz    待回发的上行频点 0（Hz）
- * @param f1_hz    待回发的上行频点 1（Hz）
- * @return PRE_EVENT_NONE / PRE_EVENT_DETECTED_OTHERS / PRE_EVENT_SLOT_REACHED
  *
  * @details
- *   1. 每 PRE_LINKED_CHECK_INTERVAL_MS 检测一次总线，有信号说明他人在应答 → 返回 DETECTED_OTHERS
- *   2. 未到时间槽 → 返回 NONE
- *   3. 时间槽到期 → 关闭 ADC、配置 AD9833、切到 PRE_SELF_REPLY → 返回 SLOT_REACHED
+ *   1. 每 LISTEN_BUS_CHECK_INTERVAL_MS 检测一次总线，有信号说明他人在应答
+ *      → _reset_to_sweep() 退让，本轮握手作废（不再向状态机上报事件）
+ *   2. 未到时间槽 → 直接返回，继续留在本子阶段
+ *   3. 时间槽到期 → 关闭 ADC、按 hs_f0_hz/hs_f1_hz 配置 AD9833、切到 SELF_REPLY
  *
- * @note 状态跳转（回 SCAN_LISTEN）由调用方 app_node_fsm 负责，避免本模块反向依赖状态机
+ * @note 握手频对取自 s_ctx.hs_f0_hz/hs_f1_hz（SWEEP 决选成功时写入），
+ *       不再依赖调用方从 app_msg_freq 取参后传入
  */
-PreLinkedEvent_t app_scan_listen_pre_run_quiet_observe(uint32_t now_tick,
-                                                       uint16_t f0_hz,
-                                                       uint16_t f1_hz)
+static void _run_quiet_observe(uint32_t now_tick)
 {
     /* 步骤 1：周期性检测总线信号 */
-    if (app_scan_listen_pre_bus_check_due(now_tick))
+    if (_bus_check_due(now_tick))
     {
         uint32_t rms_sq = bsw_adc_ringbuf_calc_rms_sq();
         if (rms_sq > BSW_ADC_RINGBUF_SIGNAL_THRESHOLD)
         {
-            /* 检测到别人应答，需要退让并重新扫频 */
-            return PRE_EVENT_DETECTED_OTHERS;
+            /* 检测到别人应答：退让，作废上行频对并回到 SWEEP 重新监听 */
+            _reset_to_sweep();
+            return;
         }
     }
 
@@ -628,65 +707,68 @@ PreLinkedEvent_t app_scan_listen_pre_run_quiet_observe(uint32_t now_tick,
     uint32_t my_slot_offset = bsw_node_id_get_reply_delay_ms();
     if (my_slot_offset == BSW_NODE_ID_SLOT_INVALID)
     {
-        my_slot_offset = PRE_QUIET_OBSERVE_MAX_MS;
+        my_slot_offset = LISTEN_QUIET_OBSERVE_MAX_MS;
     }
 
     /* 步骤 3：检查是否到达时间槽 */
-    uint32_t since_phase_enter = app_scan_listen_pre_phase_elapsed(now_tick);
+    uint32_t since_phase_enter = _phase_elapsed(now_tick);
     if (since_phase_enter < my_slot_offset
-        && since_phase_enter < PRE_QUIET_OBSERVE_MAX_MS)
+        && since_phase_enter < LISTEN_QUIET_OBSERVE_MAX_MS)
     {
-        return PRE_EVENT_NONE;
+        return;
     }
 
     /* 步骤 4：槽点到期，配置发射机并进入回发阶段 */
     bsw_adc_ringbuf_disable();
 
-    (void)bsw_ad9833_set_freq(BSW_AD9833_REG_0, f0_hz);
-    (void)bsw_ad9833_set_freq(BSW_AD9833_REG_1, f1_hz);
+    (void)bsw_ad9833_set_freq(BSW_AD9833_REG_0, s_ctx.hs_f0_hz);
+    (void)bsw_ad9833_set_freq(BSW_AD9833_REG_1, s_ctx.hs_f1_hz);
     (void)bsw_ad9833_select(BSW_AD9833_REG_0);
 
-    app_scan_listen_pre_set_phase(PRE_SELF_REPLY, now_tick);
-
-    return PRE_EVENT_SLOT_REACHED;
+    _set_phase(LISTEN_PHASE_SELF_REPLY, now_tick);
 }
 
 /**
- * @brief 运行预链接 SELF_REPLY 子阶段（完整逻辑）
+ * @brief LISTEN_PHASE_SELF_REPLY：在 (hs_f0, hs_f1) 上交替发送 1010 波形
+ * @param now_tick 当前时刻（ms）
+ *
+ * @details
+ *   回发时长 LISTEN_REPLY_DURATION_MS 到期后停发，并立即用同一对频点启动解调器
+ *   等待上级 ASK_FREQ_PAIR 确认，子阶段切到 LISTEN_PHASE_WAIT_ACK。
+ *   本子阶段不产生主状态转移，因此无返回值。
+ *
+ * @note hard_id 不再由调用方传参，直接读 app_node_fsm 上下文（只读访问）
  */
-PreLinkedEvent_t app_scan_listen_pre_run_self_reply(uint32_t now_tick,
-                                                    uint16_t f0_hz,
-                                                    uint16_t f1_hz,
-                                                    uint8_t  hard_id)
+static void _run_self_reply(uint32_t now_tick)
 {
     /* 检查是否发送完成 */
-    if (app_scan_listen_pre_phase_elapsed(now_tick) >= PRE_REPLY_DURATION_MS)
+    if (_phase_elapsed(now_tick) >= LISTEN_REPLY_DURATION_MS)
     {
         /* 发送完毕：停止发射，启动解调器监听 ACK，进入 WAIT_ACK */
         (void)bsw_ad9833_sleep(true);
 
-        bsw_bfsk_demod_start(f0_hz,
-                             f1_hz,
-                             PRE_BFSK_BIT_PERIOD_MS,
-                             PRE_ACK_TIMEOUT_MS,
-                             hard_id,
+        bsw_bfsk_demod_start(s_ctx.hs_f0_hz,
+                             s_ctx.hs_f1_hz,
+                             APP_BFSK_BIT_PERIOD_MS,
+                             LISTEN_ACK_TIMEOUT_MS,
+                             app_node_fsm_get_ctx()->hard_id,
                              now_tick);
 
-        app_scan_listen_pre_set_phase(PRE_WAIT_ACK, now_tick);
-        return PRE_EVENT_SEND_COMPLETE;
+        _set_phase(LISTEN_PHASE_WAIT_ACK, now_tick);
+        return;
     }
     
     /* 检查是否到达下一个码元切换时刻 */
-    if (!app_scan_listen_pre_bit_toggle_due(now_tick))
+    if (!_bit_toggle_due(now_tick))
     {
-        return PRE_EVENT_NONE;
+        return;
     }
     
     /* 切换频率（f0 ↔ f1） */
-    bool is_f0 = app_scan_listen_pre_toggle_bit(now_tick);
+    bool is_f0 = _toggle_bit(now_tick);
     (void)bsw_ad9833_select(is_f0 ? BSW_AD9833_REG_0 : BSW_AD9833_REG_1);
     
-    return PRE_EVENT_NONE;
+    return;
 }
 
 /**
@@ -720,11 +802,18 @@ static void _reply_ask_freq_pair(const proto_frame_t *p_req)
 }
 
 /**
- * @brief 运行预链接 WAIT_ACK 子阶段（完整逻辑）
+ * @brief LISTEN_PHASE_WAIT_ACK：等待上级 ASK_FREQ_PAIR 确认
+ * @param now_tick 当前时刻（ms）
+ * @return SCAN_LISTEN_EVENT_LINKED = 握手完成，请主状态切到 NODE_LINKED
+ *         SCAN_LISTEN_EVENT_NONE   = 继续等待 / 重试 / 已放弃（放弃时内部已回 SWEEP）
+ *
+ * @details
+ *   握手频对取自 s_ctx.hs_f0_hz/hs_f1_hz。三个出口：
+ *   1. 频对精确匹配 → 学上级地址、回同帧、停解调器，转粘滞收尾
+ *   2. 粘滞收尾且调制器发完（或超时兜底）→ 上报 LINKED
+ *   3. 解调超时且重试次数用尽 → _reset_to_sweep()，上报 NONE
  */
-PreLinkedEvent_t app_scan_listen_pre_run_wait_ack(uint32_t now_tick,
-                                                  uint16_t f0_hz,
-                                                  uint16_t f1_hz)
+static ScanListenEvent_t _run_wait_ack(uint32_t now_tick)
 {
     /* 握手已确认，回复帧已发出：只等调制器把它发完。
      * 为什么必须等：LINKED 入口会立即启动解调器并操作 AD9833，
@@ -738,9 +827,9 @@ PreLinkedEvent_t app_scan_listen_pre_run_wait_ack(uint32_t now_tick,
         if (tx_done || expired)
         {
             s_ctx.wait_ack_link_ready = false;
-            return PRE_EVENT_ACK_RECEIVED;
+            return SCAN_LISTEN_EVENT_LINKED;
         }
-        return PRE_EVENT_NONE;
+        return SCAN_LISTEN_EVENT_NONE;
     }
 
     bsw_bfsk_demod_state_t demod_state = bsw_bfsk_demod_get_state();
@@ -776,7 +865,7 @@ PreLinkedEvent_t app_scan_listen_pre_run_wait_ack(uint32_t now_tick,
                             uint16_t ack_f0 = frame.payload[0] | (frame.payload[1] << 8);
                             uint16_t ack_f1 = frame.payload[2] | (frame.payload[3] << 8);
                             
-                            if (ack_f0 == f0_hz && ack_f1 == f1_hz)
+                            if (ack_f0 == s_ctx.hs_f0_hz && ack_f1 == s_ctx.hs_f1_hz)
                             {
                                 /* 频对精确匹配就是寻址手段：
                                  * 握手第一帧是广播，总线上所有 WAIT_ACK 节点都收得到，
@@ -791,37 +880,38 @@ PreLinkedEvent_t app_scan_listen_pre_run_wait_ack(uint32_t now_tick,
                                 /* 转入收尾等待：下一 tick 起只轮询调制器状态 */
                                 s_ctx.wait_ack_link_ready       = true;
                                 s_ctx.wait_ack_tx_done_deadline = now_tick
-                                                                + PRE_WAIT_ACK_TX_DONE_MAX_MS;
-                                return PRE_EVENT_NONE;
+                                                                + LISTEN_WAIT_ACK_TX_DONE_MAX_MS;
+                                return SCAN_LISTEN_EVENT_NONE;
                             }
                         }
                     }
                 }
             }
         }
-        return PRE_EVENT_NONE;
+        return SCAN_LISTEN_EVENT_NONE;
     }
     else if (demod_state == BSW_BFSK_DEMOD_DONE_TIMEOUT)
     {
         bsw_bfsk_demod_stop();
         
-        if (app_scan_listen_pre_try_retry())
+        if (_try_retry())
         {
             /* 重新发送频对 */
             (void)bsw_ad9833_sleep(false);
-            (void)bsw_ad9833_set_freq(BSW_AD9833_REG_0, f0_hz);
-            (void)bsw_ad9833_set_freq(BSW_AD9833_REG_1, f1_hz);
+            (void)bsw_ad9833_set_freq(BSW_AD9833_REG_0, s_ctx.hs_f0_hz);
+            (void)bsw_ad9833_set_freq(BSW_AD9833_REG_1, s_ctx.hs_f1_hz);
             (void)bsw_ad9833_select(BSW_AD9833_REG_0);
             
-            app_scan_listen_pre_set_phase(PRE_SELF_REPLY, now_tick);
-            return PRE_EVENT_ACK_TIMEOUT_RETRY;
+            _set_phase(LISTEN_PHASE_SELF_REPLY, now_tick);
+            return SCAN_LISTEN_EVENT_NONE;
         }
-        else
-        {
-            /* 重发次数用尽 */
-            return PRE_EVENT_ACK_TIMEOUT_GIVEUP;
-        }
+
+        /* 重发次数用尽：放弃握手，作废上行频对并回到 SWEEP 重新监听。
+         * 原 PRE_EVENT_ACK_TIMEOUT_GIVEUP 由 app_node_fsm 转成主状态回退，
+         * 折叠后该出口内化为本模块的 _reset_to_sweep()。*/
+        _reset_to_sweep();
+        return SCAN_LISTEN_EVENT_NONE;
     }
     
-    return PRE_EVENT_NONE;
+    return SCAN_LISTEN_EVENT_NONE;
 }
