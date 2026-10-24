@@ -159,27 +159,29 @@ msg_send_ret_t app_msg_send_ack(const proto_frame_t *p_frame);
 
 /**
  * @brief 通知模块收到了 ACK
- * @param seq 帧序列号（来自接收到的 ACK 帧）
  * @return void
  *
  * @details
  * 功能：
- * - 验证 seq 与缓冲区帧的 seq 匹配
- * - 匹配则清空缓冲区，重置状态
- * - 不匹配则忽略（可能是迟到的 ACK）
+ * - 清空缓冲区，重置状态，标记本次传输成功
+ *
+ * 为什么不带序列号参数：
+ * 本模块是停等式（stop-and-wait）单帧缓冲——is_waiting_ack 为真时新的
+ * app_msg_send_frame() 直接返回 MSG_SEND_ERR_BUSY，所以任意时刻最多只有
+ * 一帧在等 ACK，“这个 ACK 是给谁的”没有歧义。原先用 seq 做匹配，但重传
+ * 时 packed_buf 原样重发、seq 不变，迟到的 ACK 与本次的 ACK 在 seq 上本就
+ * 无法区分，该检查并不提供实际保护；随线缆帧删除 SEQ 字段一并移除。
  *
  * 何时调用：
  * - app_frame_handler 收到 ACK 帧后调用
- * - ACK 帧通常是对方对我们发送的帧的确认
  */
-void app_msg_send_notify_ack(uint8_t seq);
+void app_msg_send_notify_ack(void);
 
 /**
  * @brief 通知发送模块收到 NACK
- * @param seq 序列号
  * @note NACK 帧不携带错误码（payload_len = 0），收到即重传
  */
-void app_msg_send_notify_nack(uint8_t seq);
+void app_msg_send_notify_nack(void);
 
 /**
  * @brief 周期调用此函数检测超时并自动重传

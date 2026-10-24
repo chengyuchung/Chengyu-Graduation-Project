@@ -791,7 +791,6 @@ static void _reply_ask_freq_pair(const proto_frame_t *p_req)
     reply.addr.src           = bsw_node_id_get(); /* 上级靠这个字段学到本机地址 */
     reply.type_info.type     = PROTO_TYPE_ASK;
     reply.type_info.msg_num  = PROTO_ASK_FREQ_PAIR;
-    reply.seq                = p_req->seq;
     reply.payload_len        = 4;
     reply.payload[0]         = p_req->payload[0];
     reply.payload[1]         = p_req->payload[1];

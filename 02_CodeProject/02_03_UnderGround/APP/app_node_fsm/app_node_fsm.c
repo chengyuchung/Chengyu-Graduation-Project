@@ -699,6 +699,7 @@ void app_node_fsm_on_wdt_timeout(uint32_t now_tick)
  *  
  *  状态转换规则：
  *  - SCAN_LISTEN + 收到上级频点 → LINKED（被动建立上行链路）
+ *  - SCAN + 收到下级频点 → 落盘下行频对与下级地址，保持 SCAN（转移由扫频确认流程触发）
  *  - LINKED + 收到任意频点 → 保持 LINKED（更新已由 app_link 完成）
  *  - 其他状态 → 不转换
  *  
@@ -724,6 +725,17 @@ void app_node_fsm_on_freq_pair_received(uint8_t peer_addr, uint32_t now_tick)
                 _state_transition(NODE_LINKED, now_tick);
             }
             /* else: 收到下级频点，不转换状态 */
+            break;
+
+        case NODE_SCAN:
+            /* 扫频方收到下级回复的频点 → 落盘下行频对 + 下级地址，
+             * 不转换状态（进入 LINKED 由扫频确认流程另行触发）。
+             * 注：Flash 按页擦除，频对与邻居地址必须由 persist 一次写入 */
+            if (!is_uplink)
+            {
+                app_msg_freq_set_dir(APP_FREQ_DIR_DOWNLINK);
+                (void)app_msg_freq_persist();
+            }
             break;
 
         case NODE_LINKED:

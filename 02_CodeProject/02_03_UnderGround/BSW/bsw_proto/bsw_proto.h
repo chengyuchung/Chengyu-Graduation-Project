@@ -7,16 +7,15 @@
  *
  * ==================== 帧格式（线缆上）====================
  *
- *      ┌──────┬──────────┬────────────┬──────┬──────┬──────────────┬──────────┬──────┐
- *      │ HEAD │  ADDR    │ TYPE_INFO  │ SEQ  │ LEN  │   PAYLOAD    │  CRC16   │ TAIL │
- *      │ 0xFF │ DST<<4|SRC│ TYPE<<4|MN│0..255│0..LEN│   LEN bytes  │ L,H 字节 │ 0x00 │
- *      │ 1B   │   1B     │    1B      │ 1B   │ 1B   │  转义后数据  │ 转义后 2B│  1B  │
- *      └──────┴──────────┴────────────┴──────┴──────┴──────────────┴──────────┴──────┘
+ *      ┌──────┬──────────┬────────────┬──────┬──────────────┬──────────┬──────┐
+ *      │ HEAD │  ADDR    │ TYPE_INFO  │ LEN  │   PAYLOAD    │  CRC16   │ TAIL │
+ *      │ 0xFF │ DST<<4|SRC│ TYPE<<4|MN│0..LEN│   LEN bytes  │ L,H 字节 │ 0x00 │
+ *      │ 1B   │   1B     │    1B      │ 1B   │  转义后数据  │ 转义后 2B│  1B  │
+ *      └──────┴──────────┴────────────┴──────┴──────────────┴──────────┴──────┘
  *
  *      - HEAD       = 0xFF（固定，起始标记，不转义）
  *      - ADDR       = DST(4 bit) << 4 | SRC(4 bit)
  *      - TYPE_INFO  = TYPE(4 bit) << 4 | MSG_NUM(4 bit)
- *      - SEQ        = 帧序号 0~255 循环
  *      - LEN        = PAYLOAD 原始字节数（不是转义后）
  *      - PAYLOAD    = 载荷（按 §3 转义规则）
  *      - CRC16      = CRC-16/CCITT-FALSE，低字节先，按 §7 覆盖范围计算
@@ -28,7 +27,7 @@
  *
  * ==================== 转义（§3）====================
  *
- *      仅 PAYLOAD 和 CRC16 字段生效，HEAD/ADDR/TYPE_INFO/SEQ/LEN/TAIL 不转义。
+ *      仅 PAYLOAD 和 CRC16 字段生效，HEAD/ADDR/TYPE_INFO/LEN/TAIL 不转义。
  *
  *          原始 0xFF  →  0xFE 0x01
  *          原始 0x00  →  0xFE 0x02
@@ -37,7 +36,7 @@
  * ==================== CRC 覆盖范围（§7）====================
  *
  *      从 ADDR（第 1 字节）到 PAYLOAD 末尾的"原始字节"。
- *      - 包含：ADDR、TYPE_INFO、SEQ、LEN、PAYLOAD（原始未转义）
+ *      - 包含：ADDR、TYPE_INFO、LEN、PAYLOAD（原始未转义）
  *      - 不包含：HEAD、CRC16 自身、TAIL
  *
  * ==================== 帧类型快速参考 ====================
@@ -105,14 +104,13 @@ extern "C" {
 
 #define PROTO_PAYLOAD_MAX       (10u)     /* 单帧 PAYLOAD 最大字节数（原始，未转义）*/
 #define PROTO_ADDR_NIBBLE_MASK  (0x0Fu)   /* 4 位地址掩码 */
-#define PROTO_SEQ_MAX           (255u)    /* 序列号最大值 */
 
 /* ============================================================================
  * 协议字段大小常量
  * ============================================================================ */
 
 #define PROTO_CRC16_SIZE        (2u)      /* CRC16 字段字节数 */
-#define PROTO_HEADER_SIZE       (5u)      /* HEAD + ADDR + TYPE_INFO + SEQ + LEN */
+#define PROTO_HEADER_SIZE       (4u)      /* HEAD + ADDR + TYPE_INFO + LEN */
 #define PROTO_FIXED_SIZE        (PROTO_HEADER_SIZE + PROTO_CRC16_SIZE + 1u)  /* +1 为 TAIL */
 #define BITS_PER_BYTE           (8u)      /* 每字节位数 */
 
@@ -122,7 +120,7 @@ extern "C" {
 
 #define PROTO_OFFSET_ADDR       (2u)      /* rx_len == 2 时完整接收到 ADDR 字段（索引 1）*/
 #define PROTO_OFFSET_TYPE_INFO  (3u)      /* rx_len == 3 时完整接收到 TYPE_INFO 字段（索引 2）*/
-#define PROTO_OFFSET_LEN        (5u)      /* rx_len == 5 时完整接收到 LEN 字段（索引 4）*/
+#define PROTO_OFFSET_LEN        (4u)      /* rx_len == 4 时完整接收到 LEN 字段（索引 3）*/
 
 /* ============================================================================
  * 整帧字节数限制
@@ -131,19 +129,22 @@ extern "C" {
 /**
  * @brief 整帧线缆字节上限（最坏情况：PAYLOAD 和 CRC16 每个字节都被转义成 2 字节）
  * @details 计算：
- *          HEAD(1) + ADDR(1) + TYPE_INFO(1) + SEQ(1) + LEN(1)
- *        + PAYLOAD 转义后(2 * PROTO_PAYLOAD_MAX = 64)
+ *          HEAD(1) + ADDR(1) + TYPE_INFO(1) + LEN(1)
+ *        + PAYLOAD 转义后(2 * PROTO_PAYLOAD_MAX = 20)
  *        + CRC16 转义后(4)
  *        + TAIL(1)
- *        = 74，按 8 对齐到 80
+ *        = 28，保留余量取 80
  */
 #define PROTO_FRAME_MAX         (80u)
 
 /**
  * @brief 整帧最小字节数
- * @details HEAD + ADDR + TYPE_INFO + SEQ + LEN=0 + CRC16 + TAIL = 8 字节
+ * @details HEAD + ADDR + TYPE_INFO + LEN=0 + CRC16 + TAIL = 7 字节
+ * @note    接收状态机以此值作为 TAIL 判定下限：攒够该长度前出现的 0x00
+ *          只可能是不转义的头部字段（LEN=0 / TYPE_INFO=0x00 / ADDR=0x00），
+ *          不可能是真帧尾。
  */
-#define PROTO_FRAME_MIN         (8u)
+#define PROTO_FRAME_MIN         (7u)
 
 /* ============================================================================
  * TYPE - 帧类型（4 位大类，共 5 种已定义）
@@ -368,7 +369,6 @@ typedef struct
 {
     proto_addr_t      addr;                       /* 地址对（DST、SRC） */
     proto_type_info_t type_info;                  /* 类型对（TYPE、MSG_NUM） */
-    uint8_t           seq;                        /* 序列号 0..255 */
     uint8_t           payload_len;                /* 载荷长度 0..PROTO_PAYLOAD_MAX */
     uint8_t           payload[PROTO_PAYLOAD_MAX]; /* 载荷数据 */
 } proto_frame_t;

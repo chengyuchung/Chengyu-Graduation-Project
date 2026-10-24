@@ -9,9 +9,9 @@
  *     按位计算，0 ROM 开销。
  *   - 转义：仅对 PAYLOAD 和 CRC16 字段做 0xFE / 01/02/03 替换；
  *     HEAD/ADDR/TYPE_INFO/SEQ/LEN/TAIL 直接原样写入。
- *   - pack 顺序：HEAD → ADDR → TYPE_INFO → SEQ → LEN → 转义 PAYLOAD
+ *   - pack 顺序：HEAD → ADDR → TYPE_INFO → LEN → 转义 PAYLOAD
  *                → 转义 CRC16(低字节先) → TAIL
- *   - unpack：校验 HEAD → 读固定 4 字节 → 解转义 PAYLOAD+CRC16（按 LEN 切分）
+ *   - unpack：校验 HEAD → 读固定 3 字节 → 解转义 PAYLOAD+CRC16（按 LEN 切分）
  *             → 计算 CRC16 校验 → 校验 TAIL
  *
  * @dependency  bsw_proto.h, bsw_node_id.h
@@ -157,7 +157,6 @@ proto_err_t proto_frame_pack(uint8_t *buf, uint32_t buf_size,
     uint32_t crc_len = 0u;
     crc_buf[crc_len++] = proto_addr_pack(&frame->addr);
     crc_buf[crc_len++] = proto_type_info_pack(&frame->type_info);
-    crc_buf[crc_len++] = frame->seq;
     crc_buf[crc_len++] = frame->payload_len;
     for (uint8_t i = 0; i < frame->payload_len; ++i) {
         crc_buf[crc_len++] = frame->payload[i];
@@ -178,10 +177,6 @@ proto_err_t proto_frame_pack(uint8_t *buf, uint32_t buf_size,
     /* TYPE_INFO */
     if (idx >= buf_size) { return PROTO_ERR_BUF_TOO_SMALL; }
     buf[idx++] = proto_type_info_pack(&frame->type_info);
-
-    /* SEQ */
-    if (idx >= buf_size) { return PROTO_ERR_BUF_TOO_SMALL; }
-    buf[idx++] = frame->seq;
 
     /* LEN（原始 PAYLOAD 字节数，不含转义）*/
     if (idx >= buf_size) { return PROTO_ERR_BUF_TOO_SMALL; }
@@ -233,18 +228,16 @@ proto_err_t proto_frame_unpack(const uint8_t *buf, uint32_t buf_len,
     }
     idx++;
 
-    /* ADDR / TYPE_INFO / SEQ / LEN（这 4 字节不转义，连续读 4 字节）*/
-    if (idx + 4u > buf_len) {
+    /* ADDR / TYPE_INFO / LEN（这 3 字节不转义，连续读 3 字节）*/
+    if (idx + 3u > buf_len) {
         return PROTO_ERR_LEN_MISMATCH;
     }
     uint8_t addr_b       = buf[idx++];
     uint8_t type_info_b  = buf[idx++];
-    uint8_t seq_b        = buf[idx++];
     uint8_t len_b        = buf[idx++];
 
     proto_addr_unpack(addr_b, &frame->addr);
     proto_type_info_unpack(type_info_b, &frame->type_info);
-    frame->seq         = seq_b;
     uint8_t need_len   = len_b;
 
     /* TYPE 合法性校验 */
@@ -312,7 +305,6 @@ proto_err_t proto_frame_unpack(const uint8_t *buf, uint32_t buf_len,
     uint32_t crc_len = 0u;
     crc_buf[crc_len++] = addr_b;
     crc_buf[crc_len++] = type_info_b;
-    crc_buf[crc_len++] = seq_b;
     crc_buf[crc_len++] = len_b;
     for (uint32_t i = 0; i < payload_filled; ++i) {
         crc_buf[crc_len++] = frame->payload[i];
@@ -354,8 +346,8 @@ proto_err_t proto_frame_validate(const uint8_t *buf, uint32_t buf_len)
         return PROTO_ERR_UNKNOWN_TYPE;
     }
 
-    /* LEN 范围（buf[4]）*/
-    uint8_t len = buf[4];
+    /* LEN 范围（buf[3]）*/
+    uint8_t len = buf[3];
     if (len > PROTO_PAYLOAD_MAX) {
         return PROTO_ERR_PAYLOAD_TOO_LONG;
     }
@@ -406,7 +398,11 @@ proto_err_t proto_rx_init(uint8_t local_addr)
     s_rx_ctx.state = PROTO_RX_IDLE;
     s_rx_ctx.rx_len = 0u;
     s_rx_ctx.last_error = PROTO_ERR_OK;
-    s_rx_ctx.local_addr = local_addr & PROTO_ADDR_NIBBLE_MASK;  /* 限制为 4 位 */
+    /* 为什么不做 & PROTO_ADDR_NIBBLE_MASK 截断：地址未烧写时 bsw_node_id_get()
+     * 返回 BSW_NODE_ADDR_UNKNOWN(0xFF)，截断后正好等于广播地址 0xF，会让本机把
+     * 所有广播帧当成“发给我的单播”收下，同时收不到任何真正的单播帧。
+     * 保留原值：0xFF 与任何合法地址都不相等，等价于“一帧都不收”，故障可见。*/
+    s_rx_ctx.local_addr = local_addr;
     return PROTO_ERR_OK;
 }
 
@@ -468,12 +464,10 @@ proto_err_t proto_rx_feed_bits(const uint8_t *bit_buf, uint16_t bit_count)
                         
                         /* 接收条件：
                          *   1. 目的地址是本机
-                         *   2. 目的地址是广播（0xF）且（上级或下级地址未知）
+                         *   2. 目的地址是广播（0xF）
                          */
-                        bool accept = (dst_addr == s_rx_ctx.local_addr);
-                        if (!accept && (dst_addr == BSW_NODE_ADDR_BROADCAST)) {
-                            accept = bsw_node_id_can_accept_broadcast();
-                        }
+                        bool accept = (dst_addr == s_rx_ctx.local_addr) || 
+                                      (dst_addr == BSW_NODE_ADDR_BROADCAST);
                         
                         if (!accept) {
                             /* 丢弃：复位到 IDLE，继续搜索下一个 HEAD */
@@ -497,7 +491,7 @@ proto_err_t proto_rx_feed_bits(const uint8_t *bit_buf, uint16_t bit_count)
                         }
                     }
                     
-                    /* 早期过滤 3：检查 LEN 字段（第 5 字节，索引 4）*/
+                    /* 早期过滤 3：检查 LEN 字段（第 4 字节，索引 3）*/
                     if (s_rx_ctx.rx_len == PROTO_OFFSET_LEN) {
                         /* 如果 LEN 超出最大载荷长度，丢弃此帧 */
                         if (byte > PROTO_PAYLOAD_MAX) {
@@ -508,8 +502,21 @@ proto_err_t proto_rx_feed_bits(const uint8_t *bit_buf, uint16_t bit_count)
                         }
                     }
                     
-                    /* 检测到 TAIL → 尝试解析 */
-                    if (byte == PROTO_TAIL) {
+                    /* 检测到 TAIL → 尝试解析
+                     *
+                     * 为什么必须带 rx_len 下限：HEAD/ADDR/TYPE_INFO/LEN 这 4 个
+                     * 字段是原样写入、不做转义的，而 PROTO_TAIL 就是 0x00。所以
+                     * LEN=0（空载荷帧，如全部 QUERY 帧、PROTO_CONTROL_SCAN、
+                     * PROTO_ASK_ACK/NACK）、TYPE_INFO=0x00（QUERY + TEMP_PRESS）、
+                     * ADDR=0x00（DST/SRC 均为 0）这些情况下，头部字节本身就等于
+                     * 0x00，会被误判成帧尾 → 用不完整的缓冲调 unpack → TOO_SHORT
+                     * → 整帧销毁，且现象是“解调正常但拿不到帧”。
+                     *
+                     * 合法帧最短也有 PROTO_FRAME_MIN 字节，因此攒够该长度之前出现的
+                     * 0x00 只可能是头部数据，不可能是帧尾。PAYLOAD/CRC16 已转义，
+                     * 其区间内的裸 0x00 必然是真帧尾，判断依然准确。*/
+                    if ((byte == PROTO_TAIL)
+                        && (s_rx_ctx.rx_len >= PROTO_FRAME_MIN)) {
                         proto_err_t err = proto_frame_unpack(s_rx_ctx.rx_buf,
                                                              s_rx_ctx.rx_len,
                                                              &s_rx_ctx.frame);

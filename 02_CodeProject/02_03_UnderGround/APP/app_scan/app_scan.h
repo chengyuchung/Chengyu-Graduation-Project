@@ -120,6 +120,12 @@ void app_scan_stop(void);
 ScanEvent_t app_scan_run(uint32_t now_tick);
 
 /**
+ * @brief 获取当前扫频子阶段
+ * @return scan_phase_t 当前子阶段
+ */
+scan_phase_t app_scan_get_phase(void);
+
+/**
  * @brief 处理 ADC 检测到的频率（1010 回应检测）
  * @param f_hz      检测到的频率（Hz）
  * @param amplitude 信号幅度

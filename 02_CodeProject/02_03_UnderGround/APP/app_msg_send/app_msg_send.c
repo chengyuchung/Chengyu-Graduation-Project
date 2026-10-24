@@ -39,7 +39,6 @@ typedef struct
     uint8_t retry_count;                    /* 重传次数（0 表示首次） */
     uint32_t last_send_time_ms;             /* 上一次发送的时间戳 */
     uint32_t timeout_ms;                    /* 超时时间 */
-    uint8_t seq;                            /* 帧序列号（用于 ACK 匹配） */
     bool is_waiting_ack;                    /* 是否在等待 ACK */
 } TxPendingBuffer_t;
 
@@ -78,7 +77,6 @@ static void msg_send_clear_buffer(void)
     s_tx_buffer.last_send_time_ms = 0;
     s_tx_buffer.timeout_ms = 0;
     s_tx_buffer.packed_len = 0;
-    s_tx_buffer.seq = 0;
     
     /* 为什么：清除缓冲区数据，防止误用旧数据 */
     memset(s_tx_buffer.packed_buf, 0, sizeof(s_tx_buffer.packed_buf));
@@ -205,8 +203,7 @@ msg_send_ret_t app_msg_send_frame(const proto_frame_t *p_frame)
         return result;
     }
     
-    /* 为什么：保存序列号，内部使用固定的超时时间 MSG_SEND_DEFAULT_TIMEOUT_MS */
-    s_tx_buffer.seq = p_frame->seq;
+    /* 为什么：内部使用固定的超时时间 MSG_SEND_DEFAULT_TIMEOUT_MS */
     s_tx_buffer.retry_count = 0;
     s_tx_buffer.last_send_time_ms = 0;  /* 稍后由 tick 函数设置 */
     s_tx_buffer.timeout_ms = MSG_SEND_DEFAULT_TIMEOUT_MS;  /* 固定为 5 秒 */
@@ -261,7 +258,7 @@ msg_send_ret_t app_msg_send_ack(const proto_frame_t *p_frame)
     return MSG_SEND_OK;
 }
 
-void app_msg_send_notify_ack(uint8_t seq)
+void app_msg_send_notify_ack(void)
 {
     if (!s_is_initialized)
     {
@@ -274,16 +271,11 @@ void app_msg_send_notify_ack(uint8_t seq)
         return;
     }
     
-    /* 为什么：验证 ACK 是否针对当前缓冲区的帧 */
-    if (seq == s_tx_buffer.seq)
-    {
-        /* 匹配 - 清空缓冲区，表示成功 */
-        msg_send_clear_buffer();
-    }
-    /* 否则：不匹配，可能是迟到的 ACK，忽略 */
+    /* 停等式单帧缓冲：收到的 ACK 必然对应当前帧，直接清空表示成功 */
+    msg_send_clear_buffer();
 }
 
-void app_msg_send_notify_nack(uint8_t seq)
+void app_msg_send_notify_nack(void)
 {
     if (!s_is_initialized)
     {
@@ -296,11 +288,7 @@ void app_msg_send_notify_nack(uint8_t seq)
         return;
     }
     
-    /* 为什么：验证 NACK 是否针对当前缓冲区的帧 */
-    if (seq != s_tx_buffer.seq)
-    {
-        return;  /* 不匹配，忽略 */
-    }
+    /* 停等式单帧缓冲：收到的 NACK 必然对应当前帧，无需序列号匹配 */
     
     /* 匹配 - 触发重传（如未达到最大次数） */
     if (s_tx_buffer.retry_count < MSG_SEND_MAX_RETRY)
@@ -377,7 +365,7 @@ void app_msg_send_tick(uint32_t now_tick)
                 s_tx_buffer.last_send_time_ms = now_tick;  /* 更新时间戳 */
                 
                 /* 可选：日志记录重传信息 */
-                /* LOG_INFO("MSG_SEND: Retry %d for seq=%d", s_tx_buffer.retry_count, s_tx_buffer.frame.seq); */
+                /* LOG_INFO("MSG_SEND: Retry %d", s_tx_buffer.retry_count); */
             }
         }
         else

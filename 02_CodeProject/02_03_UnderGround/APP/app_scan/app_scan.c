@@ -109,7 +109,14 @@ void app_scan_start(uint32_t now_tick)
 void app_scan_stop(void)
 {
     (void)bsw_ad9833_sleep(true);
+    bsw_adc_ringbuf_disable();
+    mcal_timer_ic_stop(MCAL_TIMER_TIM1);
     s_ctx.is_active = 0;
+}
+
+scan_phase_t app_scan_get_phase(void)
+{
+    return s_ctx.scan_phase;
 }
 
 /* ========== 子阶段内部实现 ========== */
@@ -136,7 +143,7 @@ static ScanEvent_t _run_sweep(uint32_t now_tick)
         }
         else
         {
-            /* 19 个频点全部发送完毕 */
+            /* 19 个频点全部发送完毕，进入静默等待 */
             (void)bsw_ad9833_sleep(true);
         }
     }
