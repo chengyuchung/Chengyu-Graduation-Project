@@ -864,7 +864,11 @@ static frame_handler_ret_t _handle_ask_ack(const proto_frame_t *frame,
             return FRAME_HANDLER_ERR_ADDR_MISMATCH;
         }
         
-        /* 握手完成！通知状态机进入 LINKED 状态
+        /* 握手完成！此时监听方的上行完整（频点+地址都有了）
+         * 应立即保存到 Flash，然后通知状态机进入 LINKED 状态 */
+        (void)app_msg_freq_persist();
+        
+        /* 通知状态机进入 LINKED 状态
          * 参数：扫频方的频对信息。这里用当前内存中的上行频对（之前已校验并写入） */
         const app_freq_pair_t *p_uplink = app_msg_freq_uplink();
         app_node_fsm_on_ack_received(p_uplink->f0_hz, p_uplink->f1_hz, 0);
@@ -1040,6 +1044,8 @@ static frame_handler_ret_t _handle_ask_freq_pair(const proto_frame_t *frame,
             return FRAME_HANDLER_ERR_PARAM;  /* 频点不匹配，非当前会话的帧 */
         }
         bsw_node_id_set_upstream(peer_addr);
+        
+        /* 注：不在此处保存！监听方握手还未完成，需要等待上级的 ACK 确认 */
     }
     else if (current_state == NODE_SCAN)
     {
@@ -1132,7 +1138,14 @@ static frame_handler_ret_t _handle_ask_freq_pair(const proto_frame_t *frame,
     else if ((app_node_fsm_get_state() == NODE_SCAN)
              && (app_scan_get_phase() == SCAN_PHASE_ACK_SENT))
     {
-        /* 扫频方在 ACK_SENT 阶段收到监听方的 FREQ_PAIR 回复，回送 ACK 帧确认握手成功 */
+        /* 扫频方在 ACK_SENT 阶段收到监听方的 FREQ_PAIR 回复，回送 ACK 帧确认握手成功
+         * 
+         * 握手完成后保存策略：
+         * 1. 这里标记要回复 ACK
+         * 2. 握手本身已经完成了数据收集（频点+地址）
+         * 3. 在这个位置立即调用 persist() 是安全的
+         * 4. 因为此时下行完整（频点由 ADC 检测+地址由本帧学到）
+         */
         proto_frame_t *p_reply = &p_reply_buf[0];
         p_reply->addr.dst          = peer_addr;      /* 单播给下级 */
         p_reply->addr.src          = local_addr;
@@ -1141,6 +1154,9 @@ static frame_handler_ret_t _handle_ask_freq_pair(const proto_frame_t *frame,
         p_reply->payload_len       = 0;              /* ACK 无载荷 */
 
         *p_reply_count = 1;
+        
+        /* 扫频方握手完成，下行完整，立即保存 */
+        (void)app_msg_freq_persist();
     }
 
     /* 通知状态机：频点已刷新，由其根据当前状态决定是否进入 LINKED */

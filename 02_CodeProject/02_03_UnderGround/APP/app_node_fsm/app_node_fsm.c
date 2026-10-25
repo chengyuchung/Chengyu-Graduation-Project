@@ -713,7 +713,7 @@ void app_node_fsm_on_freq_pair_received(uint8_t peer_addr, uint32_t now_tick)
     uint8_t local_addr = bsw_node_id_get();
     bool is_uplink = (peer_addr < local_addr);  /* peer < local = 上级 */
 
-    /* 频点已由 app_frame_handler 写入 app_msg_freq 权威源，本函数只管方向、落盘与状态 */
+    /* 频点已由 app_frame_handler 写入 app_msg_freq 权威源，本函数只管方向、状态转换 */
     switch (s_ctx.state)
     {
         case NODE_SCAN_LISTEN:
@@ -721,20 +721,18 @@ void app_node_fsm_on_freq_pair_received(uint8_t peer_addr, uint32_t now_tick)
             if (is_uplink)
             {
                 app_msg_freq_set_dir(APP_FREQ_DIR_UPLINK);
-                (void)app_msg_freq_persist();
+                /* 注：persist() 已在 app_frame_handler 中调用过了，这里不再重复 */
                 _state_transition(NODE_LINKED, now_tick);
             }
             /* else: 收到下级频点，不转换状态 */
             break;
 
         case NODE_SCAN:
-            /* 扫频方收到下级回复的频点 → 落盘下行频对 + 下级地址，
-             * 不转换状态（进入 LINKED 由扫频确认流程另行触发）。
-             * 注：Flash 按页擦除，频对与邻居地址必须由 persist 一次写入 */
+            /* 扫频方收到下级回复的频点 → 只更新方向，不保存
+             * 注：persist() 会在 app_frame_handler 回复 ACK 后立即调用 */
             if (!is_uplink)
             {
                 app_msg_freq_set_dir(APP_FREQ_DIR_DOWNLINK);
-                (void)app_msg_freq_persist();
             }
             break;
 

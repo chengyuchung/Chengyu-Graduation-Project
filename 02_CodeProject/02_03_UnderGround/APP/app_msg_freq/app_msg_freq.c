@@ -204,12 +204,60 @@ void app_msg_freq_init(void)
 int32_t app_msg_freq_persist(void)
 {
     /* 频对与邻居地址一次写入：Flash 按页擦除，分两次写会互相抹掉。
-     * 地址取自 bsw_node_id（握手时由 ASK_FREQ_PAIR 帧的 SRC 字段学到），
-     * 未学到时为 BSW_NODE_ADDR_UNKNOWN，落盘后读回仍为未知，语义一致。 */
-    return bsw_freq_storage_save_all(s_uplink_freq.f0_hz,   s_uplink_freq.f1_hz,
-                                     s_downlink_freq.f0_hz, s_downlink_freq.f1_hz,
-                                     bsw_node_id_get_upstream(),
-                                     bsw_node_id_get_downstream());
+     * 
+     * 保存策略（关键概念）：
+     * 1. 内存值与 Flash 值应始终一致（都来自握手过程）
+     * 2. 只有当完整的配置对都有效时，才值得保存到 Flash
+     * 3. 一侧完整（频点+地址都有效）就可以单独保存；
+     *    两侧都完整最佳；两侧都不完整就不保存
+     * 
+     * 完整性定义：
+     * - 上行完整：上行频点有效 && 上级地址有效
+     * - 下行完整：下行频点有效 && 下级地址有效
+     * 
+     * 场景举例：
+     * 1. 仅监听方完成上级握手：上行完整，下行不完整 → 保存
+     * 2. 仅扫频方完成下级握手：下行完整，上行不完整 → 保存
+     * 3. 双向都完成：上行和下行都完整 → 保存
+     * 4. 都未完成：两侧都不完整 → 跳过保存
+     */
+    
+    /* 检查上行完整性 */
+    bool uplink_freq_valid = app_msg_freq_is_locked(&s_uplink_freq);
+    bool uplink_addr_valid = (bsw_node_id_get_upstream() != BSW_NODE_ADDR_UNKNOWN);
+    bool uplink_complete = uplink_freq_valid && uplink_addr_valid;
+    
+    /* 检查下行完整性 */
+    bool downlink_freq_valid = app_msg_freq_is_locked(&s_downlink_freq);
+    bool downlink_addr_valid = (bsw_node_id_get_downstream() != BSW_NODE_ADDR_UNKNOWN);
+    bool downlink_complete = downlink_freq_valid && downlink_addr_valid;
+    
+    /* 两侧都不完整：不保存 */
+    if (!uplink_complete && !downlink_complete)
+    {
+        return 0;  /* 不算错误，只是跳过保存（尚未得到完整配置） */
+    }
+    
+    /* 至少一侧完整：保存
+     * 对于不完整的一侧，保存为未知状态（Flash 中也会是未知）
+     * 
+     * 为什么这样做：
+     * - 握手是渐进式的，先建上级再建下级（或相反）
+     * - 每次握手完成一侧后，应该立即保存已有的配置
+     * - 下次上电时，完整的一侧会恢复，不完整的一侧则等待重新建链
+     * - 这样可以避免"一侧损坏导致整个配置丢失"的问题
+     */
+    uint16_t save_uf0 = uplink_complete ? s_uplink_freq.f0_hz : APP_FREQ_NOT_LOCKED;
+    uint16_t save_uf1 = uplink_complete ? s_uplink_freq.f1_hz : APP_FREQ_NOT_LOCKED;
+    uint16_t save_df0 = downlink_complete ? s_downlink_freq.f0_hz : APP_FREQ_NOT_LOCKED;
+    uint16_t save_df1 = downlink_complete ? s_downlink_freq.f1_hz : APP_FREQ_NOT_LOCKED;
+    uint8_t  save_up_addr = uplink_complete ? bsw_node_id_get_upstream() : BSW_NODE_ADDR_UNKNOWN;
+    uint8_t  save_dn_addr = downlink_complete ? bsw_node_id_get_downstream() : BSW_NODE_ADDR_UNKNOWN;
+    
+    /* 执行保存 */
+    return bsw_freq_storage_save_all(save_uf0, save_uf1,
+                                     save_df0, save_df1,
+                                     save_up_addr, save_dn_addr);
 }
 
 /* ============================================================================ */
