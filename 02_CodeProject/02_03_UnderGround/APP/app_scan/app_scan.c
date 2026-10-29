@@ -1,14 +1,14 @@
 /**
  * @file    app_scan.c
- * @brief   ä¸»åŠ¨æ‰«é¢‘æ¨¡å—å®ç°
+ * @brief   Ö÷¶¯É¨ÆµÄ£¿éÊµÏÖ
  *
  * @details
- * æŒæœ‰ NODE_SCAN ä¸»çŠ¶æ€çš„å…¨éƒ¨ä¸šåŠ¡é€»è¾‘å’Œç¡¬ä»¶æ“ä½œï¼Œå†…éƒ¨æŒ‰å­é˜¶æ®µæ¨è¿›ï¼š
- * SWEEPï¼ˆå‘ä¸‹çº§é€ä¸ªå‘é€ 19 ä¸ªæ‰«é¢‘ç‚¹ï¼‰â†’ WAIT_REPLYï¼ˆæ£€æµ‹ 1010 å›åº”å¹¶ç¡®è®¤é¢‘å¯¹ï¼‰
- * â†’ ACK_SENTï¼ˆç¡®è®¤çª—å£ï¼‰ã€‚å­é˜¶æ®µè·³è½¬åœ¨æœ¬æ¨¡å—å†…å®Œæˆï¼Œ
- * åªæœ‰éœ€è¦ä¸»çŠ¶æ€è½¬ç§»çš„ç»“æœï¼ˆLINKED / GIVEUPï¼‰æ‰ä¸ŠæŠ¥ç»™ app_node_fsmã€‚
+ * ³ÖÓĞ NODE_SCAN Ö÷×´Ì¬µÄÈ«²¿ÒµÎñÂß¼­ºÍÓ²¼ş²Ù×÷£¬ÄÚ²¿°´×Ó½×¶ÎÍÆ½ø£º
+ * SWEEP£¨ÏòÏÂ¼¶Öğ¸ö·¢ËÍ 19 ¸öÉ¨Æµµã£©¡ú WAIT_REPLY£¨¼ì²â 1010 »ØÓ¦²¢È·ÈÏÆµ¶Ô£©
+ * ¡ú ACK_SENT£¨È·ÈÏ´°¿Ú£©¡£×Ó½×¶ÎÌø×ªÔÚ±¾Ä£¿éÄÚÍê³É£¬
+ * Ö»ÓĞĞèÒªÖ÷×´Ì¬×ªÒÆµÄ½á¹û£¨LINKED / GIVEUP£©²ÅÉÏ±¨¸ø app_node_fsm¡£
  *
- * æœ¬æ–‡ä»¶ä¸ include app_node_fsm.hï¼šæ‰«é¢‘å‚æ•°ä¸å­é˜¶æ®µæšä¸¾å‡å®šä¹‰åœ¨ app_scan.hã€‚
+ * ±¾ÎÄ¼ş²» include app_node_fsm.h£ºÉ¨Æµ²ÎÊıÓë×Ó½×¶ÎÃ¶¾Ù¾ù¶¨ÒåÔÚ app_scan.h¡£
  */
 
 #include "app_scan.h"
@@ -17,63 +17,70 @@
 #include "bsw_adc_ringbuf.h"
 #include "bsw_ad9833.h"
 #include "bsw_bfsk_demod.h"
+#include "bsw_bfsk_mod.h"
 #include "bsw_led.h"
 #include "bsw_node_id.h"
 #include "mcal_timer.h"
 
 /* ============================================================================ */
-/* å®å®šä¹‰                                                                       */
+/* ºê¶¨Òå                                                                       */
 /* ============================================================================ */
 
 /**
- * @brief 1010 å›åº”æ£€æµ‹çš„æœ€å°å¹…åº¦
- * @details ä¸è¿ç§»å‰çŠ¶æ€æœºçš„è®¡ç®—ä¸€è‡´ï¼šæœ‰æ•ˆé—¨é™ 0 + REPLY_MIN_AMPLITUDE_MARGIN
+ * @brief 1010 »ØÓ¦¼ì²âµÄ×îĞ¡·ù¶È
+ * @details ÓëÇ¨ÒÆÇ°×´Ì¬»úµÄ¼ÆËãÒ»ÖÂ£ºÓĞĞ§ÃÅÏŞ 0 + REPLY_MIN_AMPLITUDE_MARGIN
  */
 #define SCAN_REPLY_AMP_MIN_THRESHOLD    (0U + REPLY_MIN_AMPLITUDE_MARGIN)
 
 /**
- * @brief å›åº”é¢‘å¯¹çš„æœ€å°é—´éš”ï¼ˆHzï¼‰
- * @note  å–å€¼ä¸ç›‘å¬ä¾§ APP_SCAN_LISTEN_MIN_FREQ_GAP_HZ ä¸€è‡´ã€‚ä¸ç›´æ¥å¼•ç”¨é‚£ä¸ªå®ï¼Œ
- *        å¦åˆ™ app_scan è¦åå‘ä¾èµ– app_scan_listen.hï¼›ä¸¤ä¾§å¿…é¡»åŒæ­¥ä¿®æ”¹ã€‚
+ * @brief »ØÓ¦Æµ¶ÔµÄ×îĞ¡¼ä¸ô£¨Hz£©
+ * @note  È¡ÖµÓë¼àÌı²à APP_SCAN_LISTEN_MIN_FREQ_GAP_HZ Ò»ÖÂ¡£²»Ö±½ÓÒıÓÃÄÇ¸öºê£¬
+ *        ·ñÔò app_scan Òª·´ÏòÒÀÀµ app_scan_listen.h£»Á½²à±ØĞëÍ¬²½ĞŞ¸Ä¡£
  */
 #define SCAN_REPLY_MIN_FREQ_GAP_HZ      (150U)
 
 /**
- * @brief æ—¶åˆ»å“¨å…µå€¼ï¼šè¡¨ç¤ºè®¡æ—¶å°šæœªå¼€å§‹
+ * @brief Ê±¿ÌÉÚ±øÖµ£º±íÊ¾¼ÆÊ±ÉĞÎ´¿ªÊ¼
  */
 #define SCAN_TICK_NOT_STARTED           (0U)
 
 /* ============================================================================ */
-/* å†…éƒ¨æ•°æ®ç»“æ„                                                                  */
+/* ÄÚ²¿Êı¾İ½á¹¹                                                                  */
 /* ============================================================================ */
 
 /**
- * @brief SCAN å’Œ SCAN_WAIT_REPLY ä¸Šä¸‹æ–‡
- * @rationale çŠ¶æ€éœ€è¦è·¨å‡½æ•°è°ƒç”¨æŒä¹…åŒ–
+ * @brief SCAN ºÍ SCAN_WAIT_REPLY ÉÏÏÂÎÄ
+ * @rationale ×´Ì¬ĞèÒª¿çº¯Êıµ÷ÓÃ³Ö¾Ã»¯
  */
 static struct
 {
-    uint32_t sweep_start_tick;              /* æ‰«é¢‘ä¼šè¯å¼€å§‹æ—¶åˆ»ï¼ˆmsï¼‰ */
-    uint8_t  scan_freq_index;               /* å½“å‰å‘é€çš„é¢‘ç‚¹ç´¢å¼•ï¼ˆ0~18ï¼‰ */
-    uint32_t scan_freq_next_tick;           /* ä¸‹ä¸€æ¬¡é¢‘ç‚¹åˆ‡æ¢æ—¶åˆ»ï¼ˆmsï¼‰ */
+    uint32_t sweep_start_tick;              /* É¨Æµ»á»°¿ªÊ¼Ê±¿Ì£¨ms£© */
+    uint8_t  scan_freq_index;               /* µ±Ç°·¢ËÍµÄÆµµãË÷Òı£¨0~18£© */
+    uint32_t scan_freq_next_tick;           /* ÏÂÒ»´ÎÆµµãÇĞ»»Ê±¿Ì£¨ms£© */
     
-    uint32_t scan_wait_reply_start_tick;    /* ç­‰å¾…å›åº”çš„å¼€å§‹æ—¶åˆ»ï¼ˆmsï¼‰ */
-    scan_phase_t scan_phase;                /* å½“å‰å­é˜¶æ®µï¼ˆSWEEP/WAIT_REPLY/ACK_SENTï¼‰ */
-    uint32_t scan_ack_sent_tick;            /* ACK å‘é€æ—¶åˆ»ï¼ˆmsï¼‰ */
-    uint8_t  scan_ack_retry_count;          /* ACK é‡å‘æ¬¡æ•° */
-    uint32_t scan_1010_detected_tick;       /* 1010 æ£€æµ‹æ—¶åˆ»ï¼ˆmsï¼‰ */
+    uint32_t scan_wait_reply_start_tick;    /* µÈ´ı»ØÓ¦µÄ¿ªÊ¼Ê±¿Ì£¨ms£© */
+    scan_phase_t scan_phase;                /* µ±Ç°×Ó½×¶Î£¨SWEEP/WAIT_REPLY/ACK_SENT£© */
+    uint32_t scan_ack_sent_tick;            /* ACK ·¢ËÍÊ±¿Ì£¨ms£© */
+    uint8_t  scan_ack_retry_count;          /* ACK ÖØ·¢´ÎÊı */
+    uint32_t scan_1010_detected_tick;       /* 1010 ¼ì²âÊ±¿Ì£¨ms£© */
+
+    /* ÎÕÊÖÊÕÎ²£¨ACK_SENT ×¨ÓÃ£©£ºÏÂ¼¶ FREQ_PAIR »Ø¸´ÒÑÊÜÀí¡¢ACK »Ø¸´ÒÑÅÅÈë
+     * ·¢ËÍ¶ÓÁĞ¡£µÈµ÷ÖÆÆ÷°Ñ ACK ·¢Íê£¨»Ø IDLE£©ºóÉÏ±¨ LINKED£¬±ÜÃâ½âµ÷Óë
+     * ·¢ËÍÇÀÊ±Ğò£¨×Ô¸ÉÈÅ/ÆğÊ¼ÂÒÂë£©¡£*/
+    uint8_t  peer_reply_ack_queued;         /* 1 = ACK »Ø¸´ÒÑÅÅÈë·¢ËÍ¶ÓÁĞ */
+    uint32_t peer_reply_ack_deadline;       /* µÈµ÷ÖÆÆ÷»Ø IDLE µÄ¶µµ×½ØÖ¹Ê±¿Ì£¨ms£©*/
     
-    uint16_t reply_detected_f0;             /* æ£€æµ‹åˆ°çš„ä½é¢‘ç‚¹ï¼ˆHzï¼‰ */
-    uint16_t reply_detected_f1;             /* æ£€æµ‹åˆ°çš„é«˜é¢‘ç‚¹ï¼ˆHzï¼‰ */
-    uint16_t reply_last_freq;               /* ä¸Šä¸€æ¬¡æ£€æµ‹çš„é¢‘ç‡ï¼ˆHzï¼‰ */
-    uint8_t  reply_toggle_count;            /* 1010 äº¤æ›¿åˆ‡æ¢è®¡æ•° */
+    uint16_t reply_detected_f0;             /* ¼ì²âµ½µÄµÍÆµµã£¨Hz£© */
+    uint16_t reply_detected_f1;             /* ¼ì²âµ½µÄ¸ßÆµµã£¨Hz£© */
+    uint16_t reply_last_freq;               /* ÉÏÒ»´Î¼ì²âµÄÆµÂÊ£¨Hz£© */
+    uint8_t  reply_toggle_count;            /* 1010 ½»ÌæÇĞ»»¼ÆÊı */
     
-    uint8_t  is_active;                     /* æ˜¯å¦æ­£åœ¨æ‰«é¢‘ */
-    uint8_t  is_initialized;                /* åˆå§‹åŒ–æ ‡å¿— */
+    uint8_t  is_active;                     /* ÊÇ·ñÕıÔÚÉ¨Æµ */
+    uint8_t  is_initialized;                /* ³õÊ¼»¯±êÖ¾ */
 } s_ctx = {0};
 
 /* ============================================================================ */
-/* å…¬å¼€ API å®ç°                                                                 */
+/* ¹«¿ª API ÊµÏÖ                                                                 */
 /* ============================================================================ */
 
 void app_scan_init(void)
@@ -82,21 +89,23 @@ void app_scan_init(void)
     s_ctx.is_initialized = 1;
 }
 
-void app_scan_start(uint32_t now_tick)
+void app_scan_enter(uint32_t now_tick)
 {
-    /* ç¦ç”¨ ADCã€åœæ­¢è¾“å…¥æ•è·ï¼ˆå‘é€æ¨¡å¼ä¸éœ€è¦æ¥æ”¶ï¼‰ */
+    /* ½ûÓÃ ADC¡¢Í£Ö¹ÊäÈë²¶»ñ£¨·¢ËÍÄ£Ê½²»ĞèÒª½ÓÊÕ£© */
     bsw_adc_ringbuf_disable();
     mcal_timer_ic_stop(MCAL_TIMER_TIM1);
     
-    /* å­é˜¶æ®µå¤ä½ï¼šæ¯æ¬¡è¿›å…¥ NODE_SCAN éƒ½ä»é€ç‚¹å‘é€å¼€å§‹ */
+    /* ×Ó½×¶Î¸´Î»£ºÃ¿´Î½øÈë NODE_SCAN ¶¼´ÓÖğµã·¢ËÍ¿ªÊ¼ */
     s_ctx.scan_phase = SCAN_PHASE_SWEEP;
+    s_ctx.peer_reply_ack_queued = 0;
+    s_ctx.peer_reply_ack_deadline = SCAN_TICK_NOT_STARTED;
 
-    /* åˆå§‹åŒ–æ‰«é¢‘ä¼šè¯è®¡æ—¶å™¨ */
+    /* ³õÊ¼»¯É¨Æµ»á»°¼ÆÊ±Æ÷ */
     s_ctx.sweep_start_tick = now_tick;
     s_ctx.scan_freq_index  = 0;
     s_ctx.scan_freq_next_tick = now_tick + SCAN_FREQ_DURATION_MS;
     
-    /* å”¤é†’ AD9833 å¹¶å‘é€ç¬¬ä¸€ä¸ªé¢‘ç‚¹ */
+    /* »½ĞÑ AD9833 ²¢·¢ËÍµÚÒ»¸öÆµµã */
     (void)bsw_ad9833_sleep(false);
     uint16_t first_freq = APP_MSG_FREQ_START;
     (void)bsw_ad9833_set_freq(BSW_AD9833_REG_0, first_freq);
@@ -119,17 +128,17 @@ scan_phase_t app_scan_get_phase(void)
     return s_ctx.scan_phase;
 }
 
-/* ========== å­é˜¶æ®µå†…éƒ¨å®ç° ========== */
+/* ========== ×Ó½×¶ÎÄÚ²¿ÊµÏÖ ========== */
 
 static void _enter_wait_reply(uint32_t now_tick);
 static ScanEvent_t _run_wait_reply(uint32_t now_tick);
 
 /**
- * @brief SCAN_PHASE_SWEEPï¼šé€ç‚¹å‘é€æ‰«é¢‘ä¿¡å·ï¼Œä¼šè¯åˆ°æœŸåå†…éƒ¨è½¬å…¥ç­‰å¾…å›åº”
+ * @brief SCAN_PHASE_SWEEP£ºÖğµã·¢ËÍÉ¨ÆµĞÅºÅ£¬»á»°µ½ÆÚºóÄÚ²¿×ªÈëµÈ´ı»ØÓ¦
  */
 static ScanEvent_t _run_sweep(uint32_t now_tick)
 {
-    /* æŒ‰ SCAN_FREQ_DURATION_MS é€ç‚¹åˆ‡æ¢ */
+    /* °´ SCAN_FREQ_DURATION_MS ÖğµãÇĞ»» */
     if ((int32_t)(now_tick - s_ctx.scan_freq_next_tick) >= 0)
     {
         s_ctx.scan_freq_index++;
@@ -143,12 +152,12 @@ static ScanEvent_t _run_sweep(uint32_t now_tick)
         }
         else
         {
-            /* 19 ä¸ªé¢‘ç‚¹å…¨éƒ¨å‘é€å®Œæ¯•ï¼Œè¿›å…¥é™é»˜ç­‰å¾… */
+            /* 19 ¸öÆµµãÈ«²¿·¢ËÍÍê±Ï£¬½øÈë¾²Ä¬µÈ´ı */
             (void)bsw_ad9833_sleep(true);
         }
     }
     
-    /* 850ms ä¼šè¯è¶…æ—¶ï¼šå­é˜¶æ®µæ¨è¿›åœ¨æ¨¡å—å†…éƒ¨å®Œæˆï¼Œä¸ä¸ŠæŠ¥ä¸»çŠ¶æ€è½¬ç§» */
+    /* 850ms »á»°³¬Ê±£º×Ó½×¶ÎÍÆ½øÔÚÄ£¿éÄÚ²¿Íê³É£¬²»ÉÏ±¨Ö÷×´Ì¬×ªÒÆ */
     if ((now_tick - s_ctx.sweep_start_tick) >= SWEEP_SESSION_TIMEOUT_MS)
     {
         _enter_wait_reply(now_tick);
@@ -158,7 +167,7 @@ static ScanEvent_t _run_sweep(uint32_t now_tick)
 }
 
 /**
- * @brief è¿›å…¥ç­‰å¾…ä¸‹çº§å›åº”å­é˜¶æ®µï¼ˆåŸ NODE_SCAN_WAIT_REPLY çŠ¶æ€å…¥å£ï¼Œå·²é™ä¸ºå†…éƒ¨å‡½æ•°ï¼‰
+ * @brief ½øÈëµÈ´ıÏÂ¼¶»ØÓ¦×Ó½×¶Î£¨Ô­ NODE_SCAN_WAIT_REPLY ×´Ì¬Èë¿Ú£¬ÒÑ½µÎªÄÚ²¿º¯Êı£©
  */
 static void _enter_wait_reply(uint32_t now_tick)
 {
@@ -174,20 +183,62 @@ static void _enter_wait_reply(uint32_t now_tick)
     s_ctx.reply_detected_f0          = APP_FREQ_NOT_LOCKED;
     s_ctx.reply_detected_f1          = APP_FREQ_NOT_LOCKED;
     s_ctx.reply_toggle_count         = 0;
+    s_ctx.peer_reply_ack_queued      = 0;
+    s_ctx.peer_reply_ack_deadline    = SCAN_TICK_NOT_STARTED;
 }
 
 /**
- * @brief SCAN_PHASE_WAIT_REPLY / SCAN_PHASE_ACK_SENTï¼šç­‰å¾…è¶…æ—¶ã€ç¡®è®¤çª—å£ä¸ ACK é‡å‘
+ * @brief SCAN_PHASE_WAIT_REPLY / SCAN_PHASE_ACK_SENT£ºµÈ´ı³¬Ê±¡¢È·ÈÏ´°¿ÚÓë ACK ÖØ·¢
  */
 static ScanEvent_t _run_wait_reply(uint32_t now_tick)
 {
-    /* TODO: å®ç°ç­‰å¾…å›åº”å®Œæ•´é€»è¾‘ï¼ˆåŸ app_scan_run_wait_replyï¼Œæ‰¹æ¬¡ 3Bï¼‰
-     *  - WAIT_REPLYï¼šè¶…è¿‡ SCAN_WAIT_REPLY_TIMEOUT_MS æ— å›åº” â†’ SCAN_EVENT_GIVEUP
-     *  - ACK_SENT  ï¼šç¡®è®¤çª—å£åˆ°æœŸ â†’ SCAN_EVENT_LINKEDï¼›
-     *                é‡å¤ 1010 ä¸”é‡å‘ç”¨å°½ â†’ SCAN_EVENT_GIVEUP
-     *  ä¸ŠæŠ¥ GIVEUP å‰éœ€åœ¨æœ¬æ¨¡å—å†… app_msg_freq_clear_downlink() ä½œåºŸä¸‹è¡Œé¢‘å¯¹ */
+    if (s_ctx.scan_phase == SCAN_PHASE_ACK_SENT)
+    {
+        /* ÊÕµ½ÏÂ¼¶ FREQ_PAIR »Ø¸´ºó£¬frame_handler ÒÑ°Ñ ACK »Ø¸´ÅÅÈë·¢ËÍ¶ÓÁĞ
+         * £¨app_scan_on_peer_reply_accepted ÖÃÎ»£©¡£µÈµ÷ÖÆÆ÷°Ñ ACK ·¢Íê¡¢»Øµ½
+         * IDLE ÔÙÉÏ±¨ LINKED£º´ËÊ± app_link_enter() ²Å»áÆô¶¯½âµ÷£¬±ÜÃâ½âµ÷Óë
+         * ÕıÔÚ·¢ËÍµÄ ACK ÇÀÊ±Ğò¡£
+         * ¶µµ× deadline£ºµ÷ÖÆÆ÷ÖÜÆÚÈÎÎñÈôÎ´½ÓÏß£¬get_state() ÓÀÔ¶²»»á»Ø IDLE£¬
+         * Ã»ÓĞ¶µµ×»á°Ñ SCAN ¿¨ËÀ¡£*/
+        if (s_ctx.peer_reply_ack_queued)
+        {
+            bool tx_done = (bsw_bfsk_mod_get_state() == BSW_BFSK_MOD_IDLE);
+            bool expired = ((int32_t)(now_tick - s_ctx.peer_reply_ack_deadline) >= 0);
+
+            if (tx_done || expired)
+            {
+                s_ctx.peer_reply_ack_queued   = 0;
+                s_ctx.peer_reply_ack_deadline = SCAN_TICK_NOT_STARTED;
+                return SCAN_EVENT_LINKED;
+            }
+        }
+        return SCAN_EVENT_NONE;
+    }
+
+    /* SCAN_PHASE_WAIT_REPLY£ºTODO ÊµÏÖµÈ´ı»ØÓ¦ÍêÕûÂß¼­£¨Ô­ app_scan_run_wait_reply£©
+     *  - ³¬¹ı SCAN_WAIT_REPLY_TIMEOUT_MS ÎŞ»ØÓ¦ ¡ú SCAN_EVENT_GIVEUP
+     *  - ÉÏ±¨ GIVEUP Ç°ĞèÔÚ±¾Ä£¿éÄÚ app_msg_freq_clear_downlink() ×÷·ÏÏÂĞĞÆµ¶Ô */
     (void)now_tick;
     return SCAN_EVENT_NONE;
+}
+
+/**
+ * @brief Í¨¸æ£ºÏÂ¼¶ FREQ_PAIR »Ø¸´ÒÑÊÜÀí¡¢ACK »Ø¸´ÒÑÅÅÈë·¢ËÍ¶ÓÁĞ
+ * @param now_tick µ±Ç°Ê±¿Ì£¨ms£©
+ *
+ * @details
+ *  ½öÔÚ SCAN_PHASE_ACK_SENT ½×¶ÎÓĞÒâÒå£¨ÆäÓà½×¶ÎÊÕµ½¸ÃÍ¨¸æËµÃ÷ÎÕÊÖÊ±ĞòÒì³££¬
+ *  ºöÂÔ¼´¿É£©¡£ÖÃÎ»ºóÓÉ _run_wait_reply() µÈ´ıµ÷ÖÆÆ÷»Ø IDLE ÔÙÉÏ±¨ LINKED¡£
+ */
+void app_scan_on_peer_reply_accepted(uint32_t now_tick)
+{
+    if (s_ctx.scan_phase != SCAN_PHASE_ACK_SENT)
+    {
+        return;
+    }
+
+    s_ctx.peer_reply_ack_queued   = 1;
+    s_ctx.peer_reply_ack_deadline = now_tick + SCAN_ACK_CONFIRM_TIMEOUT_MS;
 }
 
 ScanEvent_t app_scan_run(uint32_t now_tick)
@@ -215,18 +266,18 @@ void app_scan_on_freq_detected(uint16_t f_hz,
                                uint16_t amplitude,
                                uint32_t now_tick)
 {
-    /* å­é˜¶æ®µé—¨ç¦ï¼šæœ¬æœºæ­£åœ¨å‘å°„ï¼ˆSWEEPï¼‰æ—¶å¿½ç•¥æ£€æµ‹ç»“æœï¼Œ
-     * é¿å…æŠŠè‡ªå·±å‘å‡ºçš„æ‰«é¢‘ä¿¡å·å½“æˆä¸‹çº§çš„ 1010 å›åº” */
+    /* ×Ó½×¶ÎÃÅ½û£º±¾»úÕıÔÚ·¢Éä£¨SWEEP£©Ê±ºöÂÔ¼ì²â½á¹û£¬
+     * ±ÜÃâ°Ñ×Ô¼º·¢³öµÄÉ¨ÆµĞÅºÅµ±³ÉÏÂ¼¶µÄ 1010 »ØÓ¦ */
     if ((s_ctx.scan_phase != SCAN_PHASE_WAIT_REPLY)
         && (s_ctx.scan_phase != SCAN_PHASE_ACK_SENT))
     {
         return;
     }
 
-    /* TODO: å®ç° 1010 æ£€æµ‹é€»è¾‘ï¼ˆæ‰¹æ¬¡ 3Bï¼‰ã€‚ç¡®è®¤æˆåŠŸååœ¨æœ¬æ¨¡å—å†…ä¸€æ¬¡æ€§å®Œæˆï¼š
-     *  app_msg_freq_set_downlink(f0, f1) â†’ è®¾ç½®æ”¶/å‘æ–¹å‘ â†’ app_msg_freq_persist()
-     *  â†’ å…³ ADC â†’ å¯åŠ¨è§£è°ƒå™¨ â†’ scan_phase = SCAN_PHASE_ACK_SENT
-     *  çŠ¶æ€æœºä¸å†å‚ä¸é¢‘ç‚¹å†™å…¥ä¸è½ç›˜ */
+    /* TODO: ÊµÏÖ 1010 ¼ì²âÂß¼­£¨Åú´Î 3B£©¡£È·ÈÏ³É¹¦ºóÔÚ±¾Ä£¿éÄÚÒ»´ÎĞÔÍê³É£º
+     *  app_msg_freq_set_downlink(f0, f1) ¡ú ÉèÖÃÊÕ/·¢·½Ïò ¡ú app_msg_freq_persist()
+     *  ¡ú ¹Ø ADC ¡ú Æô¶¯½âµ÷Æ÷ ¡ú scan_phase = SCAN_PHASE_ACK_SENT
+     *  ×´Ì¬»ú²»ÔÙ²ÎÓëÆµµãĞ´ÈëÓëÂäÅÌ */
     (void)f_hz;
     (void)amplitude;
     (void)now_tick;

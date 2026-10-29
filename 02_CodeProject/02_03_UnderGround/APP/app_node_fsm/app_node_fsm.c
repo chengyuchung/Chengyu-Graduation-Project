@@ -8,19 +8,6 @@
  */
 
 // ============================================================================
-// 状态机配置宏定义
-// ============================================================================
-
-// 扫频幅值有效阈值
-#define APP_NODE_FSM_SWEEP_AMP_VALID_THRESHOLD        (0U)
-
-// 扫频未启动标记
-#define APP_NODE_FSM_SWEEP_NOT_STARTED                (0U)
-
-// 槽点永不到达（无效值）
-#define APP_NODE_FSM_SLOT_NEVER_ARRIVE                (0xFFFFFFFFU)
-
-// ============================================================================
 // 头文件包含
 // ============================================================================
 
@@ -40,7 +27,6 @@
 #include "bsw_proto.h"
 #include "bsw_led.h"
 #include "bsw_version.h"
-#include "app_frame_handler.h"
 #include "app_link.h"
 
 // ============================================================================
@@ -118,11 +104,6 @@ static void _select_initial_state(uint32_t now_tick)
 }
 
 /**
- * @brief 频对决选算法已迁移到 app_scan_listen 模块
- * @details 使用 app_scan_listen_select_freq_pair() 替代
- */
-
-/**
  * @brief 状态转移处理
  * @param next_state 目标状态
  * @param now_tick 当前时刻（ms）
@@ -149,8 +130,8 @@ static void _state_transition(node_state_t next_state, uint32_t now_tick)
     typedef void (*state_entry_t)(uint32_t);
     static const state_entry_t s_entry_table[] = {
         [NODE_BOOT]             = _state_entry_boot,
-        [NODE_SCAN_LISTEN]      = (state_entry_t)app_scan_listen_start,
-        [NODE_SCAN]             = (state_entry_t)app_scan_start,
+        [NODE_SCAN_LISTEN]      = app_scan_listen_enter,
+        [NODE_SCAN]             = app_scan_enter,
         [NODE_LINKED]           = app_link_enter,
         [NODE_SLEEP]            = _state_entry_sleep,
         [NODE_FAULT]            = _state_entry_fault,
@@ -301,12 +282,11 @@ static void _state_run_scan(uint32_t now_tick)
  * 
  * @details
  *  正常通信状态。接收流水线（demod → proto → frame_handler）与上行断链检测
- *  均已下沉到 app_link 模块，状态机只消费其上报的事件做主状态转移。
+ *  均已下沉到 app_link 模块，此处只消费其上报的事件做主状态转移。
  *
- *  【中心化扫频控制】两类转移的权限不同：
- *  - 转 NODE_SCAN      ：禁止自发，唯一入口是上级下发 PROTO_CONTROL_SCAN 帧
- *                        → app_node_fsm_on_scan_order()
- *  - 转 NODE_SCAN_LISTEN：允许自发，由 app_link 判定与上级通信断裂后上报
+ *  【中心化扫频控制】转 NODE_SCAN 禁止自发，唯一入口是上级下发
+ *  PROTO_CONTROL_SCAN 帧 → app_node_fsm_on_scan_order()。
+ *  转 NODE_SCAN_LISTEN 允许自发，由 app_link 上报 LINK_EVENT_NEED_LISTEN 触发。
  */
 static void _state_run_linked(uint32_t now_tick)
 {
@@ -314,11 +294,8 @@ static void _state_run_linked(uint32_t now_tick)
 
     if (event == LINK_EVENT_NEED_LISTEN)
     {
-        /* 与上级通信断裂：作废上行频对后退回监听，等上级重新扫频。
-         * 作废的理由与 app_scan_listen 握手放弃出口 _reset_to_sweep() 一致：
-         * 断链后旧频点已不可信，留着会让"上行已锁定"的判断误成立。
-         * 不调 persist，Flash 里的备份保留，不影响下次上电快速恢复；
-         * 重新决选成功后由 app_scan_listen 的 _run_sweep() set_uplink 覆盖。 */
+        /* 与上级通信断链（静默超时 / 上行转发失败 / 频点无效）：
+         * 作废上行频对后退回监听，等上级重新扫频。 */
         app_msg_freq_clear_uplink();
         _state_transition(NODE_SCAN_LISTEN, now_tick);
     }
@@ -492,20 +469,6 @@ void app_node_fsm_on_sweep_detected(uint16_t f_hz, uint16_t amplitude, uint32_t 
 }
 
 /**
- * @brief 扫频完成事件注入（已弃用）
- * @deprecated 所有决选逻辑已移到 app_scan_listen_run()，该回调不再使用
- * 
- * @details
- *  保留供向后兼容。app_node_fsm_on_sweep_detected() 现在处理决选。
- */
-void app_node_fsm_on_sweep_complete(uint8_t valid_freq_count, uint32_t now_tick)
-{
-    (void)valid_freq_count;
-    (void)now_tick;
-    /* 空实现：所有逻辑已迁移 */
-}
-
-/**
  * @brief ACK 接收事件注入
  * @param f0 ACK 中的低频点
  * @param f1 ACK 中的高频点
@@ -516,7 +479,7 @@ void app_node_fsm_on_sweep_complete(uint8_t valid_freq_count, uint32_t now_tick)
  */
 void app_node_fsm_on_ack_received(uint16_t f0, uint16_t f1, uint32_t now_tick)
 {
-    if (s_ctx.state != NODE_SCAN)
+    if (s_ctx.state != NODE_SCAN_LISTEN)
     {
         return;
     }
@@ -717,12 +680,14 @@ void app_node_fsm_on_freq_pair_received(uint8_t peer_addr, uint32_t now_tick)
     switch (s_ctx.state)
     {
         case NODE_SCAN_LISTEN:
-            /* 被动监听状态收到上级频点 → 进入 LINKED */
+            /* 被动监听状态收到上级频点：只刷新方向，不在此转 LINKED。
+             * 三方握手：监听方还需回传 FREQ_PAIR 并等待上级 ASK_ACK，
+             * LINKED 由 app_node_fsm_on_ack_received() 在收 ACK 后触发。*/
             if (is_uplink)
             {
                 app_msg_freq_set_dir(APP_FREQ_DIR_UPLINK);
-                /* 注：persist() 已在 app_frame_handler 中调用过了，这里不再重复 */
-                _state_transition(NODE_LINKED, now_tick);
+                /* 注：此阶段不落盘。监听方还需回传 FREQ_PAIR 并等上级 ASK_ACK，
+                 * 落盘由 app_node_fsm_on_ack_received() 收 ACK 时统一执行。 */
             }
             /* else: 收到下级频点，不转换状态 */
             break;
@@ -801,14 +766,4 @@ bool app_node_fsm_has_uplink(void)
 bool app_node_fsm_has_downlink(void)
 {
     return (s_ctx.hard_id != BSW_NODE_ADDR_UNDERGROUND);
-}
-
-/**
- * @brief 请求状态转换
- * @param new_state 目标状态
- * @param now_tick  当前时刻（ms）
- */
-void app_node_fsm_request_state_transition(node_state_t new_state, uint32_t now_tick)
-{
-    _state_transition(new_state, now_tick);
 }

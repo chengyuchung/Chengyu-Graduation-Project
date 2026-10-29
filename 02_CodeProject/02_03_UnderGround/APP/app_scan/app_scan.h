@@ -1,22 +1,22 @@
 /**
  * @file    app_scan.h
- * @brief   主动扫频模块 - 向下级发送扫频信号并等待下级回应
+ * @brief   ����ɨƵģ�� - ���¼�����ɨƵ�źŲ��ȴ��¼���Ӧ
  *
  * @details
- * 本模块持有 NODE_SCAN 主状态的全部业务逻辑和硬件操作，内部按子阶段推进：
- * - SCAN_PHASE_SWEEP     ：逐个发送 19 个扫频点，850ms 会话到期后自动转下一阶段
- * - SCAN_PHASE_WAIT_REPLY：检测下级的 1010 回应波形，确认频对后启动解调器
- * - SCAN_PHASE_ACK_SENT  ：确认窗口内无重复 1010 则链路建立
+ * ��ģ����� NODE_SCAN ��״̬��ȫ��ҵ���߼���Ӳ���������ڲ����ӽ׶��ƽ���
+ * - SCAN_PHASE_SWEEP     ��������� 19 ��ɨƵ�㣬850ms �Ự���ں��Զ�ת��һ�׶�
+ * - SCAN_PHASE_WAIT_REPLY������¼��� 1010 ��Ӧ���Σ�ȷ��Ƶ�Ժ����������
+ * - SCAN_PHASE_ACK_SENT  ��ȷ�ϴ��������ظ� 1010 ����·����
  *
- * 子阶段推进完全在模块内部完成，只把"需要主状态转移"的结果以事件形式上报：
- * app_node_fsm 收到 LINKED 转 NODE_LINKED，收到 GIVEUP 转 NODE_SCAN_LISTEN。
+ * �ӽ׶��ƽ���ȫ��ģ���ڲ���ɣ�ֻ��"��Ҫ��״̬ת��"�Ľ�����¼���ʽ�ϱ���
+ * app_node_fsm �յ� LINKED ת NODE_LINKED���յ� GIVEUP ת NODE_SCAN_LISTEN��
  *
- * 使用流程：
- * 1. app_scan_init() 系统启动时调用一次
- * 2. 进入 NODE_SCAN：app_scan_start()（子阶段复位到 SCAN_PHASE_SWEEP）
- * 3. 周期调用 app_scan_run() 推进子阶段
- *    ADC 检测到频率时调用 app_scan_on_freq_detected()（模块内部按子阶段门禁）
- * 4. 需要中止扫频时调用 app_scan_stop()
+ * ʹ�����̣�
+ * 1. app_scan_init() ϵͳ����ʱ����һ��
+ * 2. ���� NODE_SCAN��app_scan_start()���ӽ׶θ�λ�� SCAN_PHASE_SWEEP��
+ * 3. ���ڵ��� app_scan_run() �ƽ��ӽ׶�
+ *    ADC ��⵽Ƶ��ʱ���� app_scan_on_freq_detected()��ģ���ڲ����ӽ׶��Ž���
+ * 4. ��Ҫ��ֹɨƵʱ���� app_scan_stop()
  */
 
 #ifndef APP_SCAN_H
@@ -31,117 +31,133 @@ extern "C" {
 #include "app_msg_freq.h"    /* app_freq_pair_t */
 
 /* ============================================================================ */
-/* 扫频参数（原定义在 app_node_fsm.h，随子状态下沉到本模块）                        */
+/* ɨƵ������ԭ������ app_node_fsm.h������״̬�³�����ģ�飩                        */
 /* ============================================================================ */
 
-#define SCAN_FREQ_DURATION_MS       (40U)    /*!< 单个频点发送时长（ms） */
-#define SCAN_WAIT_REPLY_TIMEOUT_MS  (5000U)  /*!< 等待下级 1010 回应超时（ms） */
-#define SCAN_ACK_CONFIRM_TIMEOUT_MS (6000U)  /*!< ACK 确认窗口（ms） */
-#define SCAN_ACK_MAX_RETRY          (2U)     /*!< ACK 最大重发次数 */
+#define SCAN_FREQ_DURATION_MS       (40U)    /*!< ����Ƶ�㷢��ʱ����ms�� */
+#define SCAN_WAIT_REPLY_TIMEOUT_MS  (5000U)  /*!< �ȴ��¼� 1010 ��Ӧ��ʱ��ms�� */
+#define SCAN_ACK_CONFIRM_TIMEOUT_MS (6000U)  /*!< ACK ȷ�ϴ��ڣ�ms�� */
+#define SCAN_ACK_MAX_RETRY          (2U)     /*!< ACK ����ط����� */
 
 /**
- * @brief 扫频会话总时长（ms）
- * @note  收发两侧必须一致。监听侧 app_scan_listen.c 目前另有一份同值私有定义，
- *        后续应统一到此处，避免两侧参数漂移。
+ * @brief ɨƵ�Ự��ʱ����ms��
+ * @note  �շ��������һ�¡������� app_scan_listen.c Ŀǰ����һ��ֵͬ˽�ж��壬
+ *        ����Ӧͳһ���˴��������������Ư�ơ�
  */
 #define SWEEP_SESSION_TIMEOUT_MS    (850U)
 
-/* 1010 回应检测参数（原 app_node_fsm.h 的 REPLY_* 宏，仅本模块使用） */
-#define REPLY_1010_MIN_BIT_COUNT    (8U)   /*!< 1010 最少位数 */
-#define REPLY_1010_MIN_TOGGLE_COUNT (6U)   /*!< 1010 最少切换次数 */
-#define REPLY_MIN_AMPLITUDE_MARGIN  (50U)  /*!< 最小幅度裕度 */
-#define REPLY_FREQ_DIFF_MIN_HZ      (100U) /*!< 最小频率差（Hz） */
-#define REPLY_FREQ_TOLERANCE_HZ     (30U)  /*!< 频率容差（Hz） */
+/* 1010 ��Ӧ��������ԭ app_node_fsm.h �� REPLY_* �꣬����ģ��ʹ�ã� */
+#define REPLY_1010_MIN_BIT_COUNT    (8U)   /*!< 1010 ����λ�� */
+#define REPLY_1010_MIN_TOGGLE_COUNT (6U)   /*!< 1010 �����л����� */
+#define REPLY_MIN_AMPLITUDE_MARGIN  (50U)  /*!< ��С����ԣ�� */
+#define REPLY_FREQ_DIFF_MIN_HZ      (100U) /*!< ��СƵ�ʲHz�� */
+#define REPLY_FREQ_TOLERANCE_HZ     (30U)  /*!< Ƶ���ݲHz�� */
 
 /* ============================================================================ */
-/* 事件类型                                                                      */
+/* �¼�����                                                                      */
 /* ============================================================================ */
 
 /**
- * @brief NODE_SCAN 主状态的子阶段
- * @details 原 NODE_SCAN_WAIT_REPLY 主状态已折叠为 WAIT_REPLY / ACK_SENT 两个子阶段，
- *          子状态定义与子状态数据同处本模块，不再反向依赖 app_node_fsm.h。
+ * @brief NODE_SCAN ��״̬���ӽ׶�
+ * @details ԭ NODE_SCAN_WAIT_REPLY ��״̬���۵�Ϊ WAIT_REPLY / ACK_SENT �����ӽ׶Σ�
+ *          ��״̬��������״̬����ͬ����ģ�飬���ٷ������� app_node_fsm.h��
  */
 typedef enum {
-    SCAN_PHASE_SWEEP = 0,   /*!< 逐点发送 19 个扫频点 */
-    SCAN_PHASE_WAIT_REPLY,  /*!< 扫频完毕，检测下级 1010 回应（原 SCAN_WAIT_1010） */
-    SCAN_PHASE_ACK_SENT,    /*!< ACK 已发送，等待确认窗口到期（原 SCAN_ACK_SENT） */
+    SCAN_PHASE_SWEEP = 0,   /*!< ��㷢�� 19 ��ɨƵ�� */
+    SCAN_PHASE_WAIT_REPLY,  /*!< ɨƵ��ϣ�����¼� 1010 ��Ӧ��ԭ SCAN_WAIT_1010�� */
+    SCAN_PHASE_ACK_SENT,    /*!< ACK �ѷ��ͣ��ȴ�ȷ�ϴ��ڵ��ڣ�ԭ SCAN_ACK_SENT�� */
 } scan_phase_t;
 
 /**
- * @brief SCAN 状态事件（只上报需要主状态转移的事件）
+ * @brief SCAN ״̬�¼���ֻ�ϱ���Ҫ��״̬ת�Ƶ��¼���
  */
 typedef enum {
-    SCAN_EVENT_NONE = 0,  /*!< 扫频事务进行中，子阶段推进已在模块内完成 */
-    SCAN_EVENT_LINKED,    /*!< 下级链路确认完成 → NODE_LINKED */
-    SCAN_EVENT_GIVEUP,    /*!< 无回应或重发用尽，下行频对已在模块内作废 → NODE_SCAN_LISTEN */
+    SCAN_EVENT_NONE = 0,  /*!< ɨƵ��������У��ӽ׶��ƽ�����ģ������� */
+    SCAN_EVENT_LINKED,    /*!< �¼���·ȷ����� �� NODE_LINKED */
+    SCAN_EVENT_GIVEUP,    /*!< �޻�Ӧ���ط��þ�������Ƶ������ģ�������� �� NODE_SCAN_LISTEN */
 } ScanEvent_t;
 
 /* ============================================================================ */
-/* 公开 API 声明                                                                */
+/* ���� API ����                                                                */
 /* ============================================================================ */
 
 /**
- * @brief 初始化主动扫频模块
- * @details 必须在使用前调用一次
+ * @brief ��ʼ������ɨƵģ��
+ * @details ������ʹ��ǰ����һ��
  */
 void app_scan_init(void);
 
 /**
- * @brief 启动主动扫频会话（SCAN 状态入口）
- * @param now_tick 当前时刻（ms）
+ * @brief ��������ɨƵ�Ự��SCAN ״̬��ڣ�
+ * @param now_tick ��ǰʱ�̣�ms��
  *
  * @details
- *  1. 禁用 ADC、停止输入捕获（发送模式不需要接收）
- *  2. 以 now_tick 作为本轮 850ms 会话起点
- *  3. 唤醒 AD9833 并发送第一个频点
- *  4. LED 显示扫频状态
+ *  1. ���� ADC��ֹͣ���벶�񣨷���ģʽ����Ҫ���գ�
+ *  2. �� now_tick ��Ϊ���� 850ms �Ự���
+ *  3. ���� AD9833 �����͵�һ��Ƶ��
+ *  4. LED ��ʾɨƵ״̬
  */
-void app_scan_start(uint32_t now_tick);
+void app_scan_enter(uint32_t now_tick);
 
 /**
- * @brief 停止主动扫频会话
- * @details AD9833 进入睡眠，清除活动标志
+ * @brief ֹͣ����ɨƵ�Ự
+ * @details AD9833 ����˯�ߣ�������־
  */
 void app_scan_stop(void);
 
 /**
- * @brief 运行 NODE_SCAN：内部推进子阶段，只上报需要主状态转移的事件
- * @param now_tick 当前时刻（ms）
+ * @brief ���� NODE_SCAN���ڲ��ƽ��ӽ׶Σ�ֻ�ϱ���Ҫ��״̬ת�Ƶ��¼�
+ * @param now_tick ��ǰʱ�̣�ms��
  * @return SCAN_EVENT_LINKED / SCAN_EVENT_GIVEUP / SCAN_EVENT_NONE
  *
  * @details
- *  SCAN_PHASE_SWEEP：按 SCAN_FREQ_DURATION_MS 逐点切换频率；19 个频点发完后
- *                   AD9833 进入睡眠，但仍等满 850ms 让接收方处理幅度表；
- *                   会话到期后模块内部自动转入 SCAN_PHASE_WAIT_REPLY。
- *  SCAN_PHASE_WAIT_REPLY：超过 SCAN_WAIT_REPLY_TIMEOUT_MS 无回应 → GIVEUP。
- *  SCAN_PHASE_ACK_SENT  ：确认窗口到期 → LINKED；重复 1010 且重发用尽 → GIVEUP。
+ *  SCAN_PHASE_SWEEP���� SCAN_FREQ_DURATION_MS ����л�Ƶ�ʣ�19 ��Ƶ�㷢���
+ *                   AD9833 ����˯�ߣ����Ե��� 850ms �ý��շ��������ȱ���
+ *                   �Ự���ں�ģ���ڲ��Զ�ת�� SCAN_PHASE_WAIT_REPLY��
+ *  SCAN_PHASE_WAIT_REPLY������ SCAN_WAIT_REPLY_TIMEOUT_MS �޻�Ӧ �� GIVEUP��
+ *  SCAN_PHASE_ACK_SENT  ��ȷ�ϴ��ڵ��� �� LINKED���ظ� 1010 ���ط��þ� �� GIVEUP��
  */
 ScanEvent_t app_scan_run(uint32_t now_tick);
 
 /**
- * @brief 获取当前扫频子阶段
- * @return scan_phase_t 当前子阶段
+ * @brief ��ȡ��ǰɨƵ�ӽ׶�
+ * @return scan_phase_t ��ǰ�ӽ׶�
  */
 scan_phase_t app_scan_get_phase(void);
 
 /**
- * @brief 处理 ADC 检测到的频率（1010 回应检测）
- * @param f_hz      检测到的频率（Hz）
- * @param amplitude 信号幅度
- * @param now_tick  当前时刻（ms）
+ * @brief ���� ADC ��⵽��Ƶ�ʣ�1010 ��Ӧ��⣩
+ * @param f_hz      ��⵽��Ƶ�ʣ�Hz��
+ * @param amplitude �źŷ���
+ * @param now_tick  ��ǰʱ�̣�ms��
  *
  * @details
- *  子阶段门禁在模块内部完成：仅 SCAN_PHASE_WAIT_REPLY / SCAN_PHASE_ACK_SENT
- *  生效，SCAN_PHASE_SWEEP 期间（本机正在发射）直接忽略，调用方无需查询子阶段。
+ *  �ӽ׶��Ž���ģ���ڲ���ɣ��� SCAN_PHASE_WAIT_REPLY / SCAN_PHASE_ACK_SENT
+ *  ��Ч��SCAN_PHASE_SWEEP �ڼ䣨�������ڷ��䣩ֱ�Ӻ��ԣ����÷������ѯ�ӽ׶Ρ�
  *
- *  确认成功后模块内部一次性完成：写下行频对到 app_msg_freq 权威源 →
- *  设置收发方向 → Flash 落盘 → 关 ADC、启动解调器 → 进入 SCAN_PHASE_ACK_SENT。
- *  状态机不再参与任何频点写入与落盘。
+ *  ȷ�ϳɹ���ģ���ڲ�һ������ɣ�д����Ƶ�Ե� app_msg_freq Ȩ��Դ ��
+ *  �����շ����� �� Flash ���� �� �� ADC����������� �� ���� SCAN_PHASE_ACK_SENT��
+ *  ״̬�����ٲ����κ�Ƶ��д�������̡�
  */
 void app_scan_on_freq_detected(uint16_t f_hz,
                                uint16_t amplitude,
                                uint32_t now_tick);
+
+/**
+ * @brief ͨ�棺�¼� FREQ_PAIR �ظ���������ACK �ظ������뷢�Ͷ���
+ * @param now_tick ��ǰʱ�̣�ms��
+ *
+ * @details
+ *  �� app_frame_handler �� SCAN_PHASE_ACK_SENT �յ��¼� FREQ_PAIR �ظ�����װ
+ *  ACK �ظ�֡����á���λ��app_scan_run() �� ACK_SENT �׶εȴ��������� ACK
+ *  ���꣨�� BSW_BFSK_MOD_IDLE�����ϱ� SCAN_EVENT_LINKED��
+ *
+ *  Ϊʲô���� frame_handler ��ֱ��ת LINKED��ACK �Ļظ�֡���ڴ����������غ�
+ *  ���� _send_frames() ����ģ�����ʱͬ��ת LINKED��app_link_enter() ������
+ *  ��������������ڷ��͵� ACK ��ʱ���Ը���/��ʼ���룩���ʰ�״̬ת���Ƴٵ�
+ *  ACK ��������֮��
+ */
+void app_scan_on_peer_reply_accepted(uint32_t now_tick);
 
 #ifdef __cplusplus
 }

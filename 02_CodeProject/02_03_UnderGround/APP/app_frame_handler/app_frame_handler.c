@@ -864,14 +864,11 @@ static frame_handler_ret_t _handle_ask_ack(const proto_frame_t *frame,
             return FRAME_HANDLER_ERR_ADDR_MISMATCH;
         }
         
-        /* 握手完成！此时监听方的上行完整（频点+地址都有了）
-         * 应立即保存到 Flash，然后通知状态机进入 LINKED 状态 */
-        (void)app_msg_freq_persist();
-        
-        /* 通知状态机进入 LINKED 状态
-         * 参数：扫频方的频对信息。这里用当前内存中的上行频对（之前已校验并写入） */
+        /* 握手完成！上行频点与地址均已就绪。
+         * 落盘统一由 app_node_fsm_on_ack_received() 负责（全工程唯一出口），
+         * 这里只做地址校验并通知状态机进入 LINKED。 */
         const app_freq_pair_t *p_uplink = app_msg_freq_uplink();
-        app_node_fsm_on_ack_received(p_uplink->f0_hz, p_uplink->f1_hz, 0);
+        app_node_fsm_on_ack_received(p_uplink->f0_hz, p_uplink->f1_hz, s_now_tick);
         
         return FRAME_HANDLER_OK;
     }
@@ -1106,19 +1103,17 @@ static frame_handler_ret_t _handle_ask_freq_pair(const proto_frame_t *frame,
 
     /* 是否回复：完全由状态机当前状态（含子阶段）决定
      *
-     * SCAN_LISTEN + LISTEN_PHASE_SWEEP → 回复 FREQ_PAIR。本机是被动监听方，上级扫频后
+     * SCAN_LISTEN + LISTEN_PHASE_WAIT_ACK → 回复 FREQ_PAIR。本机是被动监听方，上级扫频后
      *               广播 ASK_FREQ_PAIR，但它还不知道本机地址，必须靠这帧回传
-     *               SRC 才能完成寻址。
-     * SCAN_LISTEN + 握手子阶段（尤其 WAIT_ACK）→ 不回复。WAIT_ACK 子阶段已在
-     *               app_scan_listen 内联收下该帧并经 _reply_ask_freq_pair() 自行
-     *               回复，这里再回就是重复帧。
+     *               SRC 才能完成寻址。回复频对用归一后的标准值。
+     * SCAN_LISTEN + 其他子阶段 → 已在上方入口被拒（只 WAIT_ACK 接收），走不到这里。
      * SCAN + ACK_SENT → 回复 ACK。本机是扫频方，收到监听方的 FREQ_PAIR 回复后，
      *               发送 ACK 帧作为最终握手确认，告知对方链接成功。
      * LINKED / 其他 → 不回复。握手期该帧是广播，所有 LINKED 节点都回复会撞车；
      *               此时频点与地址已协商完成，本函数只做刷新。
      */
     if ((app_node_fsm_get_state() == NODE_SCAN_LISTEN)
-        && (app_scan_listen_get_phase() == LISTEN_PHASE_SWEEP))
+        && (app_scan_listen_get_phase() == LISTEN_PHASE_WAIT_ACK))
     {
         proto_frame_t *p_reply = &p_reply_buf[0];
         p_reply->addr.dst          = peer_addr;      /* 回给发送方 */
@@ -1157,9 +1152,17 @@ static frame_handler_ret_t _handle_ask_freq_pair(const proto_frame_t *frame,
         
         /* 扫频方握手完成，下行完整，立即保存 */
         (void)app_msg_freq_persist();
+
+        /* 通告 app_scan：ACK 已排入发送队列。真正的 NODE_LINKED 转移由
+         * app_scan 在 ACK 发完（调制器回 IDLE）后上报 SCAN_EVENT_LINKED 触发——
+         * 因为本函数返回后 _send_frames() 才发 ACK，若在此同步转 LINKED，
+         * app_link_enter() 会立刻启动解调，与正在发送的 ACK 抢时序。*/
+        app_scan_on_peer_reply_accepted(s_now_tick);
     }
 
-    /* 通知状态机：频点已刷新，由其根据当前状态决定是否进入 LINKED */
+    /* 通知状态机：频点已刷新（仅刷方向/地址）。
+     * NODE_SCAN 排 ACK 后的 LINKED 转移不在这里做，由 app_scan 在 ACK 发完后
+     * 上报 SCAN_EVENT_LINKED 触发；NODE_SCAN_LISTEN 的 LINKED 由 ASK_ACK 触发。*/
     app_node_fsm_on_freq_pair_received(peer_addr, s_now_tick);
     
     return FRAME_HANDLER_OK;

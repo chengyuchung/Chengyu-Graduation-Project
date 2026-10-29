@@ -24,7 +24,7 @@
  * 
  * 使用流程：
  * 1. app_scan_listen_init() 初始化模块
- * 2. 进入 NODE_SCAN_LISTEN 时调用 app_scan_listen_start()（子阶段复位到 SWEEP）
+ * 2. 进入 NODE_SCAN_LISTEN 时调用 app_scan_listen_enter()（子阶段复位到 SWEEP）
  * 3. ADC 检测到频率时调用 app_scan_listen_on_freq_detected()（仅 SWEEP 阶段累积）
  * 4. 周期调用 app_scan_listen_run() 驱动子状态机
  * 5. 退出状态时调用 app_scan_listen_stop()
@@ -81,12 +81,6 @@ typedef enum {
  */
 #define APP_SCAN_LISTEN_MIN_FREQ_GAP_HZ  (150U)
 
-/**
- * @brief 有效信号幅度门限
- * @details 扫频监听时，只有幅值超过此门限的频点才被认为是有效信号
- */
-#define APP_SCAN_LISTEN_AMP_VALID_THRESHOLD  (100U)
-
 /* ============================================================================ */
 /* 公开 API 声明                                                                */
 /* ============================================================================ */
@@ -108,7 +102,7 @@ void app_scan_listen_init(void);
  *  3. 停止定时器输入捕获（监听模式不需要解调）
  *  4. 设置 LED 显示为"监听状态"
  */
-void app_scan_listen_start(uint32_t now_tick);
+void app_scan_listen_enter(uint32_t now_tick);
 
 /**
  * @brief 停止扫频监听会话
@@ -119,50 +113,6 @@ void app_scan_listen_start(uint32_t now_tick);
  *  2. 重置监听状态标志
  */
 void app_scan_listen_stop(void);
-
-/**
- * @brief 获取有效频点数（幅值超过门限的频点数）
- * @return 有效频点数
- * 
- * @details
- *  统计所有幅值超过 APP_NODE_FSM_SWEEP_AMP_VALID_THRESHOLD 的频点
- *  用于判断扫频监听是否检测到足够的信号
- */
-uint8_t app_scan_listen_get_valid_freq_count(void);
-
-/**
- * @brief 更新幅度表（保留各频点的最大幅值）
- * @param idx 频点索引（0~18）
- * @param amplitude 当前检测到的幅度
- * 
- * @details
- *  用于在扫频过程中累积各频点的信号强度
- *  调用者应先通过 app_msg_freq_to_index() 将检测频率转换为索引
- */
-void app_scan_listen_update_amp_table(uint8_t idx, uint16_t amplitude);
-
-/**
- * @brief 频对决选算法
- * @param[out] p_out_f0 选出的低频点（输出）
- * @param[out] p_out_f1 选出的高频点（输出）
- * @return 0 = 成功选出频对，-1 = 有效频点不足，-2 = 找不到满足间距的频对
- * 
- * @details
- *  根据扫频监听过程中累积的幅度表，选择最佳频对
- *  算法步骤：
- *  1. 找出幅值最大的频点
- *  2. 计算强度门限 = max_amp * 70%
- *  3. 筛选超过门限的频点
- *  4. 在强频点中找幅值最接近的两个，且满足最小间隔要求（≥150Hz）
- *
- * @note
- *  命名契约（跨模块，勿改）：
- *  - *p_out_f0 恒为低频点，对应 bit=0；*p_out_f1 恒为高频点，对应 bit=1
- *  - 与 bsw_bfsk_mod_send() / bsw_bfsk_demod_start() 的 (f0_hz, f1_hz) 语义一致
- *  - 幅值大小只影响"选中哪一对"，绝不影响 f0/f1 的先后
- *  - 故返回值恒满足 *p_out_f0 < *p_out_f1，调用方可据此断言
- */
-int32_t app_scan_listen_select_freq_pair(uint16_t *p_out_f0, uint16_t *p_out_f1);
 
 /* ============================================================================ */
 /* 子阶段查询（只读）                                                             */

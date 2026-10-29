@@ -1,0 +1,314 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "BFSK 井下节点 · APP 层应用逻辑",
+    "subtitle": "11 个模块 · 主状态机 + 建链握手 + 链路收发 + 数据服务",
+    "locale": "zh-CN",
+    "output": "app-layer-architecture.html",
+    "quality_profile": "showcase",
+    "visual_preset": "signal-flow",
+    "legend": {
+      "mode": "all",
+      "entries": {
+        "backend": { "label": "状态机 / 调度" },
+        "frontend": { "label": "建链扫频交互" },
+        "messagebus": { "label": "协议收发" },
+        "database": { "label": "频点权威源" },
+        "external": { "label": "硬件数据接入" }
+      }
+    },
+    "views": [
+      {
+        "id": "v_link",
+        "label": "建链：扫频与握手",
+        "focus": ["app_node_fsm", "app_scan_listen", "app_scan", "app_msg_freq"],
+        "note": "上级扫下级 → 下级监听到幅度表 → 决选频对 → 回发 1010 → ACK 确认"
+      },
+      {
+        "id": "v_rx",
+        "label": "通信：接收与回复",
+        "focus": ["app_link", "app_frame_handler", "app_msg_send", "app_msg_freq"],
+        "note": "demod → proto → frame_handler 分发 → 组装回复 → 调制发送"
+      },
+      {
+        "id": "v_data",
+        "label": "数据：采集与检测",
+        "focus": ["app_task", "app_sensor", "app_freq_detector", "app_node_fsm"],
+        "note": "温压 60s 快照；频率每 10ms 分析一次，仅变化时注入状态机"
+      }
+    ]
+  },
+  "layout": {
+    "mode": "grid",
+    "cols": 6,
+    "cellW": 145,
+    "cellH": 84,
+    "gapX": 70,
+    "gapY": 70
+  },
+  "components": [
+    {
+      "id": "app_main",
+      "type": "backend",
+      "label": "app_main",
+      "sublabel": "初始化入口",
+      "icon": "start",
+      "tag": "上电",
+      "row": 0,
+      "col": 2
+    },
+    {
+      "id": "app_freq_detector",
+      "type": "external",
+      "label": "app_freq_detector",
+      "sublabel": "频率检测",
+      "icon": "active",
+      "row": 1,
+      "col": 0
+    },
+    {
+      "id": "app_node_fsm",
+      "type": "backend",
+      "label": "app_node_fsm",
+      "sublabel": "状态机核心",
+      "icon": "decision",
+      "tag": "6 主状态",
+      "row": 1,
+      "col": 2
+    },
+    {
+      "id": "app_task",
+      "type": "backend",
+      "label": "app_task",
+      "sublabel": "FreeRTOS 任务",
+      "icon": "clock",
+      "row": 1,
+      "col": 4
+    },
+    {
+      "id": "app_scan_listen",
+      "type": "frontend",
+      "label": "app_scan_listen",
+      "sublabel": "监听 + 握手",
+      "icon": "waiting",
+      "tag": "4 子阶段",
+      "row": 2,
+      "col": 1
+    },
+    {
+      "id": "app_scan",
+      "type": "frontend",
+      "label": "app_scan",
+      "sublabel": "主动扫频",
+      "icon": "flag",
+      "tag": "3 子阶段",
+      "row": 2,
+      "col": 2
+    },
+    {
+      "id": "app_link",
+      "type": "backend",
+      "label": "app_link",
+      "sublabel": "链路收发",
+      "icon": "success",
+      "tag": "LINKED",
+      "row": 2,
+      "col": 3
+    },
+    {
+      "id": "app_frame_handler",
+      "type": "messagebus",
+      "label": "app_frame_handler",
+      "sublabel": "帧业务分发",
+      "icon": "backend",
+      "tag": "4 大类",
+      "row": 3,
+      "col": 3
+    },
+    {
+      "id": "app_sensor",
+      "type": "external",
+      "label": "app_sensor",
+      "sublabel": "温压快照",
+      "icon": "database",
+      "row": 3,
+      "col": 4
+    },
+    {
+      "id": "app_msg_send",
+      "type": "messagebus",
+      "label": "app_msg_send",
+      "sublabel": "停等重传",
+      "icon": "messagebus",
+      "row": 4,
+      "col": 3
+    },
+    {
+      "id": "app_msg_freq",
+      "type": "database",
+      "label": "app_msg_freq",
+      "sublabel": "频点权威源",
+      "icon": "database",
+      "tag": "19 频点",
+      "row": 4,
+      "col": 1
+    }
+  ],
+  "connections": [
+    {
+      "from": "app_main",
+      "to": "app_node_fsm",
+      "label": "初始化",
+      "variant": "emphasis"
+    },
+    {
+      "from": "app_main",
+      "to": "app_task",
+      "label": "建任务"
+    },
+    {
+      "from": "app_task",
+      "to": "app_sensor",
+      "label": "60s 采样"
+    },
+    {
+      "from": "app_freq_detector",
+      "to": "app_node_fsm",
+      "label": "频率事件"
+    },
+    {
+      "from": "app_node_fsm",
+      "to": "app_scan_listen",
+      "label": "进入监听",
+      "variant": "emphasis"
+    },
+    {
+      "from": "app_node_fsm",
+      "to": "app_scan",
+      "label": "进入扫频"
+    },
+    {
+      "from": "app_node_fsm",
+      "to": "app_link",
+      "label": "进入链接",
+      "variant": "emphasis"
+    },
+    {
+      "from": "app_scan_listen",
+      "to": "app_msg_freq",
+      "label": "写上行频对"
+    },
+    {
+      "from": "app_scan",
+      "to": "app_msg_freq",
+      "label": "写下行频对"
+    },
+    {
+      "from": "app_link",
+      "to": "app_frame_handler",
+      "label": "帧分发",
+      "variant": "emphasis"
+    },
+    {
+      "from": "app_frame_handler",
+      "to": "app_msg_send",
+      "label": "回复帧"
+    },
+    {
+      "from": "app_frame_handler",
+      "to": "app_sensor",
+      "label": "读快照"
+    },
+    {
+      "from": "app_msg_send",
+      "to": "app_msg_freq",
+      "label": "读频对"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "violet",
+      "title": "六个主状态（app_node_fsm）",
+      "items": [
+        "NODE_BOOT：空转，等 init 按频点有效性选初态",
+        "NODE_SCAN_LISTEN：被动等上级扫频 + 握手，含 4 个子阶段",
+        "NODE_SCAN：主动扫下级，含 3 个子阶段；唯一入口是上级 PROTO_CONTROL_SCAN",
+        "NODE_LINKED：正常通信，接收流水线 demod → proto → frame_handler",
+        "NODE_SLEEP：四标志位任一非 0 即回 SCAN_LISTEN",
+        "NODE_FAULT：静默，等外部复位",
+        "进入 / 运行均走函数表（s_entry_table / s_run_table），加状态只改表"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "SCAN_LISTEN 四子阶段（app_scan_listen）",
+      "items": [
+        "SWEEP：累积 19 频点幅度表，850 ms 会话到期后决选频对",
+        "决选算法：最大幅度 ×70% 为门限 → 强频点中取幅度最接近且间距 ≥150 Hz 的一对",
+        "QUIET_OBSERVE：周期监测总线避让他人应答，最长 4000 ms",
+        "SELF_REPLY：在决选频对上回发 1010 波形，1000 ms",
+        "WAIT_ACK：校验上级 ASK_FREQ_PAIR 频对，回复帧发完 → LINKED",
+        "避让 / ACK 重发用尽均在模块内 _reset_to_sweep()，主状态留在 SCAN_LISTEN"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "SCAN 三子阶段（app_scan）",
+      "items": [
+        "SWEEP：逐点发送 19 个频点，每点 40 ms，会话总长 850 ms",
+        "发完 19 点后 AD9833 睡眠，仍等满会话让接收方处理幅度表",
+        "WAIT_REPLY：检测下级 1010 交替波形，5000 ms 无回应 → GIVEUP",
+        "1010 判据：最少 8 bit、6 次切换、幅度裕度 50、频率差 ≥100 Hz、容差 30 Hz",
+        "ACK_SENT：确认窗口 6000 ms 到期 → LINKED，重复 1010 最多重发 2 次",
+        "确认成功时模块内一次完成：写下行频对 + 设方向 + 落盘 + 启解调"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "帧类型函数表（app_frame_handler）",
+      "items": [
+        "QUERY 0x0：VERSION ✅ / TEMP_PRESS ✅ / BATTERY ⏳ / FAULT ⏳",
+        "CONTROL 0x1：SET_SLEEP_DUR / SLEEP / WAKE / SET_TEMP_THRESH / SET_PRESS_THRESH / SCAN",
+        "ASK 0x2：HEARTBEAT ✅ / ALIVE ✅ / ACK ✅ / NACK ✅ / FREQ_PAIR ✅",
+        "ALARM 0x4：LOW_BATT / TEMP_OVER / PRESS_OVER / SENSOR_FAULT / LINK_FAIL",
+        "分发两级：switch(type) → 子类型函数表查 msg_num，加子类型只加一行",
+        "回复帧由 handler 自己组装，经 app_msg_send 调制发出"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "断链判定与降级（app_link）",
+      "items": [
+        "场景 A：四个事务标志全为 0 且静默超时 → LINK_EVENT_NEED_LISTEN",
+        "场景 B：仅 flag_fwd_up_ok=0（其余三项全 1）→ 上级通路断裂",
+        "转 SCAN_LISTEN 前作废上行频对，但不落盘，保留 Flash 备份供下次上电",
+        "转 NODE_SCAN 禁止自发：唯一入口是上级下发 PROTO_CONTROL_SCAN"
+      ]
+    },
+    {
+      "dot": "orange",
+      "title": "频点与时间参数",
+      "items": [
+        "19 个频点：125 ~ 1025 Hz，步进 50 Hz，容差 ±15 Hz",
+        "BFSK 码元周期 40 ms；扫频会话 850 ms",
+        "SCAN 等回应 5000 ms，ACK 确认窗口 6000 ms",
+        "LISTEN 静默观察 4000 ms，ACK 超时 5000 ms",
+        "app_msg_send：停等式单帧缓冲，重传 3 次，超时 5000 ms",
+        "app_sensor：采样周期 60 s（DS18B20 单次转换约 750 ms）"
+      ]
+    },
+    {
+      "dot": "slate",
+      "title": "职责边界（读图要点）",
+      "items": [
+        "app_msg_freq 是全工程唯一频点权威源，也是唯一 Flash 落盘口",
+        "app_node_fsm 只管主状态转移；子阶段推进全部下沉到各状态模块",
+        "app_node_fsm 只消费事件：LINKED / GIVEUP / NEED_LISTEN，不碰频点与落盘",
+        "时基由调用方注入（now_tick 参数），模块内部不自行取时基",
+        "收 / 发方向已拆分（set_rx_dir / set_tx_dir），中继可收发异侧",
+        "app_freq_detector 仅在检测频率变化时注入事件，避免重复触发"
+      ]
+    }
+  ]
+}

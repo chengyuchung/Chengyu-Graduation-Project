@@ -40,7 +40,6 @@
 #define DEMOD_FREQ_TOLERANCE_PCT  20U         /* 频率容差 ±20% */
 #define DEMOD_BIT_BUF_SIZE        256U        /* bit 缓冲区大小（256 bit = 32 字节）*/
 #define DEMOD_MIN_BIT_DURATION_MS 25U         /* bit 最小持续时间（ms），低于此值视为噪声/偏移残留 */
-#define DEMOD_BITS_PER_BYTE       8U          /* 每字节位数 */
 #define DEMOD_FREQ_NOT_LOCKED     0U          /* 频率未锁定标志 */
 /* 注：
  * - bit_period = 40ms，使用 25ms 作为门槛（62.5%）
@@ -92,13 +91,13 @@ typedef struct {
     /* bit 流缓冲（物理层职责：只输出 bit，不解析帧） */
     uint8_t  bit_buf[DEMOD_BIT_BUF_SIZE];  /* bit 流缓冲 */
     uint16_t bit_count;                     /* 当前累积的 bit 数量 */
+    uint16_t consumed_bits;                 /* 已 drain 输出给上层的 bit 数（增量游标） */
     
-    /* 超时管理 */
-    uint32_t timeout_tick;       /* HAL_GetTick() 超时阈值 */
-    
-    /* 解调结果 */
-    bsw_bfsk_demod_result_t result;
-    
+    /* 超时/静默管理 */
+    uint32_t timeout_ms;         /* 缓存上层监听超时（ms），供冷却重开复用 */
+    uint32_t timeout_tick;       /* 超时阈值（ms） */
+    uint32_t last_edge_tick;     /* 最近一次 TIM1 跳变时刻（ms），供载波静默判定采集结束 */
+    uint32_t off_retry_deadline; /* 静默关闭后冷却到期时刻（ms），到点自动重开 */
 } demod_ctx_t;
 
 static demod_ctx_t s_ctx;  /* 全局静态变量自动零初始化 */
@@ -107,6 +106,10 @@ static demod_ctx_t s_ctx;  /* 全局静态变量自动零初始化 */
 static void _push_bit(uint8_t bit);
 static void _reset_bit_buffer(uint32_t now_tick);
 static void _process_freq_result(freq_id_t freq, uint32_t now_tick);
+static void _launch(uint32_t now_tick);
+#if !DEMOD_ALWAYS_ON
+static void _demod_enter_off(uint32_t now_tick);
+#endif
 
 /* ========== 内部辅助函数（实现） ========== */
 
@@ -128,6 +131,7 @@ static void _reset_bit_buffer(uint32_t now_tick)
     
     /* 清空 bit 缓冲区 */
     s_ctx.bit_count = 0;
+    s_ctx.consumed_bits = 0;
 }
 
 /**
@@ -271,6 +275,8 @@ bsw_bfsk_demod_ret_t bsw_bfsk_demod_start(uint16_t f0_hz,
                                          uint8_t local_addr,
                                          uint32_t now_tick)
 {
+    (void)local_addr;  /* 地址过滤由协议层负责，物理层不使用 */
+
     /* 参数合法性检查（仅最基本项） */
     if ((f0_hz == DEMOD_FREQ_NOT_LOCKED) || (f1_hz == DEMOD_FREQ_NOT_LOCKED)) {
         return BSW_BFSK_DEMOD_ERR_PARAM;
@@ -295,15 +301,30 @@ bsw_bfsk_demod_ret_t bsw_bfsk_demod_start(uint16_t f0_hz,
         return BSW_BFSK_DEMOD_ERR_STATE;
     }
 
+    /* 缓存参数（供静默冷却后自动重开复用） */
+    s_ctx.f0_hz = f0_hz;
+    s_ctx.f1_hz = f1_hz;
+    s_ctx.bit_period_ms = bit_period_ms;
+    s_ctx.timeout_ms = timeout_ms;
+
+    _launch(now_tick);
+    return BSW_BFSK_DEMOD_OK;
+}
+
+/**
+ * @brief   用已缓存参数真正启动硬件采样并进入 RUNNING
+ * @param   now_tick 当前系统时刻（ms），来自 xTaskGetTickCount()
+ *
+ * @note    供 bsw_bfsk_demod_start() 与静默冷却重开共用
+ */
+static void _launch(uint32_t now_tick)
+{
     /* 计算半周期标称值（TIM1 tick @ 10MHz）：
      *   T = 1/f，半周期 = T/2 = 1/(2f)
      *   tick 数 = (TIM1_CLK / 2) / f_hz
      */
-    s_ctx.f0_hz = f0_hz;
-    s_ctx.f1_hz = f1_hz;
-    s_ctx.bit_period_ms = bit_period_ms;
-    s_ctx.f0_half_period_ticks = (DEMOD_TIM1_CLK_HZ / 2) / f0_hz;
-    s_ctx.f1_half_period_ticks = (DEMOD_TIM1_CLK_HZ / 2) / f1_hz;
+    s_ctx.f0_half_period_ticks = (DEMOD_TIM1_CLK_HZ / 2) / s_ctx.f0_hz;
+    s_ctx.f1_half_period_ticks = (DEMOD_TIM1_CLK_HZ / 2) / s_ctx.f1_hz;
 
     /* 容差窗口：取两个半周期中较小的那个 × 30%（用较小的容差更严格，
      * 防止频率过近时误判）。但协议规定最小间距 150 Hz，此容差已远小于间距。
@@ -315,19 +336,39 @@ bsw_bfsk_demod_ret_t bsw_bfsk_demod_start(uint16_t f0_hz,
 
     /* 清空 bit 缓冲 */
     _reset_bit_buffer(now_tick);
-    
+
+    /* 初始化静默判定基准：启动时尚无跳变，以当前时刻为基准 */
+    s_ctx.last_edge_tick = now_tick;
+
     /* 设置超时（使用传入的 now_tick，不调用 HAL_GetTick()） */
-    s_ctx.timeout_tick = now_tick + timeout_ms;
+    s_ctx.timeout_tick = now_tick + s_ctx.timeout_ms;
 
     /* 使能比较器电路（正弦波→方波转换） */
     COMPARATOR_OPEN();
 
     /* 启动 TIM1 IC */
     mcal_timer_ic_start(MCAL_TIMER_TIM1);
-    
+
     s_ctx.state = BSW_BFSK_DEMOD_RUNNING;
-    return BSW_BFSK_DEMOD_OK;
 }
+
+#if !DEMOD_ALWAYS_ON
+/**
+ * @brief   载波静默判定后关闭解调器，进入冷却态等待自动重开
+ * @param   now_tick 当前系统时刻（ms）
+ */
+static void _demod_enter_off(uint32_t now_tick)
+{
+    mcal_timer_ic_stop(MCAL_TIMER_TIM1);
+    COMPARATOR_CLOSE();
+
+    /* 丢弃残留 bit（未凑成帧的尾部噪声），重开时从头开始 */
+    _reset_bit_buffer(now_tick);
+
+    s_ctx.off_retry_deadline = now_tick + DEMOD_OFF_RETRY_MS;
+    s_ctx.state = BSW_BFSK_DEMOD_OFF;
+}
+#endif
 
 bsw_bfsk_demod_ret_t bsw_bfsk_demod_stop(void)
 {
@@ -344,21 +385,37 @@ bsw_bfsk_demod_ret_t bsw_bfsk_demod_stop(void)
 
 void bsw_bfsk_demod_run(uint32_t now_tick)
 {
+#if DEMOD_ALWAYS_ON
+    /* 常开模式：不进行载波静默检测，也无超时兜底。
+     * 解调器保持 RUNNING 持续监听，仅在应用层离开 demod 子状态时由 app 调用 stop 关闭。 */
+    (void)now_tick;
+    return;
+#else
+    /* 静默模式：静默关闭后进入冷却态，到期自动重开 */
+    if (s_ctx.state == BSW_BFSK_DEMOD_OFF) {
+        if ((int32_t)(now_tick - s_ctx.off_retry_deadline) >= 0) {
+            _launch(now_tick);
+        }
+        return;
+    }
+
     if (s_ctx.state != BSW_BFSK_DEMOD_RUNNING) {
         return;
     }
-    
-    /* 超时检查 */
-    if (now_tick >= s_ctx.timeout_tick) {
+
+    /* 载波静默检测：连续 DEMOD_SILENCE_TIMEOUT_MS 无跳变 → 判定采集结束并关闭 */
+    if ((int32_t)(now_tick - s_ctx.last_edge_tick) >= (int32_t)DEMOD_SILENCE_TIMEOUT_MS) {
+        _demod_enter_off(now_tick);
+        return;
+    }
+
+    /* 超时兜底：载波既未停也未收齐（是否成帧由上层据 proto 状态另行判定） */
+    if ((int32_t)(now_tick - s_ctx.timeout_tick) >= 0) {
         mcal_timer_ic_stop(MCAL_TIMER_TIM1);
         COMPARATOR_CLOSE();
         s_ctx.state = BSW_BFSK_DEMOD_DONE_TIMEOUT;
     }
-    
-    /* 检查 bit 缓冲区是否接收到足够数据（可选：提前完成条件）
-     * 注：这里可以添加启发式判断，比如接收到一定数量的 bit 后
-     * 就认为一帧可能已完成，提前结束接收。当前简化处理：等超时或缓冲区满。
-     */
+#endif
 }
 
 bsw_bfsk_demod_state_t bsw_bfsk_demod_get_state(void)
@@ -366,29 +423,29 @@ bsw_bfsk_demod_state_t bsw_bfsk_demod_get_state(void)
     return s_ctx.state;
 }
 
-bsw_bfsk_demod_ret_t bsw_bfsk_demod_take_result(bsw_bfsk_demod_result_t *out,
-                                                 uint32_t now_tick)
+bsw_bfsk_demod_ret_t bsw_bfsk_demod_drain_bits(uint8_t *bit_buf,
+                                               uint16_t buf_bits,
+                                               uint16_t *out_bit_count)
 {
-    if (out == NULL) {
+    if ((bit_buf == NULL) || (out_bit_count == NULL)) {
         return BSW_BFSK_DEMOD_ERR_PARAM;
     }
-    
-    if (s_ctx.state != BSW_BFSK_DEMOD_DONE_OK) {
-        return BSW_BFSK_DEMOD_ERR_STATE;
+    *out_bit_count = 0u;
+
+    /* 逐 bit 交付：自上次 drain 以来新增多少 bit 就输出多少，不再按字节对齐 */
+    if (s_ctx.bit_count <= s_ctx.consumed_bits) {
+        return BSW_BFSK_DEMOD_OK;  /* 无新增 bit */
     }
-    
-    /* 填充结果（bit 流 + 频率信息） */
-    out->f0_hz = s_ctx.f0_hz;
-    out->f1_hz = s_ctx.f1_hz;
-    out->bit_count = s_ctx.bit_count;
-    out->timestamp_ms = now_tick;  /* 使用传入的时间戳，不调用 HAL_GetTick() */
-    
-    /* 拷贝 bit 流 */
-    memcpy(out->bit_buf, s_ctx.bit_buf, s_ctx.bit_count);
-    
-    /* 消费后回到 IDLE，允许下一轮监听 */
-    s_ctx.state = BSW_BFSK_DEMOD_IDLE;
-    
+
+    uint16_t new_bits = (uint16_t)(s_ctx.bit_count - s_ctx.consumed_bits);
+    if (new_bits > buf_bits) {
+        new_bits = buf_bits;
+    }
+
+    /* bit_buf 每个元素存 0/1（占 1 字节），故 bit 数 = 元素数，直接整段拷贝 */
+    memcpy(bit_buf, &s_ctx.bit_buf[s_ctx.consumed_bits], new_bits);
+    s_ctx.consumed_bits += new_bits;
+    *out_bit_count = new_bits;
     return BSW_BFSK_DEMOD_OK;
 }
 
@@ -418,6 +475,9 @@ void HAL_TIM_IC_CaptureCallback(TIM_HandleTypeDef *htim)
     
     /* 获取当前时间戳（ISR 上下文） */
     uint32_t now_tick = xTaskGetTickCountFromISR();
+    
+    /* 任何 TIM1 跳变都代表载波仍在，刷新静默判定基准 */
+    s_ctx.last_edge_tick = now_tick;
     
     /* CH1: 上升沿捕获 */
     if (htim->Channel == HAL_TIM_ACTIVE_CHANNEL_1) {

@@ -110,17 +110,6 @@ extern "C" {
  * ============================================================================ */
 
 #define PROTO_CRC16_SIZE        (2u)      /* CRC16 字段字节数 */
-#define PROTO_HEADER_SIZE       (4u)      /* HEAD + ADDR + TYPE_INFO + LEN */
-#define PROTO_FIXED_SIZE        (PROTO_HEADER_SIZE + PROTO_CRC16_SIZE + 1u)  /* +1 为 TAIL */
-#define BITS_PER_BYTE           (8u)      /* 每字节位数 */
-
-/* ============================================================================
- * 协议字段偏移量（用于早期过滤）
- * ============================================================================ */
-
-#define PROTO_OFFSET_ADDR       (2u)      /* rx_len == 2 时完整接收到 ADDR 字段（索引 1）*/
-#define PROTO_OFFSET_TYPE_INFO  (3u)      /* rx_len == 3 时完整接收到 TYPE_INFO 字段（索引 2）*/
-#define PROTO_OFFSET_LEN        (4u)      /* rx_len == 4 时完整接收到 LEN 字段（索引 3）*/
 
 /* ============================================================================
  * 整帧字节数限制
@@ -496,8 +485,7 @@ proto_err_t proto_frame_validate(const uint8_t *buf, uint32_t buf_len);
 typedef enum
 {
     PROTO_RX_IDLE,          /* 空闲，等待数据 */
-    PROTO_RX_SYNCING,       /* 搜索帧头 0xFF */
-    PROTO_RX_RECEIVING,     /* 接收帧体（直到 TAIL） */
+    PROTO_RX_SYNCING,       /* 逐 bit 同步中：搜索帧头并接收帧体 */
     PROTO_RX_DONE,          /* 接收完成，帧可取 */
     PROTO_RX_ERROR,         /* 接收错误（CRC 失败等） */
 } proto_rx_state_t;
@@ -516,15 +504,23 @@ typedef enum
 proto_err_t proto_rx_init(uint8_t local_addr);
 
 /**
- * @brief   喂入 bit 流（自动转字节 + 帧同步 + 解析）
- * @param   bit_buf     bit 流缓冲（LSB first，即 buf[0] 的 bit0 是第一个 bit）
- * @param   bit_count   bit 数（必须是 8 的倍数）
- * @return  proto_err_t 解析结果
- * 
- * @note    内部状态机：
- *          - IDLE → 搜索 HEAD 0xFF → RECEIVING
- *          - RECEIVING → 累积字节直到 TAIL 0x00 → 调用 proto_frame_unpack()
- *          - 成功 → DONE，失败 → ERROR
+ * @brief   喂入单个 bit（位级帧同步状态机入口）
+ * @param   bit  单个 bit（0 或 1）
+ *
+ * @note    位级状态机（MSB first，与调制器发送一致）：
+ *          - 逐 bit 搜索 8 个连续 1（0xFF 帧头），错位时自动重新搜索
+ *          - 帧头锁定后按 ADDR → TYPE_INFO → LEN → PAYLOAD → CRC16 → TAIL 依次累积
+ *          - ADDR/TYPE_INFO/LEN 边收边早期过滤，不匹配即弃帧重新搜头
+ *          - PAYLOAD/CRC16 走转义（ESC + marker），TAIL 为裸 0x00
+ *          - 收齐后校验 CRC16：成功 → PROTO_RX_DONE，失败 → PROTO_RX_ERROR
+ */
+void proto_rx_feed_bit(uint8_t bit);
+
+/**
+ * @brief   批量喂入 bit 流（内部逐 bit 调用 proto_rx_feed_bit）
+ * @param   bit_buf     bit 缓冲（每个元素存 0 或 1，bit_buf[i] 为第 i 个 bit）
+ * @param   bit_count   bit 数（无需 8 的倍数）
+ * @return  proto_err_t PROTO_ERR_OK 表示已处理；帧状态见 proto_rx_get_state()
  */
 proto_err_t proto_rx_feed_bits(const uint8_t *bit_buf, uint16_t bit_count);
 
