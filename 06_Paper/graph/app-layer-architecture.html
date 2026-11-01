@@ -5355,8 +5355,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <text data-detail="context" x="960" y="278" class="t-muted" font-size="9" text-anchor="middle">FreeRTOS 任务</text>
         </g>
 
-        <g id="node-app_scan_listen" data-node-id="app_scan_listen" data-node-label="app_scan_listen" tabindex="0" role="button" aria-label="聚焦app_scan_listen，监听 + 握手, 架构组件" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="监听 + 握手" data-node-tag="4 子阶段" data-node-context="架构组件">
-          <title>app_scan_listen · 监听 + 握手 · 架构组件 · 4 子阶段</title>
+        <g id="node-app_scan_listen" data-node-id="app_scan_listen" data-node-label="app_scan_listen" tabindex="0" role="button" aria-label="聚焦app_scan_listen，监听 + 握手, 架构组件" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="监听 + 握手" data-node-tag="5 子阶段" data-node-context="架构组件">
+          <title>app_scan_listen · 监听 + 握手 · 架构组件 · 5 子阶段</title>
           <rect x="255" y="388" width="120" height="60" rx="8" class="c-mask"/>
           <rect x="255" y="388" width="120" height="60" rx="8" class="c-frontend" data-animate="node" style="--step:5" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="waiting" class="semantic-sigil s-frontend" transform="translate(261 394) scale(0.6875)">
@@ -5364,11 +5364,11 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           </g>
           <text data-node-label="" data-detail-anchor="" x="315" y="416" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">app_scan_listen</text>
         <text data-detail="context" x="315" y="432" class="t-muted" font-size="9" text-anchor="middle">监听 + 握手</text>
-        <text data-detail="fine" x="315" y="440" class="t-frontend" font-size="7" text-anchor="middle">4 子阶段</text>
+        <text data-detail="fine" x="315" y="440" class="t-frontend" font-size="7" text-anchor="middle">5 子阶段</text>
         </g>
 
-        <g id="node-app_scan" data-node-id="app_scan" data-node-label="app_scan" tabindex="0" role="button" aria-label="聚焦app_scan，主动扫频, 架构组件" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="主动扫频" data-node-tag="3 子阶段" data-node-context="架构组件">
-          <title>app_scan · 主动扫频 · 架构组件 · 3 子阶段</title>
+        <g id="node-app_scan" data-node-id="app_scan" data-node-label="app_scan" tabindex="0" role="button" aria-label="聚焦app_scan，主动扫频, 架构组件" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="主动扫频" data-node-tag="5 子阶段" data-node-context="架构组件">
+          <title>app_scan · 主动扫频 · 架构组件 · 5 子阶段</title>
           <rect x="470" y="388" width="120" height="60" rx="8" class="c-mask"/>
           <rect x="470" y="388" width="120" height="60" rx="8" class="c-frontend" data-animate="node" style="--step:6" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="flag" class="semantic-sigil s-frontend" transform="translate(476 394) scale(0.6875)">
@@ -5376,7 +5376,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           </g>
           <text data-node-label="" data-detail-anchor="" x="530" y="416" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">app_scan</text>
         <text data-detail="context" x="530" y="432" class="t-muted" font-size="9" text-anchor="middle">主动扫频</text>
-        <text data-detail="fine" x="530" y="440" class="t-frontend" font-size="7" text-anchor="middle">3 子阶段</text>
+        <text data-detail="fine" x="530" y="440" class="t-frontend" font-size="7" text-anchor="middle">5 子阶段</text>
         </g>
 
         <g id="node-app_link" data-node-id="app_link" data-node-label="app_link" tabindex="0" role="button" aria-label="聚焦app_link，链路收发, 架构组件" aria-pressed="false" data-node-kind="backend" data-node-sublabel="链路收发" data-node-tag="LINKED" data-node-context="架构组件">
@@ -5716,10 +5716,10 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         </div>
         <ul>
           <li>NODE_BOOT：空转，等 init 按频点有效性选初态</li>
-          <li>NODE_SCAN_LISTEN：被动等上级扫频 + 握手，含 4 个子阶段</li>
-          <li>NODE_SCAN：主动扫下级，含 3 个子阶段；唯一入口是上级 PROTO_CONTROL_SCAN</li>
+          <li>NODE_SCAN_LISTEN：被动等上级扫频 + 握手，含 5 个子阶段</li>
+          <li>NODE_SCAN：主动扫下级，含 5 个子阶段；唯一入口是上级 PROTO_CONTROL_SCAN</li>
           <li>NODE_LINKED：正常通信，接收流水线 demod → proto → frame_handler</li>
-          <li>NODE_SLEEP：四标志位任一非 0 即回 SCAN_LISTEN</li>
+          <li>NODE_SLEEP：仅四事务标志全清（Clean）才允许进入；任一置位则回 SCAN_LISTEN</li>
           <li>NODE_FAULT：静默，等外部复位</li>
           <li>进入 / 运行均走函数表（s_entry_table / s_run_table），加状态只改表</li>
         </ul>
@@ -5728,30 +5728,32 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       <div class="card">
         <div class="card-header">
           <div class="card-dot cyan"></div>
-          <h3>SCAN_LISTEN 四子阶段（app_scan_listen）</h3>
+          <h3>SCAN_LISTEN 五子阶段（app_scan_listen）</h3>
         </div>
         <ul>
           <li>SWEEP：累积 19 频点幅度表，850 ms 会话到期后决选频对</li>
           <li>决选算法：最大幅度 ×70% 为门限 → 强频点中取幅度最接近且间距 ≥150 Hz 的一对</li>
-          <li>QUIET_OBSERVE：周期监测总线避让他人应答，最长 4000 ms</li>
+          <li>QUIET_OBSERVE：槽间距 200 ms（my_id×200），周期监测总线能量避让他人，最长 4000 ms</li>
           <li>SELF_REPLY：在决选频对上回发 1010 波形，1000 ms</li>
-          <li>WAIT_ACK：校验上级 ASK_FREQ_PAIR 频对，回复帧发完 → LINKED</li>
-          <li>避让 / ACK 重发用尽均在模块内 _reset_to_sweep()，主状态留在 SCAN_LISTEN</li>
+          <li>WAIT_ASK_FREQ_PAIR：等上级 ASK_FREQ_PAIR（6000 ms 窗口），校验频对后回 FREQ_PAIR；超时重发 1010（最多 1 次），用尽退回 SWEEP</li>
+          <li>WAIT_ACK：等上级 ASK_ACK（6000 ms 窗口）→ LINKED；超时回退 WAIT_ASK_FREQ_PAIR</li>
+          <li>避让 / 重发用尽均在模块内 _reset_to_sweep()，主状态留在 SCAN_LISTEN</li>
         </ul>
       </div>
 
       <div class="card">
         <div class="card-header">
           <div class="card-dot emerald"></div>
-          <h3>SCAN 三子阶段（app_scan）</h3>
+          <h3>SCAN 五子阶段（app_scan）</h3>
         </div>
         <ul>
           <li>SWEEP：逐点发送 19 个频点，每点 40 ms，会话总长 850 ms</li>
           <li>发完 19 点后 AD9833 睡眠，仍等满会话让接收方处理幅度表</li>
-          <li>WAIT_REPLY：检测下级 1010 交替波形，5000 ms 无回应 → GIVEUP</li>
-          <li>1010 判据：最少 8 bit、6 次切换、幅度裕度 50、频率差 ≥100 Hz、容差 30 Hz</li>
-          <li>ACK_SENT：确认窗口 6000 ms 到期 → LINKED，重复 1010 最多重发 2 次</li>
-          <li>确认成功时模块内一次完成：写下行频对 + 设方向 + 落盘 + 启解调</li>
+          <li>WAIT_REPLY：检测下级 1010 交替波形，11000 ms 无回应 → GIVEUP</li>
+          <li>1010 判据：≥6 次频率切换、幅度裕度 50、频率差 ≥100 Hz、容差 ±30 Hz</li>
+          <li>SEND_ASK_FREQ_PAIR：先等 1010 收尾 1000 ms（半双工防撞），再发 ASK_FREQ_PAIR（广播 DST=0xF）</li>
+          <li>WAIT_FREQ_PAIR：解调收下级 FREQ_PAIR（8000 ms），超时重发 ASK（最多 2 次），用尽 → GIVEUP</li>
+          <li>SEND_ACK：等 ASK_ACK 真正发完（回 IDLE）→ 上报 LINKED，避免与解调抢时序</li>
         </ul>
       </div>
 
@@ -5790,9 +5792,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         </div>
         <ul>
           <li>19 个频点：125 ~ 1025 Hz，步进 50 Hz，容差 ±15 Hz</li>
-          <li>BFSK 码元周期 40 ms；扫频会话 850 ms</li>
-          <li>SCAN 等回应 5000 ms，ACK 确认窗口 6000 ms</li>
-          <li>LISTEN 静默观察 4000 ms，ACK 超时 5000 ms</li>
+          <li>BFSK 码元周期 40 ms（25 bit/s）；扫频会话 850 ms</li>
+          <li>SCAN 等 1010 回应 11000 ms，等 FREQ_PAIR 回复 8000 ms</li>
+          <li>LISTEN 静默观察 4000 ms（槽间距 200 ms），等 ASK_FREQ_PAIR / ASK_ACK 各 6000 ms</li>
           <li>app_msg_send：停等式单帧缓冲，重传 3 次，超时 5000 ms</li>
           <li>app_sensor：采样周期 60 s（DS18B20 单次转换约 750 ms）</li>
         </ul>

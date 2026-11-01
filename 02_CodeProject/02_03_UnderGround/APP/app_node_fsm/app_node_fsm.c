@@ -208,11 +208,11 @@ static void _state_entry_fault(uint32_t now_tick)
 /* 状态运行函数实现                                                               */
 /* ============================================================================ */
 
-/* 原 PRE_LINKED 的三个子阶段处理函数（_phase_quiet_observe / _phase_self_reply /
- * _phase_wait_ack）与 s_phase_handlers 函数表已随主状态折叠下沉到 app_scan_listen.c：
- *   - 由 app_scan_listen_run() 内部按 listen_phase_t 四阶段分派
- *   - 握手频对、码元节拍、ACK 重试计数均为该模块私有上下文
- *   - 两个 giveup 出口（避让他人应答 / ACK 重发用尽）内化为 _reset_to_sweep()
+/* 原 PRE_LINKED 的子阶段处理函数与 s_phase_handlers 函数表已随主状态折叠下沉到
+ * app_scan_listen.c：
+ *   - 由 app_scan_listen_run() 内部按 listen_phase_t 子阶段分派
+ *   - 握手频对、码元节拍、1010 重发计数均为该模块私有上下文
+ *   - 两个 giveup 出口（避让他人应答 / 1010 重发用尽）内化为 _reset_to_sweep()
  * 因此状态机不再持有握手子状态机，只消费 SCAN_LISTEN_EVENT_LINKED 一个事件。 */
 
 /**
@@ -230,12 +230,13 @@ static void _state_run_boot(uint32_t now_tick)
  * @param now_tick 当前时刻（ms）
  * 
  * @details
- *  被动监听上级扫频，全部业务均由 app_scan_listen 内部按 listen_phase_t 四阶段推进：
+ *  被动监听上级扫频，全部业务均由 app_scan_listen 内部按 listen_phase_t 推进：
  *  幅度表累积 → 850ms 会话超时 → 频对决选 + 写入上行频对（SWEEP）
- *  → 静默观察避让（QUIET_OBSERVE）→ 回发 1010（SELF_REPLY）→ 等确认（WAIT_ACK）。
+ *  → 静默观察避让（QUIET_OBSERVE）→ 回发 1010（SELF_REPLY）
+ *  → 等 ASK_FREQ_PAIR（WAIT_ASK_FREQ_PAIR）→ 回传 FREQ_PAIR（SEND_FREQ_PAIR）。
  *  状态机只消费一个需要主状态转移的事件：
  *  - LINKED：握手完成，转入正常通信
- *  握手放弃（避让他人应答 / ACK 重发用尽）已在模块内 _reset_to_sweep() 内化，
+ *  握手放弃（避让他人应答 / 重发用尽）已在模块内 _reset_to_sweep() 内化，
  *  主状态仍留在 SCAN_LISTEN，无需状态机介入。
  */
 static void _state_run_scan_listen(uint32_t now_tick)
@@ -253,8 +254,9 @@ static void _state_run_scan_listen(uint32_t now_tick)
  * @param now_tick 当前时刻（ms）
  * 
  * @details
- *  主动扫频：委托给 app_scan 模块。逐点发送 → 等待 1010 回应 → ACK 确认
- *  这三个子阶段均在 app_scan 内部推进，状态机只处理需要主状态转移的事件：
+ *  主动扫频：委托给 app_scan 模块。逐点发送 → 等待 1010 回应 → 发 ASK_FREQ_PAIR
+ *  → 收 FREQ_PAIR 即完成（三次握手无 ACK），这些子阶段均在 app_scan 内部推进，
+ *  状态机只处理需要主状态转移的事件：
  *  - LINKED：与下级链路确认完成
  *  - GIVEUP：无回应或重发用尽（下行频对已由 app_scan 作废）
  */
@@ -268,7 +270,7 @@ static void _state_run_scan(uint32_t now_tick)
     }
     else if (event == SCAN_EVENT_GIVEUP)
     {
-        _state_transition(NODE_SCAN_LISTEN, now_tick);
+        _state_transition(NODE_LINKED, now_tick);
     }
 }
 
@@ -459,40 +461,13 @@ void app_node_fsm_on_sweep_detected(uint16_t f_hz, uint16_t amplitude, uint32_t 
     }
     
     // SCAN 状态：上级节点监听下级的 1010 交替波形
-    // 子阶段门禁（仅 WAIT_REPLY / ACK_SENT 才检测）与下行频对写入、
+    // 子阶段门禁（仅 SCAN_PHASE_WAIT_REPLY 才检测）与下行频对写入、
     // 方向设置、Flash 落盘均在 app_scan 内部完成，状态机不参与业务
     if (s_ctx.state == NODE_SCAN)
     {
         app_scan_on_freq_detected(f_hz, amplitude, now_tick);
         return;
     }
-}
-
-/**
- * @brief ACK 接收事件注入
- * @param f0 ACK 中的低频点
- * @param f1 ACK 中的高频点
- * @param now_tick 当前系统时刻（ms）
- * 
- * @details
- *  被扫方收到上级 ACK，确认上级频点并进入 LINKED 状态
- */
-void app_node_fsm_on_ack_received(uint16_t f0, uint16_t f1, uint32_t now_tick)
-{
-    if (s_ctx.state != NODE_SCAN_LISTEN)
-    {
-        return;
-    }
-
-    // 被扫方收到上级 ACK，确认上级频点 → 上行频对
-    (void)app_msg_freq_set_uplink(f0, f1);
-    app_msg_freq_set_dir(APP_FREQ_DIR_UPLINK);
-
-    // 落盘走全工程唯一出口（下行频对保持原值）
-    // 备份失败不影响进入 LINKED，只是下次掉电无法快速恢复
-    (void)app_msg_freq_persist();
-
-    _state_transition(NODE_LINKED, now_tick);  /* 使用传入的时间戳 */
 }
 
 // ============================================================================
@@ -658,16 +633,22 @@ void app_node_fsm_on_wdt_timeout(uint32_t now_tick)
  * @param now_tick 当前系统时刻（ms）
  * 
  * @details
- *  职责：只负责状态转换与落盘，频点写入已由 app_frame_handler 完成
- *  
+ *  职责：只负责方向刷新与落盘，频点写入已由 app_frame_handler 完成
+ *
+ *  三次握手精简后，本函数不再承担 ACK 触发的 LINKED 转移：
+ *  - SCAN_LISTEN 的 LINKED 由 app_scan_listen 在回传 FREQ_PAIR 发完后上报
+ *    SCAN_LISTEN_EVENT_LINKED 触发，此处仅落盘上行频对与方向
+ *  - SCAN 的 LINKED 由 app_scan 在收到 FREQ_PAIR 后上报 SCAN_EVENT_LINKED 触发
+ *
  *  状态转换规则：
- *  - SCAN_LISTEN + 收到上级频点 → LINKED（被动建立上行链路）
- *  - SCAN + 收到下级频点 → 落盘下行频对与下级地址，保持 SCAN（转移由扫频确认流程触发）
- *  - LINKED + 收到任意频点 → 保持 LINKED（更新已由 app_link 完成）
+ *  - SCAN_LISTEN + 收到上级频点 → 落盘上行频对与方向，保持 SCAN_LISTEN
+ *    （LINKED 由 SEND_FREQ_PAIR 发完后上报事件触发）
+ *  - SCAN + 收到下级频点 → 只刷新方向（落盘在 app_frame_handler 内完成）
+ *  - LINKED + 收到任意频点 → 保持 LINKED（刷新方向 + 落盘）
  *  - 其他状态 → 不转换
- *  
+ *
  *  架构说明：
- *  - 频点存储由 app_link 模块负责
+ *  - 频点存储由 app_msg_freq 权威源完成
  *  - 状态机只关注"何时转换状态"
  *  - 保持单一职责原则
  */
@@ -676,25 +657,24 @@ void app_node_fsm_on_freq_pair_received(uint8_t peer_addr, uint32_t now_tick)
     uint8_t local_addr = bsw_node_id_get();
     bool is_uplink = (peer_addr < local_addr);  /* peer < local = 上级 */
 
-    /* 频点已由 app_frame_handler 写入 app_msg_freq 权威源，本函数只管方向、状态转换 */
+    /* 频点已由 app_frame_handler 写入 app_msg_freq 权威源，本函数只管方向、落盘 */
     switch (s_ctx.state)
     {
         case NODE_SCAN_LISTEN:
-            /* 被动监听状态收到上级频点：只刷新方向，不在此转 LINKED。
-             * 三方握手：监听方还需回传 FREQ_PAIR 并等待上级 ASK_ACK，
-             * LINKED 由 app_node_fsm_on_ack_received() 在收 ACK 后触发。*/
+            /* 被动监听状态收到上级频点：刷新方向并落盘，不在此转 LINKED。
+             * 三次握手精简后，监听方回传 FREQ_PAIR 即视为握手完成，此处落盘
+             * 上行频对与方向；LINKED 由 SEND_FREQ_PAIR 发完后上报事件触发。*/
             if (is_uplink)
             {
                 app_msg_freq_set_dir(APP_FREQ_DIR_UPLINK);
-                /* 注：此阶段不落盘。监听方还需回传 FREQ_PAIR 并等上级 ASK_ACK，
-                 * 落盘由 app_node_fsm_on_ack_received() 收 ACK 时统一执行。 */
+                (void)app_msg_freq_persist();
             }
             /* else: 收到下级频点，不转换状态 */
             break;
 
         case NODE_SCAN:
-            /* 扫频方收到下级回复的频点 → 只更新方向，不保存
-             * 注：persist() 会在 app_frame_handler 回复 ACK 后立即调用 */
+            /* 扫频方收到下级回复的频点 → 只更新方向，不在此落盘
+             * 注：persist() 已在 app_frame_handler 处理 FREQ_PAIR 时立即调用 */
             if (!is_uplink)
             {
                 app_msg_freq_set_dir(APP_FREQ_DIR_DOWNLINK);

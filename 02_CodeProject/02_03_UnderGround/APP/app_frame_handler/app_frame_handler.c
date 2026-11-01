@@ -1,42 +1,42 @@
 /**
  * @file    app_frame_handler.c
- * @brief   å¸§ä¸šåŠ¡å¤„ç†å±‚ - å®ç°
+ * @brief   Ö¡ÒµÎñ´¦Àí²ã - ÊµÏÖ
  *
- * å¤„ç†æµç¨‹ï¼ˆå•ä¸€æµç¨‹ï¼‰ï¼š
- *   æ¥æ”¶å¸§ â†’ åˆ¤æ–­ç±»å‹ â†’ æ‰§è¡Œä¸šåŠ¡é€»è¾‘ â†’ ç»„è£…å›å¤å¸§ â†’ è°ƒåˆ¶å‘é€ â†’ è¿”å›ç»“æœ
+ * ´¦ÀíÁ÷³Ì£¨µ¥Ò»Á÷³Ì£©£º
+ *   ½ÓÊÕÖ¡ ¡ú ÅĞ¶ÏÀàĞÍ ¡ú Ö´ĞĞÒµÎñÂß¼­ ¡ú ×é×°»Ø¸´Ö¡ ¡ú µ÷ÖÆ·¢ËÍ ¡ú ·µ»Ø½á¹û
  *
- * æ¶æ„è®¾è®¡ï¼š
- *   - é¡¶å±‚åˆ†å‘ï¼šä½¿ç”¨ switch æŒ‰å¸§ç±»å‹ï¼ˆ4 ç§ç¨³å®šç±»å‹ï¼‰åˆ†å‘
- *   - å­ç±»å‹å¤„ç†ï¼šä½¿ç”¨å‡½æ•°è¡¨æ¨¡å¼ï¼Œä¾¿äºæ‰©å±•å’Œå•å…ƒæµ‹è¯•
- *   - æ¯ä¸ªå­ç±»å‹å¤„ç†å‡½æ•°ç‹¬ç«‹ï¼ŒèŒè´£æ¸…æ™°
+ * ¼Ü¹¹Éè¼Æ£º
+ *   - ¶¥²ã·Ö·¢£ºÊ¹ÓÃ switch °´Ö¡ÀàĞÍ£¨4 ÖÖÎÈ¶¨ÀàĞÍ£©·Ö·¢
+ *   - ×ÓÀàĞÍ´¦Àí£ºÊ¹ÓÃº¯Êı±íÄ£Ê½£¬±ãÓÚÀ©Õ¹ºÍµ¥Ôª²âÊÔ
+ *   - Ã¿¸ö×ÓÀàĞÍ´¦Àíº¯Êı¶ÀÁ¢£¬Ö°ÔğÇåÎú
  *
- * å½“å‰å®ç°çŠ¶æ€ï¼š
- *   - _handle_query_frame()    QUERY ç±»å‹æŸ¥è¯¢å¤„ç†ï¼ˆå‡½æ•°è¡¨ï¼Œ4 é¡¹ï¼‰
- *     - PROTO_QUERY_VERSION    ç‰ˆæœ¬å·æŸ¥è¯¢ï¼ˆâœ… å·²å®Œæˆï¼‰
- *     - PROTO_QUERY_TEMP_PRESS æ¸©å‹æŸ¥è¯¢ï¼ˆâœ… å·²å®Œæˆï¼‰
- *     - PROTO_QUERY_BATTERY    ç”µæ± æŸ¥è¯¢ï¼ˆâ³ å¾…å®ç°ï¼‰
- *     - PROTO_QUERY_FAULT      æ•…éšœæŸ¥è¯¢ï¼ˆâ³ å¾…å®ç°ï¼‰
+ * µ±Ç°ÊµÏÖ×´Ì¬£º
+ *   - _handle_query_frame()    QUERY ÀàĞÍ²éÑ¯´¦Àí£¨º¯Êı±í£¬4 Ïî£©
+ *     - PROTO_QUERY_VERSION    °æ±¾ºÅ²éÑ¯£¨? ÒÑÍê³É£©
+ *     - PROTO_QUERY_TEMP_PRESS ÎÂÑ¹²éÑ¯£¨? ÒÑÍê³É£©
+ *     - PROTO_QUERY_BATTERY    µç³Ø²éÑ¯£¨? ´ıÊµÏÖ£©
+ *     - PROTO_QUERY_FAULT      ¹ÊÕÏ²éÑ¯£¨? ´ıÊµÏÖ£©
  *
- *   - _handle_control_frame()  CONTROL ç±»å‹æ§åˆ¶å¸§ï¼ˆå‡½æ•°è¡¨ï¼Œ5 é¡¹ï¼‰
- *     - PROTO_CONTROL_SET_SLEEP_DUR    è®¾ç½®ä¼‘çœ æ—¶é•¿ï¼ˆâ³ å¾…å®ç°ï¼‰
- *     - PROTO_CONTROL_SLEEP            ç«‹åˆ»ä¼‘çœ ï¼ˆâ³ å¾…å®ç°ï¼‰
- *     - PROTO_CONTROL_WAKE             å¼ºåˆ¶å”¤é†’ï¼ˆâ³ å¾…å®ç°ï¼‰
- *     - PROTO_CONTROL_SET_TEMP_THRESH  è®¾ç½®æ¸©åº¦é˜ˆå€¼ï¼ˆâ³ å¾…å®ç°ï¼‰
- *     - PROTO_CONTROL_SET_PRESS_THRESH è®¾ç½®æ°”å‹é˜ˆå€¼ï¼ˆâ³ å¾…å®ç°ï¼‰
+ *   - _handle_control_frame()  CONTROL ÀàĞÍ¿ØÖÆÖ¡£¨º¯Êı±í£¬5 Ïî£©
+ *     - PROTO_CONTROL_SET_SLEEP_DUR    ÉèÖÃĞİÃßÊ±³¤£¨? ´ıÊµÏÖ£©
+ *     - PROTO_CONTROL_SLEEP            Á¢¿ÌĞİÃß£¨? ´ıÊµÏÖ£©
+ *     - PROTO_CONTROL_WAKE             Ç¿ÖÆ»½ĞÑ£¨? ´ıÊµÏÖ£©
+ *     - PROTO_CONTROL_SET_TEMP_THRESH  ÉèÖÃÎÂ¶ÈãĞÖµ£¨? ´ıÊµÏÖ£©
+ *     - PROTO_CONTROL_SET_PRESS_THRESH ÉèÖÃÆøÑ¹ãĞÖµ£¨? ´ıÊµÏÖ£©
  *
- *   - _handle_ask_frame()      ASK ç±»å‹è¯¢é—®/åº”ç­”å¸§ï¼ˆå‡½æ•°è¡¨ï¼Œ5 é¡¹ï¼‰
- *     - PROTO_ASK_HEARTBEAT    å¿ƒè·³æŸ¥è¯¢ï¼ˆâœ… å·²å®Œæˆï¼‰
- *     - PROTO_ASK_ALIVE        å¿ƒè·³åº”ç­”ï¼ˆâœ… å·²å®Œæˆï¼‰
- *     - PROTO_ASK_ACK          ç¡®è®¤åº”ç­”ï¼ˆâœ… å·²å®Œæˆï¼‰
- *     - PROTO_ASK_NACK         å¦å®šåº”ç­”ï¼ˆâœ… å·²å®Œæˆï¼‰
- *     - PROTO_ASK_FREQ_PAIR    é¢‘ç‚¹ç¡®è®¤ï¼ˆâœ… å·²å®Œæˆï¼‰
+ *   - _handle_ask_frame()      ASK ÀàĞÍÑ¯ÎÊ/Ó¦´ğÖ¡£¨º¯Êı±í£¬5 Ïî£©
+ *     - PROTO_ASK_HEARTBEAT    ĞÄÌø²éÑ¯£¨? ÒÑÍê³É£©
+ *     - PROTO_ASK_ALIVE        ĞÄÌøÓ¦´ğ£¨? ÒÑÍê³É£©
+ *     - PROTO_ASK_ACK          È·ÈÏÓ¦´ğ£¨? ÒÑÍê³É£©
+ *     - PROTO_ASK_NACK         ·ñ¶¨Ó¦´ğ£¨? ÒÑÍê³É£©
+ *     - PROTO_ASK_FREQ_PAIR    ÆµµãÈ·ÈÏ£¨? ÒÑÍê³É£©
  *
- *   - _handle_alarm_frame()    ALARM ç±»å‹è­¦æŠ¥å¸§ï¼ˆå‡½æ•°è¡¨ï¼Œ5 é¡¹ï¼‰
- *     - PROTO_ALARM_LOW_BATT    ç”µæ± ä½ç”µå‘Šè­¦ï¼ˆâ³ å¾…å®ç°ï¼‰
- *     - PROTO_ALARM_TEMP_OVER   æ¸©åº¦è¶…é™å‘Šè­¦ï¼ˆâ³ å¾…å®ç°ï¼‰
- *     - PROTO_ALARM_PRESS_OVER  æ°”å‹è¶…é™å‘Šè­¦ï¼ˆâ³ å¾…å®ç°ï¼‰
- *     - PROTO_ALARM_SENSOR_FAULT ä¼ æ„Ÿå™¨æ•…éšœå‘Šè­¦ï¼ˆâ³ å¾…å®ç°ï¼‰
- *     - PROTO_ALARM_LINK_FAIL   é“¾è·¯å¤±è´¥å‘Šè­¦ï¼ˆâ³ å¾…å®ç°ï¼‰
+ *   - _handle_alarm_frame()    ALARM ÀàĞÍ¾¯±¨Ö¡£¨º¯Êı±í£¬5 Ïî£©
+ *     - PROTO_ALARM_LOW_BATT    µç³ØµÍµç¸æ¾¯£¨? ´ıÊµÏÖ£©
+ *     - PROTO_ALARM_TEMP_OVER   ÎÂ¶È³¬ÏŞ¸æ¾¯£¨? ´ıÊµÏÖ£©
+ *     - PROTO_ALARM_PRESS_OVER  ÆøÑ¹³¬ÏŞ¸æ¾¯£¨? ´ıÊµÏÖ£©
+ *     - PROTO_ALARM_SENSOR_FAULT ´«¸ĞÆ÷¹ÊÕÏ¸æ¾¯£¨? ´ıÊµÏÖ£©
+ *     - PROTO_ALARM_LINK_FAIL   Á´Â·Ê§°Ü¸æ¾¯£¨? ´ıÊµÏÖ£©
  *
  * @dependency  app_frame_handler.h
  *              bsw_proto.h
@@ -61,104 +61,104 @@
 #include "app_scan_listen.h"
 #include "app_scan.h"
 
-/* ========== é…ç½®å®å®šä¹‰ ========== */
+/* ========== ÅäÖÃºê¶¨Òå ========== */
 
-/** æ¸©å‹æ•°æ®æœ‰æ•ˆæ€§æ£€æŸ¥ - è‡³å°‘ä¸€ä¸ªä¼ æ„Ÿå™¨æœ‰æ•ˆ */
+/** ÎÂÑ¹Êı¾İÓĞĞ§ĞÔ¼ì²é - ÖÁÉÙÒ»¸ö´«¸ĞÆ÷ÓĞĞ§ */
 #define APP_SENSOR_MIN_VALID_COUNT          (1U)
 
-/** å•æ¬¡è°ƒåº¦æœ€å¤šç»„è£…çš„å›å¤å¸§æ•°ï¼ˆACK + æ•°æ®å¸§ï¼‰ */
+/** µ¥´Îµ÷¶È×î¶à×é×°µÄ»Ø¸´Ö¡Êı£¨ACK + Êı¾İÖ¡£© */
 #define APP_FRAME_HANDLER_MAX_REPLY_FRAMES  (2U)
 
-/** ASK_FREQ_PAIR è½½è·é•¿åº¦ï¼šf0_hz(2) + f1_hz(2)ï¼Œå°ç«¯ */
+/** ASK_FREQ_PAIR ÔØºÉ³¤¶È£ºf0_hz(2) + f1_hz(2)£¬Ğ¡¶Ë */
 #define APP_FRAME_FREQ_PAIR_PAYLOAD_SIZE    (4U)
 
-/* ========== å†…éƒ¨ç±»å‹å®šä¹‰ ========== */
+/* ========== ÄÚ²¿ÀàĞÍ¶¨Òå ========== */
 
 /**
- * @brief QUERY å­ç±»å‹å¤„ç†å‡½æ•°åŸå‹
- * @param frame æ¥æ”¶åˆ°çš„æŸ¥è¯¢å¸§
- * @param p_reply_buf å›å¤å¸§ç¼“å†²åŒºï¼ˆå¯èƒ½éœ€è¦1-2ä¸ªå¸§ï¼‰
- * @param p_reply_count è¾“å‡ºï¼šå®é™…éœ€è¦å›å¤çš„å¸§æ•°é‡
- * @return å¤„ç†ç»“æœ
+ * @brief QUERY ×ÓÀàĞÍ´¦Àíº¯ÊıÔ­ĞÍ
+ * @param frame ½ÓÊÕµ½µÄ²éÑ¯Ö¡
+ * @param p_reply_buf »Ø¸´Ö¡»º³åÇø£¨¿ÉÄÜĞèÒª1-2¸öÖ¡£©
+ * @param p_reply_count Êä³ö£ºÊµ¼ÊĞèÒª»Ø¸´µÄÖ¡ÊıÁ¿
+ * @return ´¦Àí½á¹û
  */
 typedef frame_handler_ret_t (*query_handler_t)(const proto_frame_t *frame,
                                                proto_frame_t *p_reply_buf,
                                                uint8_t *p_reply_count);
 
 /**
- * @brief QUERY å¤„ç†è¡¨é¡¹
+ * @brief QUERY ´¦Àí±íÏî
  */
 typedef struct
 {
-    uint8_t msg_num;                /**< å­ç±»å‹ç¼–å·ï¼ˆproto_query_msg_tï¼‰*/
-    query_handler_t handler;        /**< å¤„ç†å‡½æ•° */
-    const char *p_name;             /**< åç§°ï¼ˆè°ƒè¯•ç”¨ï¼‰*/
+    uint8_t msg_num;                /**< ×ÓÀàĞÍ±àºÅ£¨proto_query_msg_t£©*/
+    query_handler_t handler;        /**< ´¦Àíº¯Êı */
+    const char *p_name;             /**< Ãû³Æ£¨µ÷ÊÔÓÃ£©*/
 } QueryHandlerEntry_t;
 
 /**
- * @brief ASK å­ç±»å‹å¤„ç†å‡½æ•°åŸå‹
- * @param frame æ¥æ”¶åˆ°çš„ ASK å¸§
- * @param p_reply_buf å›å¤å¸§ç¼“å†²åŒº
- * @param p_reply_count è¾“å‡ºï¼šå®é™…éœ€è¦å›å¤çš„å¸§æ•°é‡
- * @return å¤„ç†ç»“æœ
+ * @brief ASK ×ÓÀàĞÍ´¦Àíº¯ÊıÔ­ĞÍ
+ * @param frame ½ÓÊÕµ½µÄ ASK Ö¡
+ * @param p_reply_buf »Ø¸´Ö¡»º³åÇø
+ * @param p_reply_count Êä³ö£ºÊµ¼ÊĞèÒª»Ø¸´µÄÖ¡ÊıÁ¿
+ * @return ´¦Àí½á¹û
  */
 typedef frame_handler_ret_t (*ask_handler_t)(const proto_frame_t *frame,
                                              proto_frame_t *p_reply_buf,
                                              uint8_t *p_reply_count);
 
 /**
- * @brief ASK å¤„ç†è¡¨é¡¹
+ * @brief ASK ´¦Àí±íÏî
  */
 typedef struct
 {
-    uint8_t msg_num;                /**< å­ç±»å‹ç¼–å·ï¼ˆproto_ask_msg_tï¼‰*/
-    ask_handler_t handler;          /**< å¤„ç†å‡½æ•° */
-    const char *p_name;             /**< åç§°ï¼ˆè°ƒè¯•ç”¨ï¼‰*/
+    uint8_t msg_num;                /**< ×ÓÀàĞÍ±àºÅ£¨proto_ask_msg_t£©*/
+    ask_handler_t handler;          /**< ´¦Àíº¯Êı */
+    const char *p_name;             /**< Ãû³Æ£¨µ÷ÊÔÓÃ£©*/
 } AskHandlerEntry_t;
 
 /**
- * @brief CONTROL å­ç±»å‹å¤„ç†å‡½æ•°åŸå‹
- * @param frame æ¥æ”¶åˆ°çš„æ§åˆ¶å¸§
- * @param p_reply_buf å›å¤å¸§ç¼“å†²åŒº
- * @param p_reply_count è¾“å‡ºï¼šå®é™…éœ€è¦å›å¤çš„å¸§æ•°é‡
- * @return å¤„ç†ç»“æœ
+ * @brief CONTROL ×ÓÀàĞÍ´¦Àíº¯ÊıÔ­ĞÍ
+ * @param frame ½ÓÊÕµ½µÄ¿ØÖÆÖ¡
+ * @param p_reply_buf »Ø¸´Ö¡»º³åÇø
+ * @param p_reply_count Êä³ö£ºÊµ¼ÊĞèÒª»Ø¸´µÄÖ¡ÊıÁ¿
+ * @return ´¦Àí½á¹û
  */
 typedef frame_handler_ret_t (*control_handler_t)(const proto_frame_t *frame,
                                                  proto_frame_t *p_reply_buf,
                                                  uint8_t *p_reply_count);
 
 /**
- * @brief CONTROL å¤„ç†è¡¨é¡¹
+ * @brief CONTROL ´¦Àí±íÏî
  */
 typedef struct
 {
-    uint8_t msg_num;                /**< å­ç±»å‹ç¼–å·ï¼ˆproto_control_msg_tï¼‰*/
-    control_handler_t handler;      /**< å¤„ç†å‡½æ•° */
-    const char *p_name;             /**< åç§°ï¼ˆè°ƒè¯•ç”¨ï¼‰*/
+    uint8_t msg_num;                /**< ×ÓÀàĞÍ±àºÅ£¨proto_control_msg_t£©*/
+    control_handler_t handler;      /**< ´¦Àíº¯Êı */
+    const char *p_name;             /**< Ãû³Æ£¨µ÷ÊÔÓÃ£©*/
 } ControlHandlerEntry_t;
 
 /**
- * @brief ALARM å­ç±»å‹å¤„ç†å‡½æ•°åŸå‹
- * @param frame æ¥æ”¶åˆ°çš„è­¦æŠ¥å¸§
- * @param p_reply_buf å›å¤å¸§ç¼“å†²åŒº
- * @param p_reply_count è¾“å‡ºï¼šå®é™…éœ€è¦å›å¤çš„å¸§æ•°é‡
- * @return å¤„ç†ç»“æœ
+ * @brief ALARM ×ÓÀàĞÍ´¦Àíº¯ÊıÔ­ĞÍ
+ * @param frame ½ÓÊÕµ½µÄ¾¯±¨Ö¡
+ * @param p_reply_buf »Ø¸´Ö¡»º³åÇø
+ * @param p_reply_count Êä³ö£ºÊµ¼ÊĞèÒª»Ø¸´µÄÖ¡ÊıÁ¿
+ * @return ´¦Àí½á¹û
  */
 typedef frame_handler_ret_t (*alarm_handler_t)(const proto_frame_t *frame,
                                                proto_frame_t *p_reply_buf,
                                                uint8_t *p_reply_count);
 
 /**
- * @brief ALARM å¤„ç†è¡¨é¡¹
+ * @brief ALARM ´¦Àí±íÏî
  */
 typedef struct
 {
-    uint8_t msg_num;                /**< å­ç±»å‹ç¼–å·ï¼ˆproto_alarm_msg_tï¼‰*/
-    alarm_handler_t handler;        /**< å¤„ç†å‡½æ•° */
-    const char *p_name;             /**< åç§°ï¼ˆè°ƒè¯•ç”¨ï¼‰*/
+    uint8_t msg_num;                /**< ×ÓÀàĞÍ±àºÅ£¨proto_alarm_msg_t£©*/
+    alarm_handler_t handler;        /**< ´¦Àíº¯Êı */
+    const char *p_name;             /**< Ãû³Æ£¨µ÷ÊÔÓÃ£©*/
 } AlarmHandlerEntry_t;
 
-/* ========== å†…éƒ¨å‡½æ•°å£°æ˜ ========== */
+/* ========== ÄÚ²¿º¯ÊıÉùÃ÷ ========== */
 
 static frame_handler_ret_t _handle_query_frame(const proto_frame_t *frame,
                                                proto_frame_t *p_reply_buf,
@@ -173,7 +173,7 @@ static frame_handler_ret_t _handle_alarm_frame(const proto_frame_t *frame,
                                                proto_frame_t *p_reply_buf,
                                                uint8_t *p_reply_count);
 
-/* QUERY å­ç±»å‹å¤„ç† */
+/* QUERY ×ÓÀàĞÍ´¦Àí */
 static frame_handler_ret_t _handle_query_version(const proto_frame_t *frame,
                                                  proto_frame_t *p_reply_buf,
                                                  uint8_t *p_reply_count);
@@ -187,7 +187,7 @@ static frame_handler_ret_t _handle_query_fault(const proto_frame_t *frame,
                                                proto_frame_t *p_reply_buf,
                                                uint8_t *p_reply_count);
 
-/* ASK å­ç±»å‹å¤„ç† */
+/* ASK ×ÓÀàĞÍ´¦Àí */
 static frame_handler_ret_t _handle_ask_heartbeat(const proto_frame_t *frame,
                                                   proto_frame_t *p_reply_buf,
                                                   uint8_t *p_reply_count);
@@ -204,7 +204,7 @@ static frame_handler_ret_t _handle_ask_freq_pair(const proto_frame_t *frame,
                                                   proto_frame_t *p_reply_buf,
                                                   uint8_t *p_reply_count);
 
-/* CONTROL å­ç±»å‹å¤„ç† */
+/* CONTROL ×ÓÀàĞÍ´¦Àí */
 static frame_handler_ret_t _handle_control_set_sleep_dur(const proto_frame_t *frame,
                                                           proto_frame_t *p_reply_buf,
                                                           uint8_t *p_reply_count);
@@ -221,7 +221,7 @@ static frame_handler_ret_t _handle_control_set_press_thresh(const proto_frame_t 
                                                              proto_frame_t *p_reply_buf,
                                                              uint8_t *p_reply_count);
 
-/* ALARM å­ç±»å‹å¤„ç† */
+/* ALARM ×ÓÀàĞÍ´¦Àí */
 static frame_handler_ret_t _handle_alarm_low_batt(const proto_frame_t *frame,
                                                    proto_frame_t *p_reply_buf,
                                                    uint8_t *p_reply_count);
@@ -238,7 +238,7 @@ static frame_handler_ret_t _handle_alarm_link_fail(const proto_frame_t *frame,
                                                     proto_frame_t *p_reply_buf,
                                                     uint8_t *p_reply_count);
 
-/* é€šç”¨è¾…åŠ©å‡½æ•° */
+/* Í¨ÓÃ¸¨Öúº¯Êı */
 static bool _is_ack_frame(const proto_frame_t *p_frame);
 static bool _is_handshake_reply_frame(const proto_frame_t *p_frame);
 static frame_handler_ret_t _send_frames(const proto_frame_t *p_frames, uint8_t count);
@@ -246,11 +246,11 @@ static void _make_ack_frame(const proto_frame_t *req_frame, proto_frame_t *p_ack
 static void _make_nack_frame(const proto_frame_t *req_frame,
                              proto_frame_t *p_nack_frame);
 
-/* ========== QUERY å¤„ç†å‡½æ•°è¡¨ ========== */
+/* ========== QUERY ´¦Àíº¯Êı±í ========== */
 
 /**
- * @brief QUERY å­ç±»å‹å¤„ç†è¡¨
- * @note æ–°å¢ QUERY å­ç±»å‹æ—¶ï¼Œåœ¨æ­¤è¡¨æ·»åŠ ä¸€é¡¹å³å¯ï¼Œæ— éœ€ä¿®æ”¹ _handle_query_frame()
+ * @brief QUERY ×ÓÀàĞÍ´¦Àí±í
+ * @note ĞÂÔö QUERY ×ÓÀàĞÍÊ±£¬ÔÚ´Ë±íÌí¼ÓÒ»Ïî¼´¿É£¬ÎŞĞèĞŞ¸Ä _handle_query_frame()
  */
 static const QueryHandlerEntry_t s_query_handler_table[] =
 {
@@ -263,11 +263,11 @@ static const QueryHandlerEntry_t s_query_handler_table[] =
 
 #define QUERY_HANDLER_TABLE_SIZE  (sizeof(s_query_handler_table) / sizeof(s_query_handler_table[0]))
 
-/* ========== ASK å¤„ç†å‡½æ•°è¡¨ ========== */
+/* ========== ASK ´¦Àíº¯Êı±í ========== */
 
 /**
- * @brief ASK å­ç±»å‹å¤„ç†è¡¨
- * @note æ–°å¢ ASK å­ç±»å‹æ—¶ï¼Œåœ¨æ­¤è¡¨æ·»åŠ ä¸€é¡¹å³å¯ï¼Œæ— éœ€ä¿®æ”¹ _handle_ask_frame()
+ * @brief ASK ×ÓÀàĞÍ´¦Àí±í
+ * @note ĞÂÔö ASK ×ÓÀàĞÍÊ±£¬ÔÚ´Ë±íÌí¼ÓÒ»Ïî¼´¿É£¬ÎŞĞèĞŞ¸Ä _handle_ask_frame()
  */
 static const AskHandlerEntry_t s_ask_handler_table[] =
 {
@@ -281,11 +281,11 @@ static const AskHandlerEntry_t s_ask_handler_table[] =
 
 #define ASK_HANDLER_TABLE_SIZE  (sizeof(s_ask_handler_table) / sizeof(s_ask_handler_table[0]))
 
-/* ========== CONTROL å¤„ç†å‡½æ•°è¡¨ ========== */
+/* ========== CONTROL ´¦Àíº¯Êı±í ========== */
 
 /**
- * @brief CONTROL å­ç±»å‹å¤„ç†è¡¨
- * @note æ–°å¢ CONTROL å­ç±»å‹æ—¶ï¼Œåœ¨æ­¤è¡¨æ·»åŠ ä¸€é¡¹å³å¯ï¼Œæ— éœ€ä¿®æ”¹ _handle_control_frame()
+ * @brief CONTROL ×ÓÀàĞÍ´¦Àí±í
+ * @note ĞÂÔö CONTROL ×ÓÀàĞÍÊ±£¬ÔÚ´Ë±íÌí¼ÓÒ»Ïî¼´¿É£¬ÎŞĞèĞŞ¸Ä _handle_control_frame()
  */
 static const ControlHandlerEntry_t s_control_handler_table[] =
 {
@@ -299,11 +299,11 @@ static const ControlHandlerEntry_t s_control_handler_table[] =
 
 #define CONTROL_HANDLER_TABLE_SIZE  (sizeof(s_control_handler_table) / sizeof(s_control_handler_table[0]))
 
-/* ========== ALARM å¤„ç†å‡½æ•°è¡¨ ========== */
+/* ========== ALARM ´¦Àíº¯Êı±í ========== */
 
 /**
- * @brief ALARM å­ç±»å‹å¤„ç†è¡¨
- * @note æ–°å¢ ALARM å­ç±»å‹æ—¶ï¼Œåœ¨æ­¤è¡¨æ·»åŠ ä¸€é¡¹å³å¯ï¼Œæ— éœ€ä¿®æ”¹ _handle_alarm_frame()
+ * @brief ALARM ×ÓÀàĞÍ´¦Àí±í
+ * @note ĞÂÔö ALARM ×ÓÀàĞÍÊ±£¬ÔÚ´Ë±íÌí¼ÓÒ»Ïî¼´¿É£¬ÎŞĞèĞŞ¸Ä _handle_alarm_frame()
  */
 static const AlarmHandlerEntry_t s_alarm_handler_table[] =
 {
@@ -317,20 +317,20 @@ static const AlarmHandlerEntry_t s_alarm_handler_table[] =
 
 #define ALARM_HANDLER_TABLE_SIZE  (sizeof(s_alarm_handler_table) / sizeof(s_alarm_handler_table[0]))
 
-/* ========== æ¨¡å—ç§æœ‰çŠ¶æ€ ========== */
+/* ========== Ä£¿éË½ÓĞ×´Ì¬ ========== */
 
 /**
- * @brief æœ¬æ¬¡ dispatch çš„ç³»ç»Ÿæ—¶åˆ»ï¼ˆmsï¼‰
- * @details ç”±å„å¤„ç†å‡½æ•°å…±äº«è¯»å–ã€‚ä¹‹æ‰€ä»¥ä¸é€ä¸ªåŠ  now_tick å½¢å‚ï¼š
- *          å¤„ç†å‡½æ•°èµ°å‡½æ•°è¡¨åˆ†å‘ï¼Œç­¾åå¿…é¡»ç»Ÿä¸€ï¼Œæ”¹ä¸€ä¸ªå°±è¦æ”¹å…¨éƒ¨ã€‚
+ * @brief ±¾´Î dispatch µÄÏµÍ³Ê±¿Ì£¨ms£©
+ * @details ÓÉ¸÷´¦Àíº¯Êı¹²Ïí¶ÁÈ¡¡£Ö®ËùÒÔ²»Öğ¸ö¼Ó now_tick ĞÎ²Î£º
+ *          ´¦Àíº¯Êı×ßº¯Êı±í·Ö·¢£¬Ç©Ãû±ØĞëÍ³Ò»£¬¸ÄÒ»¸ö¾ÍÒª¸ÄÈ«²¿¡£
  */
 static uint32_t s_now_tick = 0;
 
-/* ========== å…¬å…± API å®ç° ========== */
+/* ========== ¹«¹² API ÊµÏÖ ========== */
 
 void app_frame_handler_init(void)
 {
-    /* å½“å‰æ— éœ€è¦åˆå§‹åŒ–çš„å†…å®¹ï¼ˆå„ BSW æ¨¡å—è‡ªå·±è´Ÿè´£ initï¼‰*/
+    /* µ±Ç°ÎŞĞèÒª³õÊ¼»¯µÄÄÚÈİ£¨¸÷ BSW Ä£¿é×Ô¼º¸ºÔğ init£©*/
 }
 
 frame_handler_ret_t app_frame_handler_dispatch(const proto_frame_t *frame,
@@ -341,16 +341,16 @@ frame_handler_ret_t app_frame_handler_dispatch(const proto_frame_t *frame,
         return FRAME_HANDLER_ERR_PARAM;
     }
 
-    /* è®°å½•æœ¬æ¬¡åˆ†å‘æ—¶åˆ»ï¼Œä¾›å„å¤„ç†å‡½æ•°è¯»å– */
+    /* ¼ÇÂ¼±¾´Î·Ö·¢Ê±¿Ì£¬¹©¸÷´¦Àíº¯Êı¶ÁÈ¡ */
     s_now_tick = now_tick;
     
-    /* åœ°å€è¿‡æ»¤ï¼š
-     * 1. ç›®çš„åœ°å€ == æœ¬æœºåœ°å€ï¼ˆå•æ’­ï¼‰
-     * 2. ç›®çš„åœ°å€ == å¹¿æ’­åœ°å€ï¼ˆ0xFï¼‰ä¸”æœ¬æœºæ­£å¤„äºæ¡æ‰‹æœŸï¼ˆNODE_SCAN / NODE_SCAN_LISTENï¼‰
+    /* µØÖ·¹ıÂË£º
+     * 1. Ä¿µÄµØÖ· == ±¾»úµØÖ·£¨µ¥²¥£©
+     * 2. Ä¿µÄµØÖ· == ¹ã²¥µØÖ·£¨0xF£©ÇÒ±¾»úÕı´¦ÓÚÎÕÊÖÆÚ£¨NODE_SCAN / NODE_SCAN_LISTEN£©
      * 
-     * ä¸ºä»€ä¹ˆæŒ‰ä¸»çŠ¶æ€è€Œä¸æ˜¯â€œé‚»å±…åœ°å€æ˜¯å¦å·²çŸ¥â€åˆ¤å®šï¼šå¹¿æ’­åªç”¨äºæ¡æ‰‹æœŸçš„
-     * ASK_FREQ_PAIRï¼ˆæ‰«é¢‘æ–¹æ­¤æ—¶è¿˜ä¸çŸ¥é“å¯¹ç«¯åœ°å€ï¼‰ï¼Œå»ºé“¾åä¸€å¾‹å•æ’­ï¼›ç”¨çŠ¶æ€åš
-     * é—¨ç¦è¯­ä¹‰æ˜ç¡®ï¼Œä¹Ÿé¿å…ä¸­ç»§æŸä¸€ä¾§é‚»å±…æœªå­¦åˆ°æ—¶é•¿æœŸæ•å¼€å¹¿æ’­å£å­
+     * ÎªÊ²Ã´°´Ö÷×´Ì¬¶ø²»ÊÇ¡°ÁÚ¾ÓµØÖ·ÊÇ·ñÒÑÖª¡±ÅĞ¶¨£º¹ã²¥Ö»ÓÃÓÚÎÕÊÖÆÚµÄ
+     * ASK_FREQ_PAIR£¨É¨Æµ·½´ËÊ±»¹²»ÖªµÀ¶Ô¶ËµØÖ·£©£¬½¨Á´ºóÒ»ÂÉµ¥²¥£»ÓÃ×´Ì¬×ö
+     * ÃÅ½ûÓïÒåÃ÷È·£¬Ò²±ÜÃâÖĞ¼ÌÄ³Ò»²àÁÚ¾ÓÎ´Ñ§µ½Ê±³¤ÆÚ³¨¿ª¹ã²¥¿Ú×Ó
      */
     uint8_t local_addr = bsw_node_id_get();
     bool accept = (frame->addr.dst == local_addr);
@@ -366,12 +366,12 @@ frame_handler_ret_t app_frame_handler_dispatch(const proto_frame_t *frame,
         return FRAME_HANDLER_ERR_ADDR_MISMATCH;
     }
     
-    /* å‡†å¤‡å›å¤å¸§ç¼“å†²åŒº */
+    /* ×¼±¸»Ø¸´Ö¡»º³åÇø */
     proto_frame_t reply_buf[APP_FRAME_HANDLER_MAX_REPLY_FRAMES];
     uint8_t reply_count = 0;
     frame_handler_ret_t ret;
     
-    /* æ ¹æ®å¸§ç±»å‹åˆ†å‘ */
+    /* ¸ù¾İÖ¡ÀàĞÍ·Ö·¢ */
     switch (frame->type_info.type)
     {
         case PROTO_TYPE_QUERY:
@@ -394,7 +394,7 @@ frame_handler_ret_t app_frame_handler_dispatch(const proto_frame_t *frame,
             return FRAME_HANDLER_ERR_UNKNOWN_TYPE;
     }
     
-    /* å¦‚æœä¸šåŠ¡å¤„ç†æˆåŠŸä¸”æœ‰éœ€è¦å‘é€çš„å›å¤å¸§ï¼Œåˆ™å‘é€ */
+    /* Èç¹ûÒµÎñ´¦Àí³É¹¦ÇÒÓĞĞèÒª·¢ËÍµÄ»Ø¸´Ö¡£¬Ôò·¢ËÍ */
     if (ret == FRAME_HANDLER_OK && reply_count > 0)
     {
         ret = _send_frames(reply_buf, reply_count);
@@ -403,26 +403,26 @@ frame_handler_ret_t app_frame_handler_dispatch(const proto_frame_t *frame,
     return ret;
 }
 
-/* ========== QUERY ç±»å‹å¸§å¤„ç† ========== */
+/* ========== QUERY ÀàĞÍÖ¡´¦Àí ========== */
 
 /**
- * @brief å¤„ç† QUERY ç±»å‹å¸§ - ä½¿ç”¨å‡½æ•°è¡¨æ¨¡å¼
- * @param frame æŸ¥è¯¢å¸§
- * @param p_reply_buf å›å¤å¸§ç¼“å†²åŒº
- * @param p_reply_count è¾“å‡ºï¼šå›å¤å¸§æ•°é‡
- * @return å¤„ç†ç»“æœ
+ * @brief ´¦Àí QUERY ÀàĞÍÖ¡ - Ê¹ÓÃº¯Êı±íÄ£Ê½
+ * @param frame ²éÑ¯Ö¡
+ * @param p_reply_buf »Ø¸´Ö¡»º³åÇø
+ * @param p_reply_count Êä³ö£º»Ø¸´Ö¡ÊıÁ¿
+ * @return ´¦Àí½á¹û
  * 
  * @details
- * ä¸ºä»€ä¹ˆç”¨å‡½æ•°è¡¨ï¼š
- * 1. æ·»åŠ æ–° QUERY å­ç±»å‹æ—¶åªéœ€åœ¨è¡¨ä¸­æ·»åŠ ï¼Œæ— éœ€ä¿®æ”¹æ­¤å‡½æ•°
- * 2. æ¯ä¸ªå­ç±»å‹å¤„ç†é€»è¾‘ç‹¬ç«‹ï¼Œä¾¿äºå•å…ƒæµ‹è¯•
- * 3. è¡¨é¡¹é›†ä¸­ç®¡ç†ï¼Œä¾¿äºæŸ¥çœ‹æ‰€æœ‰æ”¯æŒçš„æŸ¥è¯¢ç±»å‹
+ * ÎªÊ²Ã´ÓÃº¯Êı±í£º
+ * 1. Ìí¼ÓĞÂ QUERY ×ÓÀàĞÍÊ±Ö»ĞèÔÚ±íÖĞÌí¼Ó£¬ÎŞĞèĞŞ¸Ä´Ëº¯Êı
+ * 2. Ã¿¸ö×ÓÀàĞÍ´¦ÀíÂß¼­¶ÀÁ¢£¬±ãÓÚµ¥Ôª²âÊÔ
+ * 3. ±íÏî¼¯ÖĞ¹ÜÀí£¬±ãÓÚ²é¿´ËùÓĞÖ§³ÖµÄ²éÑ¯ÀàĞÍ
  */
 static frame_handler_ret_t _handle_query_frame(const proto_frame_t *frame,
                                                proto_frame_t *p_reply_buf,
                                                uint8_t *p_reply_count)
 {
-    /* åœ¨å¤„ç†è¡¨ä¸­æŸ¥æ‰¾å¯¹åº”çš„å¤„ç†å‡½æ•° */
+    /* ÔÚ´¦Àí±íÖĞ²éÕÒ¶ÔÓ¦µÄ´¦Àíº¯Êı */
     for (uint16_t i = 0; i < QUERY_HANDLER_TABLE_SIZE; i++)
     {
         if (s_query_handler_table[i].msg_num == frame->type_info.msg_num)
@@ -431,23 +431,23 @@ static frame_handler_ret_t _handle_query_frame(const proto_frame_t *frame,
         }
     }
     
-    /* æœªæ‰¾åˆ°å¯¹åº”çš„å¤„ç†å‡½æ•° */
+    /* Î´ÕÒµ½¶ÔÓ¦µÄ´¦Àíº¯Êı */
     return FRAME_HANDLER_ERR_UNKNOWN_TYPE;
 }
 
 /**
- * @brief å¤„ç†ç‰ˆæœ¬å·æŸ¥è¯¢
- * @param frame æŸ¥è¯¢å¸§
- * @param p_reply_buf å›å¤å¸§ç¼“å†²åŒº
- * @param p_reply_count è¾“å‡ºï¼šå›å¤å¸§æ•°é‡
- * @return å¤„ç†ç»“æœ
+ * @brief ´¦Àí°æ±¾ºÅ²éÑ¯
+ * @param frame ²éÑ¯Ö¡
+ * @param p_reply_buf »Ø¸´Ö¡»º³åÇø
+ * @param p_reply_count Êä³ö£º»Ø¸´Ö¡ÊıÁ¿
+ * @return ´¦Àí½á¹û
  * 
  * @details
- * æµç¨‹ï¼š
- * 1. è¯»å–æœ¬æœºç‰ˆæœ¬ä¿¡æ¯
- * 2. æ„é€  QUERY ç±»å‹å›å¤å¸§ï¼ˆæºå¸¦ç‰ˆæœ¬æ•°æ®ï¼‰
- * 3. è®¾ç½®è¾“å‡ºå‚æ•°
- * 4. è¿”å›ï¼ˆç”±ä¸Šå±‚ç»Ÿä¸€å‘é€ï¼‰
+ * Á÷³Ì£º
+ * 1. ¶ÁÈ¡±¾»ú°æ±¾ĞÅÏ¢
+ * 2. ¹¹Ôì QUERY ÀàĞÍ»Ø¸´Ö¡£¨Ğ¯´ø°æ±¾Êı¾İ£©
+ * 3. ÉèÖÃÊä³ö²ÎÊı
+ * 4. ·µ»Ø£¨ÓÉÉÏ²ãÍ³Ò»·¢ËÍ£©
  */
 static frame_handler_ret_t _handle_query_version(const proto_frame_t *frame,
                                                  proto_frame_t *p_reply_buf,
@@ -455,15 +455,15 @@ static frame_handler_ret_t _handle_query_version(const proto_frame_t *frame,
 {
     const bsw_version_info_t *p_ver = bsw_version_get_info();
     
-    /* å‡†å¤‡å›å¤å¸§ï¼šQUERY ç±»å‹ï¼Œæºå¸¦ç‰ˆæœ¬è½½è· */
+    /* ×¼±¸»Ø¸´Ö¡£ºQUERY ÀàĞÍ£¬Ğ¯´ø°æ±¾ÔØºÉ */
     proto_frame_t *p_reply = &p_reply_buf[0];
-    p_reply->addr.dst = frame->addr.src;  /* å›å¤ç»™æŸ¥è¯¢æ–¹ */
+    p_reply->addr.dst = frame->addr.src;  /* »Ø¸´¸ø²éÑ¯·½ */
     p_reply->addr.src = bsw_node_id_get();
     p_reply->type_info.type = PROTO_TYPE_QUERY;
     p_reply->type_info.msg_num = PROTO_QUERY_VERSION;
     p_reply->payload_len = PROTO_VERSION_PAYLOAD_SIZE;
     
-    /* æ‰“åŒ…ç‰ˆæœ¬å·ï¼ˆå°ç«¯æ ¼å¼ï¼‰*/
+    /* ´ò°ü°æ±¾ºÅ£¨Ğ¡¶Ë¸ñÊ½£©*/
     p_reply->payload[0] = (uint8_t)((p_ver->sw_version_date >>  0) & 0xFFU);
     p_reply->payload[1] = (uint8_t)((p_ver->sw_version_date >>  8) & 0xFFU);
     p_reply->payload[2] = (uint8_t)((p_ver->sw_version_date >> 16) & 0xFFU);
@@ -473,57 +473,57 @@ static frame_handler_ret_t _handle_query_version(const proto_frame_t *frame,
     p_reply->payload[6] = (uint8_t)((p_ver->hw_version_date >> 16) & 0xFFU);
     p_reply->payload[7] = (uint8_t)((p_ver->hw_version_date >> 24) & 0xFFU);
     
-    *p_reply_count = 1;  /* åªéœ€å›å¤1ä¸ªå¸§ */
+    *p_reply_count = 1;  /* Ö»Ğè»Ø¸´1¸öÖ¡ */
     return FRAME_HANDLER_OK;
 }
 
 /**
- * @brief å¤„ç†æ¸©å‹æŸ¥è¯¢
- * @param frame æŸ¥è¯¢å¸§
- * @param p_reply_buf å›å¤å¸§ç¼“å†²åŒº
- * @param p_reply_count è¾“å‡ºï¼šå›å¤å¸§æ•°é‡
- * @return å¤„ç†ç»“æœ
+ * @brief ´¦ÀíÎÂÑ¹²éÑ¯
+ * @param frame ²éÑ¯Ö¡
+ * @param p_reply_buf »Ø¸´Ö¡»º³åÇø
+ * @param p_reply_count Êä³ö£º»Ø¸´Ö¡ÊıÁ¿
+ * @return ´¦Àí½á¹û
  * 
  * @details
- * æµç¨‹ï¼š
- * 1. è¯»å–ä¼ æ„Ÿå™¨æ•°æ®
- * 2. æ£€æŸ¥æœ‰æ•ˆæ€§ï¼ˆè‡³å°‘ä¸€ä¸ªä¼ æ„Ÿå™¨æœ‰æ•ˆï¼‰
- * 3. å…ˆç»„è£… ACK ç¡®è®¤å¸§
- * 4. å†ç»„è£…æ¸©å‹æ•°æ®å¸§
- * 5. è¿”å›2ä¸ªå¸§ï¼ˆç”±ä¸Šå±‚ç»Ÿä¸€å‘é€ï¼‰
+ * Á÷³Ì£º
+ * 1. ¶ÁÈ¡´«¸ĞÆ÷Êı¾İ
+ * 2. ¼ì²éÓĞĞ§ĞÔ£¨ÖÁÉÙÒ»¸ö´«¸ĞÆ÷ÓĞĞ§£©
+ * 3. ÏÈ×é×° ACK È·ÈÏÖ¡
+ * 4. ÔÙ×é×°ÎÂÑ¹Êı¾İÖ¡
+ * 5. ·µ»Ø2¸öÖ¡£¨ÓÉÉÏ²ãÍ³Ò»·¢ËÍ£©
  */
 static frame_handler_ret_t _handle_query_temp_press(const proto_frame_t *frame,
                                                     proto_frame_t *p_reply_buf,
                                                     uint8_t *p_reply_count)
 {
-    /* è¯»å–ä¼ æ„Ÿå™¨æ•°æ® */
+    /* ¶ÁÈ¡´«¸ĞÆ÷Êı¾İ */
     app_sensor_data_t sensor_data;
     if (app_sensor_get_data(&sensor_data) != 0)
     {
         return FRAME_HANDLER_ERR_PARAM;
     }
     
-    /* æ£€æŸ¥æ•°æ®æœ‰æ•ˆæ€§ï¼šè‡³å°‘æ¸©åº¦æˆ–æ°”å‹ä¹‹ä¸€æœ‰æ•ˆæ‰å›å¤ */
+    /* ¼ì²éÊı¾İÓĞĞ§ĞÔ£ºÖÁÉÙÎÂ¶È»òÆøÑ¹Ö®Ò»ÓĞĞ§²Å»Ø¸´ */
     if (!sensor_data.temp_valid && !sensor_data.press_valid)
     {
-        /* ä¸¤ä¸ªä¼ æ„Ÿå™¨éƒ½å¤±è´¥ï¼Œç»„è£… NACK */
+        /* Á½¸ö´«¸ĞÆ÷¶¼Ê§°Ü£¬×é×° NACK */
         _make_nack_frame(frame, &p_reply_buf[0]);
         *p_reply_count = 1;
         return FRAME_HANDLER_OK;
     }
     
-    /* ç¬¬1ä¸ªå¸§ï¼šACK ç¡®è®¤æ”¶åˆ° */
+    /* µÚ1¸öÖ¡£ºACK È·ÈÏÊÕµ½ */
     _make_ack_frame(frame, &p_reply_buf[0]);
     
-    /* ç¬¬2ä¸ªå¸§ï¼šæ¸©å‹æ•°æ®å¸§ï¼ˆQUERY ç±»å‹ï¼Œå¸¦æ•°æ®è½½è·ï¼‰*/
+    /* µÚ2¸öÖ¡£ºÎÂÑ¹Êı¾İÖ¡£¨QUERY ÀàĞÍ£¬´øÊı¾İÔØºÉ£©*/
     proto_frame_t *p_data_frame = &p_reply_buf[1];
-    p_data_frame->addr.dst = frame->addr.src;  /* å›å¤ç»™æŸ¥è¯¢æ–¹ */
+    p_data_frame->addr.dst = frame->addr.src;  /* »Ø¸´¸ø²éÑ¯·½ */
     p_data_frame->addr.src = bsw_node_id_get();
     p_data_frame->type_info.type = PROTO_TYPE_QUERY;
     p_data_frame->type_info.msg_num = PROTO_QUERY_TEMP_PRESS;
     p_data_frame->payload_len = PROTO_TEMP_PRESS_PAYLOAD_SIZE;
     
-    /* æ‰“åŒ…æ¸©å‹æ•°æ®ï¼ˆå°ç«¯æ ¼å¼ï¼‰*/
+    /* ´ò°üÎÂÑ¹Êı¾İ£¨Ğ¡¶Ë¸ñÊ½£©*/
     int16_t temp = sensor_data.temp_valid ? sensor_data.temperature_centi_c : 0;
     uint32_t press = sensor_data.press_valid ? sensor_data.pressure_pa : 0;
     
@@ -534,16 +534,16 @@ static frame_handler_ret_t _handle_query_temp_press(const proto_frame_t *frame,
     p_data_frame->payload[4] = (uint8_t)((press >> 16) & 0xFFU);
     p_data_frame->payload[5] = (uint8_t)((press >> 24) & 0xFFU);
     
-    *p_reply_count = 2;  /* å›å¤ ACK + æ•°æ®å¸§ */
+    *p_reply_count = 2;  /* »Ø¸´ ACK + Êı¾İÖ¡ */
     return FRAME_HANDLER_OK;
 }
 
 /**
- * @brief å¤„ç†ç”µæ± æŸ¥è¯¢ï¼ˆTODOï¼‰
- * @param frame æŸ¥è¯¢å¸§
- * @param p_reply_buf å›å¤å¸§ç¼“å†²åŒº
- * @param p_reply_count è¾“å‡ºï¼šå›å¤å¸§æ•°é‡
- * @return å¤„ç†ç»“æœ
+ * @brief ´¦Àíµç³Ø²éÑ¯£¨TODO£©
+ * @param frame ²éÑ¯Ö¡
+ * @param p_reply_buf »Ø¸´Ö¡»º³åÇø
+ * @param p_reply_count Êä³ö£º»Ø¸´Ö¡ÊıÁ¿
+ * @return ´¦Àí½á¹û
  */
 static frame_handler_ret_t _handle_query_battery(const proto_frame_t *frame,
                                                  proto_frame_t *p_reply_buf,
@@ -552,16 +552,16 @@ static frame_handler_ret_t _handle_query_battery(const proto_frame_t *frame,
     (void)frame;
     (void)p_reply_buf;
     (void)p_reply_count;
-    /* TODO: è¯»å–ç”µæ± ç”µå‹å¹¶ç»„è£…å›å¤ */
+    /* TODO: ¶ÁÈ¡µç³ØµçÑ¹²¢×é×°»Ø¸´ */
     return FRAME_HANDLER_OK;
 }
 
 /**
- * @brief å¤„ç†æ•…éšœæŸ¥è¯¢ï¼ˆTODOï¼‰
- * @param frame æŸ¥è¯¢å¸§
- * @param p_reply_buf å›å¤å¸§ç¼“å†²åŒº
- * @param p_reply_count è¾“å‡ºï¼šå›å¤å¸§æ•°é‡
- * @return å¤„ç†ç»“æœ
+ * @brief ´¦Àí¹ÊÕÏ²éÑ¯£¨TODO£©
+ * @param frame ²éÑ¯Ö¡
+ * @param p_reply_buf »Ø¸´Ö¡»º³åÇø
+ * @param p_reply_count Êä³ö£º»Ø¸´Ö¡ÊıÁ¿
+ * @return ´¦Àí½á¹û
  */
 static frame_handler_ret_t _handle_query_fault(const proto_frame_t *frame,
                                                proto_frame_t *p_reply_buf,
@@ -570,30 +570,30 @@ static frame_handler_ret_t _handle_query_fault(const proto_frame_t *frame,
     (void)frame;
     (void)p_reply_buf;
     (void)p_reply_count;
-    /* TODO: è¯»å–æ•…éšœçŠ¶æ€å¹¶ç»„è£…å›å¤ */
+    /* TODO: ¶ÁÈ¡¹ÊÕÏ×´Ì¬²¢×é×°»Ø¸´ */
     return FRAME_HANDLER_OK;
 }
 
-/* ========== CONTROL ç±»å‹å¸§å¤„ç† ========== */
+/* ========== CONTROL ÀàĞÍÖ¡´¦Àí ========== */
 
 /**
- * @brief å¤„ç† CONTROL ç±»å‹å¸§ - ä½¿ç”¨å‡½æ•°è¡¨æ¨¡å¼
- * @param frame æ§åˆ¶å¸§
- * @param p_reply_buf å›å¤å¸§ç¼“å†²åŒº
- * @param p_reply_count è¾“å‡ºï¼šå›å¤å¸§æ•°é‡
- * @return å¤„ç†ç»“æœ
+ * @brief ´¦Àí CONTROL ÀàĞÍÖ¡ - Ê¹ÓÃº¯Êı±íÄ£Ê½
+ * @param frame ¿ØÖÆÖ¡
+ * @param p_reply_buf »Ø¸´Ö¡»º³åÇø
+ * @param p_reply_count Êä³ö£º»Ø¸´Ö¡ÊıÁ¿
+ * @return ´¦Àí½á¹û
  * 
  * @details
- * ä¸ºä»€ä¹ˆç”¨å‡½æ•°è¡¨ï¼š
- * 1. æ·»åŠ æ–° CONTROL å­ç±»å‹æ—¶åªéœ€åœ¨è¡¨ä¸­æ·»åŠ ï¼Œæ— éœ€ä¿®æ”¹æ­¤å‡½æ•°
- * 2. æ¯ä¸ªå­ç±»å‹å¤„ç†é€»è¾‘ç‹¬ç«‹ï¼Œä¾¿äºå•å…ƒæµ‹è¯•
- * 3. è¡¨é¡¹é›†ä¸­ç®¡ç†ï¼Œä¾¿äºæŸ¥çœ‹æ‰€æœ‰æ”¯æŒçš„æ§åˆ¶å‘½ä»¤
+ * ÎªÊ²Ã´ÓÃº¯Êı±í£º
+ * 1. Ìí¼ÓĞÂ CONTROL ×ÓÀàĞÍÊ±Ö»ĞèÔÚ±íÖĞÌí¼Ó£¬ÎŞĞèĞŞ¸Ä´Ëº¯Êı
+ * 2. Ã¿¸ö×ÓÀàĞÍ´¦ÀíÂß¼­¶ÀÁ¢£¬±ãÓÚµ¥Ôª²âÊÔ
+ * 3. ±íÏî¼¯ÖĞ¹ÜÀí£¬±ãÓÚ²é¿´ËùÓĞÖ§³ÖµÄ¿ØÖÆÃüÁî
  */
 static frame_handler_ret_t _handle_control_frame(const proto_frame_t *frame,
                                                  proto_frame_t *p_reply_buf,
                                                  uint8_t *p_reply_count)
 {
-    /* åœ¨å¤„ç†è¡¨ä¸­æŸ¥æ‰¾å¯¹åº”çš„å¤„ç†å‡½æ•° */
+    /* ÔÚ´¦Àí±íÖĞ²éÕÒ¶ÔÓ¦µÄ´¦Àíº¯Êı */
     for (size_t i = 0; i < CONTROL_HANDLER_TABLE_SIZE; i++)
     {
         if (s_control_handler_table[i].msg_num == frame->type_info.msg_num)
@@ -602,19 +602,19 @@ static frame_handler_ret_t _handle_control_frame(const proto_frame_t *frame,
         }
     }
     
-    /* æœªæ‰¾åˆ°å¯¹åº”çš„å¤„ç†å‡½æ•° */
+    /* Î´ÕÒµ½¶ÔÓ¦µÄ´¦Àíº¯Êı */
     return FRAME_HANDLER_ERR_UNKNOWN_TYPE;
 }
 
 /**
- * @brief å¤„ç†è®¾ç½®ä¼‘çœ æ—¶é•¿æ§åˆ¶å‘½ä»¤
- * @param frame æ§åˆ¶å¸§
- * @param p_reply_buf å›å¤å¸§ç¼“å†²åŒº
- * @param p_reply_count è¾“å‡ºï¼šå›å¤å¸§æ•°é‡
- * @return å¤„ç†ç»“æœ
+ * @brief ´¦ÀíÉèÖÃĞİÃßÊ±³¤¿ØÖÆÃüÁî
+ * @param frame ¿ØÖÆÖ¡
+ * @param p_reply_buf »Ø¸´Ö¡»º³åÇø
+ * @param p_reply_count Êä³ö£º»Ø¸´Ö¡ÊıÁ¿
+ * @return ´¦Àí½á¹û
  * 
  * @details
- * å¾…å®ç°ï¼šæ ¹æ®è½½è·è®¾ç½®ä¸‹æ¬¡ä¼‘çœ æ—¶é•¿
+ * ´ıÊµÏÖ£º¸ù¾İÔØºÉÉèÖÃÏÂ´ÎĞİÃßÊ±³¤
  */
 static frame_handler_ret_t _handle_control_set_sleep_dur(const proto_frame_t *frame,
                                                           proto_frame_t *p_reply_buf,
@@ -623,19 +623,19 @@ static frame_handler_ret_t _handle_control_set_sleep_dur(const proto_frame_t *fr
     (void)frame;
     (void)p_reply_buf;
     (void)p_reply_count;
-    /* TODO: å®ç° SET_SLEEP_DUR å¤„ç† */
+    /* TODO: ÊµÏÖ SET_SLEEP_DUR ´¦Àí */
     return FRAME_HANDLER_OK;
 }
 
 /**
- * @brief å¤„ç†ç«‹åˆ»è¿›å…¥ä¼‘çœ æ§åˆ¶å‘½ä»¤
- * @param frame æ§åˆ¶å¸§
- * @param p_reply_buf å›å¤å¸§ç¼“å†²åŒº
- * @param p_reply_count è¾“å‡ºï¼šå›å¤å¸§æ•°é‡
- * @return å¤„ç†ç»“æœ
+ * @brief ´¦ÀíÁ¢¿Ì½øÈëĞİÃß¿ØÖÆÃüÁî
+ * @param frame ¿ØÖÆÖ¡
+ * @param p_reply_buf »Ø¸´Ö¡»º³åÇø
+ * @param p_reply_count Êä³ö£º»Ø¸´Ö¡ÊıÁ¿
+ * @return ´¦Àí½á¹û
  * 
  * @details
- * å¾…å®ç°ï¼šè§¦å‘ç³»ç»Ÿè¿›å…¥ä¼‘çœ çŠ¶æ€
+ * ´ıÊµÏÖ£º´¥·¢ÏµÍ³½øÈëĞİÃß×´Ì¬
  */
 static frame_handler_ret_t _handle_control_sleep(const proto_frame_t *frame,
                                                   proto_frame_t *p_reply_buf,
@@ -644,19 +644,19 @@ static frame_handler_ret_t _handle_control_sleep(const proto_frame_t *frame,
     (void)frame;
     (void)p_reply_buf;
     (void)p_reply_count;
-    /* TODO: å®ç° SLEEP å¤„ç† */
+    /* TODO: ÊµÏÖ SLEEP ´¦Àí */
     return FRAME_HANDLER_OK;
 }
 
 /**
- * @brief å¤„ç†å¼ºåˆ¶å”¤é†’æ§åˆ¶å‘½ä»¤
- * @param frame æ§åˆ¶å¸§
- * @param p_reply_buf å›å¤å¸§ç¼“å†²åŒº
- * @param p_reply_count è¾“å‡ºï¼šå›å¤å¸§æ•°é‡
- * @return å¤„ç†ç»“æœ
+ * @brief ´¦ÀíÇ¿ÖÆ»½ĞÑ¿ØÖÆÃüÁî
+ * @param frame ¿ØÖÆÖ¡
+ * @param p_reply_buf »Ø¸´Ö¡»º³åÇø
+ * @param p_reply_count Êä³ö£º»Ø¸´Ö¡ÊıÁ¿
+ * @return ´¦Àí½á¹û
  * 
  * @details
- * å¾…å®ç°ï¼šå”¤é†’ç³»ç»Ÿï¼ˆä¸­ç»§/äº•ä¸Šä½¿ç”¨ï¼‰
+ * ´ıÊµÏÖ£º»½ĞÑÏµÍ³£¨ÖĞ¼Ì/¾®ÉÏÊ¹ÓÃ£©
  */
 static frame_handler_ret_t _handle_control_wake(const proto_frame_t *frame,
                                                  proto_frame_t *p_reply_buf,
@@ -665,19 +665,19 @@ static frame_handler_ret_t _handle_control_wake(const proto_frame_t *frame,
     (void)frame;
     (void)p_reply_buf;
     (void)p_reply_count;
-    /* TODO: å®ç° WAKE å¤„ç† */
+    /* TODO: ÊµÏÖ WAKE ´¦Àí */
     return FRAME_HANDLER_OK;
 }
 
 /**
- * @brief å¤„ç†è®¾ç½®æ¸©åº¦é˜ˆå€¼æ§åˆ¶å‘½ä»¤
- * @param frame æ§åˆ¶å¸§
- * @param p_reply_buf å›å¤å¸§ç¼“å†²åŒº
- * @param p_reply_count è¾“å‡ºï¼šå›å¤å¸§æ•°é‡
- * @return å¤„ç†ç»“æœ
+ * @brief ´¦ÀíÉèÖÃÎÂ¶ÈãĞÖµ¿ØÖÆÃüÁî
+ * @param frame ¿ØÖÆÖ¡
+ * @param p_reply_buf »Ø¸´Ö¡»º³åÇø
+ * @param p_reply_count Êä³ö£º»Ø¸´Ö¡ÊıÁ¿
+ * @return ´¦Àí½á¹û
  * 
  * @details
- * å¾…å®ç°ï¼šè®¾ç½®æ¸©åº¦å‘Šè­¦ä¸Šä¸‹é™
+ * ´ıÊµÏÖ£ºÉèÖÃÎÂ¶È¸æ¾¯ÉÏÏÂÏŞ
  */
 static frame_handler_ret_t _handle_control_set_temp_thresh(const proto_frame_t *frame,
                                                             proto_frame_t *p_reply_buf,
@@ -686,19 +686,19 @@ static frame_handler_ret_t _handle_control_set_temp_thresh(const proto_frame_t *
     (void)frame;
     (void)p_reply_buf;
     (void)p_reply_count;
-    /* TODO: å®ç° SET_TEMP_THRESH å¤„ç† */
+    /* TODO: ÊµÏÖ SET_TEMP_THRESH ´¦Àí */
     return FRAME_HANDLER_OK;
 }
 
 /**
- * @brief å¤„ç†è®¾ç½®æ°”å‹é˜ˆå€¼æ§åˆ¶å‘½ä»¤
- * @param frame æ§åˆ¶å¸§
- * @param p_reply_buf å›å¤å¸§ç¼“å†²åŒº
- * @param p_reply_count è¾“å‡ºï¼šå›å¤å¸§æ•°é‡
- * @return å¤„ç†ç»“æœ
+ * @brief ´¦ÀíÉèÖÃÆøÑ¹ãĞÖµ¿ØÖÆÃüÁî
+ * @param frame ¿ØÖÆÖ¡
+ * @param p_reply_buf »Ø¸´Ö¡»º³åÇø
+ * @param p_reply_count Êä³ö£º»Ø¸´Ö¡ÊıÁ¿
+ * @return ´¦Àí½á¹û
  * 
  * @details
- * å¾…å®ç°ï¼šè®¾ç½®æ°”å‹å‘Šè­¦ä¸Šä¸‹é™
+ * ´ıÊµÏÖ£ºÉèÖÃÆøÑ¹¸æ¾¯ÉÏÏÂÏŞ
  */
 static frame_handler_ret_t _handle_control_set_press_thresh(const proto_frame_t *frame,
                                                              proto_frame_t *p_reply_buf,
@@ -707,34 +707,34 @@ static frame_handler_ret_t _handle_control_set_press_thresh(const proto_frame_t 
     (void)frame;
     (void)p_reply_buf;
     (void)p_reply_count;
-    /* TODO: å®ç° SET_PRESS_THRESH å¤„ç† */
+    /* TODO: ÊµÏÖ SET_PRESS_THRESH ´¦Àí */
     return FRAME_HANDLER_OK;
 }
 
-/* ========== ASK ç±»å‹å¸§å¤„ç† ========== */
+/* ========== ASK ÀàĞÍÖ¡´¦Àí ========== */
 
 /**
- * @brief å¤„ç† ASK ç±»å‹å¸§ - ä½¿ç”¨å‡½æ•°è¡¨æ¨¡å¼
- * @param frame è¯¢é—®/åº”ç­”å¸§
- * @param p_reply_buf å›å¤å¸§ç¼“å†²åŒº
- * @param p_reply_count è¾“å‡ºï¼šå›å¤å¸§æ•°é‡
- * @return å¤„ç†ç»“æœ
+ * @brief ´¦Àí ASK ÀàĞÍÖ¡ - Ê¹ÓÃº¯Êı±íÄ£Ê½
+ * @param frame Ñ¯ÎÊ/Ó¦´ğÖ¡
+ * @param p_reply_buf »Ø¸´Ö¡»º³åÇø
+ * @param p_reply_count Êä³ö£º»Ø¸´Ö¡ÊıÁ¿
+ * @return ´¦Àí½á¹û
  * 
  * @details
- * ä¸ºä»€ä¹ˆç”¨å‡½æ•°è¡¨ï¼š
- * 1. ASK æœ‰ 6 ä¸ªå­ç±»å‹ï¼ˆè¯¢é—® 1 ä¸ª + åº”ç­” 5 ä¸ªï¼‰ï¼Œç”¨å‡½æ•°è¡¨ä¾¿äºç®¡ç†
- * 2. æ·»åŠ æ–° ASK å­ç±»å‹æ—¶åªéœ€åœ¨è¡¨ä¸­æ·»åŠ ï¼Œæ— éœ€ä¿®æ”¹æ­¤å‡½æ•°
- * 3. æ¯ä¸ªå­ç±»å‹å¤„ç†é€»è¾‘ç‹¬ç«‹ï¼Œä¾¿äºå•å…ƒæµ‹è¯•
+ * ÎªÊ²Ã´ÓÃº¯Êı±í£º
+ * 1. ASK ÓĞ 6 ¸ö×ÓÀàĞÍ£¨Ñ¯ÎÊ 1 ¸ö + Ó¦´ğ 5 ¸ö£©£¬ÓÃº¯Êı±í±ãÓÚ¹ÜÀí
+ * 2. Ìí¼ÓĞÂ ASK ×ÓÀàĞÍÊ±Ö»ĞèÔÚ±íÖĞÌí¼Ó£¬ÎŞĞèĞŞ¸Ä´Ëº¯Êı
+ * 3. Ã¿¸ö×ÓÀàĞÍ´¦ÀíÂß¼­¶ÀÁ¢£¬±ãÓÚµ¥Ôª²âÊÔ
  * 
- * ASK å¸§åˆ†ç±»ï¼š
- * - MSG_NUM < 0x8ï¼šè¯¢é—®å¸§ï¼ˆä¾‹å¦‚ IDLE_CONFIRMï¼‰
- * - MSG_NUM >= 0x8ï¼šåº”ç­”å¸§ï¼ˆä¾‹å¦‚ ACKã€NACKã€READYï¼‰
+ * ASK Ö¡·ÖÀà£º
+ * - MSG_NUM < 0x8£ºÑ¯ÎÊÖ¡£¨ÀıÈç IDLE_CONFIRM£©
+ * - MSG_NUM >= 0x8£ºÓ¦´ğÖ¡£¨ÀıÈç ACK¡¢NACK¡¢READY£©
  */
 static frame_handler_ret_t _handle_ask_frame(const proto_frame_t *frame,
                                              proto_frame_t *p_reply_buf,
                                              uint8_t *p_reply_count)
 {
-    /* åœ¨å¤„ç†è¡¨ä¸­æŸ¥æ‰¾å¯¹åº”çš„å¤„ç†å‡½æ•° */
+    /* ÔÚ´¦Àí±íÖĞ²éÕÒ¶ÔÓ¦µÄ´¦Àíº¯Êı */
     for (size_t i = 0; i < ASK_HANDLER_TABLE_SIZE; i++)
     {
         if (s_ask_handler_table[i].msg_num == frame->type_info.msg_num)
@@ -743,55 +743,55 @@ static frame_handler_ret_t _handle_ask_frame(const proto_frame_t *frame,
         }
     }
     
-    /* æœªæ‰¾åˆ°å¯¹åº”çš„å¤„ç†å‡½æ•° */
+    /* Î´ÕÒµ½¶ÔÓ¦µÄ´¦Àíº¯Êı */
     return FRAME_HANDLER_ERR_UNKNOWN_TYPE;
 }
 
 /**
- * @brief å¤„ç†å¿ƒè·³æŸ¥è¯¢ï¼ˆHEARTBEATï¼‰
- * @param frame è¯¢é—®å¸§
- * @param p_reply_buf å›å¤å¸§ç¼“å†²åŒº
- * @param p_reply_count è¾“å‡ºï¼šå›å¤å¸§æ•°é‡
- * @return å¤„ç†ç»“æœ
+ * @brief ´¦ÀíĞÄÌø²éÑ¯£¨HEARTBEAT£©
+ * @param frame Ñ¯ÎÊÖ¡
+ * @param p_reply_buf »Ø¸´Ö¡»º³åÇø
+ * @param p_reply_count Êä³ö£º»Ø¸´Ö¡ÊıÁ¿
+ * @return ´¦Àí½á¹û
  * 
  * @details
- * æµç¨‹ï¼š
- * 1. æ”¶åˆ°å¿ƒè·³æŸ¥è¯¢ï¼Œè¯´æ˜å¯¹æ–¹è¯¢é—®"ä½ è¿˜æ´»ç€å—ï¼Ÿ"
- * 2. å¦‚æœèƒ½æ­£ç¡®è§£æå¹¶æ‰§è¡Œåˆ°è¿™é‡Œï¼Œè¯´æ˜æœ¬æœºæ´»ç€ä¸”èƒ½æ¥æ”¶æ•°æ®
- * 3. å›å¤ ALIVE åº”ç­”
+ * Á÷³Ì£º
+ * 1. ÊÕµ½ĞÄÌø²éÑ¯£¬ËµÃ÷¶Ô·½Ñ¯ÎÊ"Äã»¹»î×ÅÂğ£¿"
+ * 2. Èç¹ûÄÜÕıÈ·½âÎö²¢Ö´ĞĞµ½ÕâÀï£¬ËµÃ÷±¾»ú»î×ÅÇÒÄÜ½ÓÊÕÊı¾İ
+ * 3. »Ø¸´ ALIVE Ó¦´ğ
  * 
- * å®ç°ï¼šæ„é€  ALIVE åº”ç­”å¸§ï¼ˆç©ºè½½è·ï¼‰
+ * ÊµÏÖ£º¹¹Ôì ALIVE Ó¦´ğÖ¡£¨¿ÕÔØºÉ£©
  */
 static frame_handler_ret_t _handle_ask_heartbeat(const proto_frame_t *frame,
                                                   proto_frame_t *p_reply_buf,
                                                   uint8_t *p_reply_count)
 {
-    /* ç»„è£… ALIVE åº”ç­”å¸§ */
+    /* ×é×° ALIVE Ó¦´ğÖ¡ */
     proto_frame_t *p_reply = &p_reply_buf[0];
-    p_reply->addr.dst = frame->addr.src;  /* å›å¤ç»™æŸ¥è¯¢æ–¹ */
+    p_reply->addr.dst = frame->addr.src;  /* »Ø¸´¸ø²éÑ¯·½ */
     p_reply->addr.src = bsw_node_id_get();
     p_reply->type_info.type = PROTO_TYPE_ASK;
     p_reply->type_info.msg_num = PROTO_ASK_ALIVE;
-    p_reply->payload_len = 0;  /* ç©ºè½½è·ï¼Œæ”¶åˆ°å³è¯´æ˜æ´»ç€ */
+    p_reply->payload_len = 0;  /* ¿ÕÔØºÉ£¬ÊÕµ½¼´ËµÃ÷»î×Å */
     
-    *p_reply_count = 1;  /* å›å¤ 1 ä¸ª ALIVE å¸§ */
+    *p_reply_count = 1;  /* »Ø¸´ 1 ¸ö ALIVE Ö¡ */
     return FRAME_HANDLER_OK;
 }
 
 /**
- * @brief å¤„ç†å¿ƒè·³åº”ç­”ï¼ˆALIVEï¼‰
- * @param frame åº”ç­”å¸§
- * @param p_reply_buf å›å¤å¸§ç¼“å†²åŒºï¼ˆæœ¬å‡½æ•°ä¸éœ€è¦å›å¤ï¼‰
- * @param p_reply_count è¾“å‡ºï¼šå›å¤å¸§æ•°é‡
- * @return å¤„ç†ç»“æœ
+ * @brief ´¦ÀíĞÄÌøÓ¦´ğ£¨ALIVE£©
+ * @param frame Ó¦´ğÖ¡
+ * @param p_reply_buf »Ø¸´Ö¡»º³åÇø£¨±¾º¯Êı²»ĞèÒª»Ø¸´£©
+ * @param p_reply_count Êä³ö£º»Ø¸´Ö¡ÊıÁ¿
+ * @return ´¦Àí½á¹û
  * 
  * @details
- * æµç¨‹ï¼š
- * 1. æ”¶åˆ° ALIVE åº”ç­”ï¼Œè¯´æ˜å¯¹æ–¹è¿˜æ´»ç€
- * 2. æ›´æ–°å¿ƒè·³æ—¶é—´æˆ³ï¼Œæ ‡è®°é“¾è·¯å­˜æ´»
- * 3. ä¸éœ€è¦å›å¤
+ * Á÷³Ì£º
+ * 1. ÊÕµ½ ALIVE Ó¦´ğ£¬ËµÃ÷¶Ô·½»¹»î×Å
+ * 2. ¸üĞÂĞÄÌøÊ±¼ä´Á£¬±ê¼ÇÁ´Â·´æ»î
+ * 3. ²»ĞèÒª»Ø¸´
  * 
- * å¾…å®ç°ï¼šé€šçŸ¥çŠ¶æ€æœº"é“¾è·¯å¿ƒè·³æ­£å¸¸"
+ * ´ıÊµÏÖ£ºÍ¨Öª×´Ì¬»ú"Á´Â·ĞÄÌøÕı³£"
  */
 static frame_handler_ret_t _handle_ask_alive(const proto_frame_t *frame,
                                               proto_frame_t *p_reply_buf,
@@ -800,101 +800,63 @@ static frame_handler_ret_t _handle_ask_alive(const proto_frame_t *frame,
     (void)frame;
     (void)p_reply_buf;
     
-    /* æ— éœ€å›å¤ */
+    /* ÎŞĞè»Ø¸´ */
     *p_reply_count = 0;
     
-    /* TODO: æ›´æ–°å¿ƒè·³æ—¶é—´æˆ³ï¼Œæ ‡è®°é“¾è·¯å­˜æ´» */
-    /* ç¤ºä¾‹ï¼šg_last_heartbeat_time = get_current_time(); */
-    /* ç¤ºä¾‹ï¼šg_link_alive = true; */
+    /* TODO: ¸üĞÂĞÄÌøÊ±¼ä´Á£¬±ê¼ÇÁ´Â·´æ»î */
+    /* Ê¾Àı£ºg_last_heartbeat_time = get_current_time(); */
+    /* Ê¾Àı£ºg_link_alive = true; */
     
     return FRAME_HANDLER_OK;
 }
 
 /**
- * @brief å¤„ç† ACK åº”ç­”
- * @param frame åº”ç­”å¸§
- * @param p_reply_buf å›å¤å¸§ç¼“å†²åŒºï¼ˆæœ¬å‡½æ•°ä¸éœ€è¦å›å¤ï¼‰
- * @param p_reply_count è¾“å‡ºï¼šå›å¤å¸§æ•°é‡
- * @return å¤„ç†ç»“æœ
+ * @brief ´¦Àí ACK Ó¦´ğ
+ * @param frame Ó¦´ğÖ¡
+ * @param p_reply_buf »Ø¸´Ö¡»º³åÇø£¨±¾º¯Êı²»ĞèÒª»Ø¸´£©
+ * @param p_reply_count Êä³ö£º»Ø¸´Ö¡ÊıÁ¿
+ * @return ´¦Àí½á¹û
  * 
  * @details
- * ACK å¸§åœ¨ä¸¤ä¸ªåœºæ™¯ä¸­å‡ºç°ï¼š
+ * ACK Ö¡½öÔÚ³£¹æÍ¨ĞÅÆÚ³öÏÖ£¨ÆÕÍ¨Êı¾İÖ¡µÄÓ¦´ğ£©£º
+ *    - Í¨Öª app_msg_send Ä£¿é"Êı¾İÖ¡·¢ËÍ³É¹¦"
+ *    - app_msg_send »áÍ£Ö¹ÖØ´«
+ * Èı´ÎÎÕÊÖ¾«¼òºóÎÕÊÖÆÚ²»ÔÙÊ¹ÓÃ ASK_ACK£¬±¾º¯ÊıÖ»±£Áô³£¹æÍ¨ĞÅÆÚ´¦Àí¡£
  * 
- * 1. æ¡æ‰‹æœŸï¼ˆæ¡æ‰‹å®Œæˆæ ‡å¿—ï¼‰ï¼š
- *    - ç›‘å¬æ–¹åœ¨ LISTEN_PHASE_WAIT_ACK æœŸé—´ç­‰å¾…ä¸Šçº§çš„ ACK
- *    - æ‰«é¢‘æ–¹å‘é€ ACK è¡¨ç¤º"æ¡æ‰‹æˆåŠŸï¼Œè¿›å…¥ LINKED çŠ¶æ€"
- *    - æ­¤æ—¶ ACK å¸§æœ¬èº«ä¸å«é¢‘ç‚¹ä¿¡æ¯ï¼Œä½†ä»£è¡¨æ¡æ‰‹ä¸‰æ­¥å®Œæˆ
- *    - ç›‘å¬æ–¹æ”¶åˆ°åè½¬å…¥ LINKED çŠ¶æ€
- * 
- * 2. å¸¸è§„é€šä¿¡æœŸï¼ˆæ™®é€šæ•°æ®å¸§çš„åº”ç­”ï¼‰ï¼š
- *    - é€šçŸ¥ app_msg_send æ¨¡å—"æ•°æ®å¸§å‘é€æˆåŠŸ"
- *    - app_msg_send ä¼šåœæ­¢é‡ä¼ 
- * 
- * æµç¨‹ï¼š
- * 1. å…ˆåˆ¤æ–­å½“å‰çŠ¶æ€å’Œå­é˜¶æ®µï¼ŒåŒºåˆ†æ¡æ‰‹æœŸ vs å¸¸è§„æœŸ
- * 2. æ¡æ‰‹æœŸï¼šæ ¡éªŒæºåœ°å€ï¼Œé€šçŸ¥çŠ¶æ€æœºæ¡æ‰‹å®Œæˆ
- * 3. å¸¸è§„æœŸï¼šé€šçŸ¥å‘é€æ¨¡å— ACK å·²æ”¶åˆ°
- * 4. å‡ä¸éœ€è¦å›å¤
+ * Á÷³Ì£º
+ * 1. Í¨Öª·¢ËÍÄ£¿é ACK ÒÑÊÕµ½
+ * 2. ²»ĞèÒª»Ø¸´
  */
 static frame_handler_ret_t _handle_ask_ack(const proto_frame_t *frame,
                                             proto_frame_t *p_reply_buf,
                                             uint8_t *p_reply_count)
 {
+    (void)frame;
     (void)p_reply_buf;
-    
-    /* æ— éœ€å›å¤ */
+
+    /* ÎŞĞè»Ø¸´ */
     *p_reply_count = 0;
 
-    /* ========== æ¡æ‰‹æœŸ ACK å¤„ç† ========== */
-    node_state_t current_state = app_node_fsm_get_state();
-    
-    if ((current_state == NODE_SCAN_LISTEN)
-        && (app_scan_listen_get_phase() == LISTEN_PHASE_WAIT_ACK))
-    {
-        /* ç›‘å¬æ–¹åœ¨ WAIT_ACK æœŸé—´ç­‰å¾…ä¸Šçº§ï¼ˆæ‰«é¢‘æ–¹ï¼‰çš„æ¡æ‰‹ç¡®è®¤ ACK
-         * 
-         * åœ°å€æ ¡éªŒï¼šACK çš„æºåœ°å€å¿…é¡»æ˜¯ä¹‹å‰æ¡æ‰‹çš„ä¸Šçº§
-         * ï¼ˆbsw_node_id_get_upstream() å·²åœ¨æ”¶ FREQ_PAIR æ—¶å†™å…¥ï¼‰*/
-        uint8_t peer_addr = frame->addr.src;
-        uint8_t upstream_addr = bsw_node_id_get_upstream();
-        
-        if (peer_addr != upstream_addr)
-        {
-            /* ACK ä¸æ˜¯æ¥è‡ªæ¡æ‰‹å¯¹è±¡ï¼Œå¿½ç•¥ */
-            return FRAME_HANDLER_ERR_ADDR_MISMATCH;
-        }
-        
-        /* æ¡æ‰‹å®Œæˆï¼ä¸Šè¡Œé¢‘ç‚¹ä¸åœ°å€å‡å·²å°±ç»ªã€‚
-         * è½ç›˜ç»Ÿä¸€ç”± app_node_fsm_on_ack_received() è´Ÿè´£ï¼ˆå…¨å·¥ç¨‹å”¯ä¸€å‡ºå£ï¼‰ï¼Œ
-         * è¿™é‡Œåªåšåœ°å€æ ¡éªŒå¹¶é€šçŸ¥çŠ¶æ€æœºè¿›å…¥ LINKEDã€‚ */
-        const app_freq_pair_t *p_uplink = app_msg_freq_uplink();
-        app_node_fsm_on_ack_received(p_uplink->f0_hz, p_uplink->f1_hz, s_now_tick);
-        
-        return FRAME_HANDLER_OK;
-    }
-
-    /* ========== å¸¸è§„é€šä¿¡æœŸ ACK å¤„ç† ========== */
-    
-    /* é€šçŸ¥å‘é€æ¨¡å—"ACK æ”¶åˆ°ï¼Œå‘é€æˆåŠŸ" */
+    /* ³£¹æÍ¨ĞÅÆÚ ACK£ºÍ¨Öª·¢ËÍÄ£¿é"ACK ÊÕµ½£¬·¢ËÍ³É¹¦" */
     app_msg_send_notify_ack();
-    
+
     return FRAME_HANDLER_OK;
 }
 
 /**
- * @brief å¤„ç† NACK åº”ç­”
- * @param frame åº”ç­”å¸§
- * @param p_reply_buf å›å¤å¸§ç¼“å†²åŒºï¼ˆæœ¬å‡½æ•°ä¸éœ€è¦å›å¤ï¼‰
- * @param p_reply_count è¾“å‡ºï¼šå›å¤å¸§æ•°é‡
- * @return å¤„ç†ç»“æœ
+ * @brief ´¦Àí NACK Ó¦´ğ
+ * @param frame Ó¦´ğÖ¡
+ * @param p_reply_buf »Ø¸´Ö¡»º³åÇø£¨±¾º¯Êı²»ĞèÒª»Ø¸´£©
+ * @param p_reply_count Êä³ö£º»Ø¸´Ö¡ÊıÁ¿
+ * @return ´¦Àí½á¹û
  * 
  * @details
- * æµç¨‹ï¼š
- * 1. æ”¶åˆ° NACKï¼Œè¯´æ˜å¯¹æ–¹æ¥æ”¶å¤±è´¥ï¼ˆCRCé”™è¯¯ã€åœ°å€ä¸åŒ¹é…ã€ä¼ æ„Ÿå™¨æ•…éšœç­‰ï¼‰
- * 2. é€šçŸ¥ app_msg_send æ¨¡å—"æ”¶åˆ° NACK"
- * 3. app_msg_send ä¼šæ ¹æ®é”™è¯¯ç å†³å®šæ˜¯å¦é‡ä¼ 
- * 4. è½½è·æ ¼å¼ï¼š[err_code(1)]
- * 5. ä¸éœ€è¦å›å¤
+ * Á÷³Ì£º
+ * 1. ÊÕµ½ NACK£¬ËµÃ÷¶Ô·½½ÓÊÕÊ§°Ü£¨CRC´íÎó¡¢µØÖ·²»Æ¥Åä¡¢´«¸ĞÆ÷¹ÊÕÏµÈ£©
+ * 2. Í¨Öª app_msg_send Ä£¿é"ÊÕµ½ NACK"
+ * 3. app_msg_send »á¸ù¾İ´íÎóÂë¾ö¶¨ÊÇ·ñÖØ´«
+ * 4. ÔØºÉ¸ñÊ½£º[err_code(1)]
+ * 5. ²»ĞèÒª»Ø¸´
  */
 static frame_handler_ret_t _handle_ask_nack(const proto_frame_t *frame,
                                              proto_frame_t *p_reply_buf,
@@ -902,35 +864,35 @@ static frame_handler_ret_t _handle_ask_nack(const proto_frame_t *frame,
 {
     (void)p_reply_buf;
     
-    /* æ— éœ€å›å¤ */
+    /* ÎŞĞè»Ø¸´ */
     *p_reply_count = 0;
     
-    /* NACK ä¸æºå¸¦é”™è¯¯ç ï¼ˆpayload_len = 0ï¼‰ï¼Œç›´æ¥é€šçŸ¥å‘é€æ¨¡å— */
+    /* NACK ²»Ğ¯´ø´íÎóÂë£¨payload_len = 0£©£¬Ö±½ÓÍ¨Öª·¢ËÍÄ£¿é */
     app_msg_send_notify_nack();
     
     return FRAME_HANDLER_OK;
 }
 
 /**
- * @brief å¤„ç†é‡ä¼ è¯·æ±‚ï¼ˆRETRY_REQï¼‰
- * @param frame åº”ç­”å¸§
- * @param p_reply_buf å›å¤å¸§ç¼“å†²åŒºï¼ˆæœ¬å‡½æ•°ä¸éœ€è¦å›å¤ï¼‰
- * @param p_reply_count è¾“å‡ºï¼šå›å¤å¸§æ•°é‡
- * @return å¤„ç†ç»“æœ
+ * @brief ´¦ÀíÖØ´«ÇëÇó£¨RETRY_REQ£©
+ * @param frame Ó¦´ğÖ¡
+ * @param p_reply_buf »Ø¸´Ö¡»º³åÇø£¨±¾º¯Êı²»ĞèÒª»Ø¸´£©
+ * @param p_reply_count Êä³ö£º»Ø¸´Ö¡ÊıÁ¿
+ * @return ´¦Àí½á¹û
  * 
  * @details
- * å¾…å®ç°ï¼šæ”¶åˆ° RETRY_REQï¼Œè¯´æ˜å¯¹æ–¹æ²¡æ”¶åˆ°æˆ‘ä»¬çš„å¸§ï¼Œè¯·æ±‚é‡ä¼ 
- * ä¸éœ€è¦å›å¤ï¼Œåªéœ€è¦è§¦å‘é‡ä¼ é€»è¾‘
+ * ´ıÊµÏÖ£ºÊÕµ½ RETRY_REQ£¬ËµÃ÷¶Ô·½Ã»ÊÕµ½ÎÒÃÇµÄÖ¡£¬ÇëÇóÖØ´«
+ * ²»ĞèÒª»Ø¸´£¬Ö»ĞèÒª´¥·¢ÖØ´«Âß¼­
  */
 /**
- * @brief æŠŠå¸¦ä¼ è¾“è¯¯å·®çš„é¢‘ç‚¹å½’ä¸€åˆ°é¢‘ç‚¹è¡¨å†…çš„æ ‡å‡†å€¼
- * @param rx_hz å¸§é‡Œæ”¶åˆ°çš„é¢‘ç‚¹ï¼ˆå¯èƒ½å› å¹²æ‰°åç§»ï¼Œå¦‚ 1020Hzï¼‰
- * @param[out] p_out_hz å½’ä¸€åçš„æ ‡å‡†é¢‘ç‚¹ï¼ˆå¦‚ 1025Hzï¼‰
- * @return true = åœ¨è¡¨å†…å®¹å·®èŒƒå›´å†…ï¼Œfalse = è¶…å‡ºå®¹å·®ï¼ˆæ— æ•ˆé¢‘ç‚¹ï¼‰
+ * @brief °Ñ´ø´«ÊäÎó²îµÄÆµµã¹éÒ»µ½Æµµã±íÄÚµÄ±ê×¼Öµ
+ * @param rx_hz Ö¡ÀïÊÕµ½µÄÆµµã£¨¿ÉÄÜÒò¸ÉÈÅÆ«ÒÆ£¬Èç 1020Hz£©
+ * @param[out] p_out_hz ¹éÒ»ºóµÄ±ê×¼Æµµã£¨Èç 1025Hz£©
+ * @return true = ÔÚ±íÄÚÈİ²î·¶Î§ÄÚ£¬false = ³¬³öÈİ²î£¨ÎŞĞ§Æµµã£©
  *
- * @details å¤ç”¨ç›‘å¬å†³é€‰ç”¨çš„åŒä¸€å¥—å®¹å·®é€»è¾‘ï¼ˆapp_msg_freq_to_index å†…å«
- *          Â±APP_MSG_FREQ_TOLERANCE å®¹å·® + å››èˆäº”å…¥ï¼‰ï¼Œä¿è¯â€œèƒ½æ”¶ä¸‹çš„é¢‘ç‚¹â€
- *          ä¸â€œèƒ½å†³é€‰å‡ºçš„é¢‘ç‚¹â€åˆ¤å®šæ ‡å‡†å®Œå…¨ä¸€è‡´ï¼Œä¸å¼•å…¥ç¬¬äºŒä»½å®¹å·®çœŸç›¸ã€‚
+ * @details ¸´ÓÃ¼àÌı¾öÑ¡ÓÃµÄÍ¬Ò»Ì×Èİ²îÂß¼­£¨app_msg_freq_to_index ÄÚº¬
+ *          ¡ÀAPP_MSG_FREQ_TOLERANCE Èİ²î + ËÄÉáÎåÈë£©£¬±£Ö¤¡°ÄÜÊÕÏÂµÄÆµµã¡±
+ *          Óë¡°ÄÜ¾öÑ¡³öµÄÆµµã¡±ÅĞ¶¨±ê×¼ÍêÈ«Ò»ÖÂ£¬²»ÒıÈëµÚ¶ş·İÈİ²îÕæÏà¡£
  */
 static bool _normalize_freq(uint16_t rx_hz, uint16_t *p_out_hz)
 {
@@ -946,46 +908,46 @@ static bool _normalize_freq(uint16_t rx_hz, uint16_t *p_out_hz)
 }
 
 /**
- * @brief å¤„ç†é¢‘ç‚¹ç¡®è®¤å¸§ï¼ˆFREQ_PAIRï¼‰- ä»…æœåŠ¡ NODE_LINKED
- * @param frame æ¥æ”¶åˆ°çš„å¸§
- * @param p_reply_buf å›å¤å¸§ç¼“å†²åŒºï¼ˆæœ¬å‡½æ•°ä¸å›å¤ï¼Œä»…ä¸ºå‡½æ•°è¡¨ç­¾åç»Ÿä¸€è€Œä¿ç•™ï¼‰
- * @param p_reply_count å›å¤å¸§æ•°é‡ï¼ˆæ’ä¸º 0ï¼‰
- * @return å¤„ç†ç»“æœ
+ * @brief ´¦ÀíÆµµãÈ·ÈÏÖ¡£¨FREQ_PAIR£©- ½ö·şÎñ NODE_LINKED
+ * @param frame ½ÓÊÕµ½µÄÖ¡
+ * @param p_reply_buf »Ø¸´Ö¡»º³åÇø£¨±¾º¯Êı²»»Ø¸´£¬½öÎªº¯Êı±íÇ©ÃûÍ³Ò»¶ø±£Áô£©
+ * @param p_reply_count »Ø¸´Ö¡ÊıÁ¿£¨ºãÎª 0£©
+ * @return ´¦Àí½á¹û
  * 
- * @design æ ¡éªŒé¡ºåºï¼ˆä»»ä¸€æ­¥ä¸è¿‡å³ä¸¢å¸§ï¼Œä¸åšä»»ä½•å†™å…¥ï¼‰ï¼š
- * 1. è½½è·é•¿åº¦ == 4ï¼ˆf0_hz(2) + f1_hz(2)ï¼Œå°ç«¯ï¼‰
- * 2. SRC æ˜¯è¡¨å†…å•æ’­åœ°å€ï¼ˆ0x0~0xEï¼‰ä¸”éæœ¬æœºï¼›å¹¿æ’­åœ°å€ 0xF åªå…è®¸å‡ºç°åœ¨ DST
- * 3. é¢‘ç‚¹å½’ä¸€ï¼šæŠŠä¼ è¾“è¯¯å·®æ¶ˆé™¤æˆè¡¨å†…æ ‡å‡†å€¼ï¼Œåç»­æ¯”è¾ƒä¸€å¾‹ç”¨æ ‡å‡†å€¼
- * 4. çŠ¶æ€é—¨ç¦ï¼šåªå—ç† NODE_LINKEDã€‚æ¡æ‰‹æœŸï¼ˆNODE_SCAN / NODE_SCAN_LISTENï¼‰çš„
- *    FREQ_PAIR ç”± app_scan / app_scan_listen åœ¨å„è‡ªå­é˜¶æ®µå†…è”æ”¶å¸§å¤„ç†ï¼Œ
- *    ä¸èµ°æœ¬å‡½æ•°ï¼ˆå®ƒä»¬è¦ç›´æ¥æ“ä½œè‡ªå·±çš„æ¡æ‰‹ä¸Šä¸‹æ–‡ä¸å‘å¸§æ”¶å°¾è®¡æ—¶ï¼‰
- * 5. æ–¹å‘æ ¡éªŒ + é¢‘å¯¹ä¸€è‡´æ€§æ ¡éªŒï¼ˆåœ°å€è¶Šå°è¶Šé äº•ä¸Šï¼‰ï¼š
- *    - peer > æœ¬æœºï¼ˆä¸‹çº§ï¼‰ï¼šæœ¬æœºé¡»å…è®¸æœ‰ä¸‹çº§ï¼Œä¸”å½’ä¸€åçš„é¢‘å¯¹å¿…é¡»ä¸æœ¬æœº
- *      å·²é”å®šçš„ä¸‹è¡Œé¢‘å¯¹å®Œå…¨ä¸€è‡´ â†’ åˆ·æ–°ä¸‹çº§åœ°å€
- *    - peer < æœ¬æœºï¼ˆä¸Šçº§ï¼‰ï¼šæœ¬æœºé¡»æœ‰ä¸Šçº§ï¼Œä¸”é¢‘å¯¹å¿…é¡»ä¸å·²é”å®šçš„ä¸Šè¡Œé¢‘å¯¹
- *      å®Œå…¨ä¸€è‡´ â†’ åˆ·æ–°ä¸Šçº§åœ°å€
- *    ä¸ºä»€ä¹ˆæ˜¯â€œæ¯”å¯¹â€è€Œä¸æ˜¯â€œè¦†ç›–â€ï¼šLINKED æœŸé—´é¢‘å¯¹æ˜¯è§£è°ƒå™¨çš„è°ƒè°ä¾æ®ï¼Œ
- *    ä»»ä½•ä¸€å¸§æ‚æ•£é¢‘å¯¹éƒ½ä¸å…è®¸é™é»˜æ”¹å†™å®ƒï¼›é¢‘å¯¹åŒ¹é…æœ¬èº«å°±æ˜¯è®¤é¢†å‡­è¯ã€‚
- *    æ¢é¢‘å¿…é¡»èµ°æ˜¾å¼æ§åˆ¶å‘½ä»¤ï¼Œä¸èƒ½ç”± ASK_FREQ_PAIR éšå¼å®Œæˆã€‚
- * 6. ä¸å›å¤ï¼šé¿å…æ€»çº¿å¾€å¤ï¼›å›å¤åªå‘ç”Ÿåœ¨æ¡æ‰‹å†…è”é€šé“
+ * @design Ğ£ÑéË³Ğò£¨ÈÎÒ»²½²»¹ı¼´¶ªÖ¡£¬²»×öÈÎºÎĞ´Èë£©£º
+ * 1. ÔØºÉ³¤¶È == 4£¨f0_hz(2) + f1_hz(2)£¬Ğ¡¶Ë£©
+ * 2. SRC ÊÇ±íÄÚµ¥²¥µØÖ·£¨0x0~0xE£©ÇÒ·Ç±¾»ú£»¹ã²¥µØÖ· 0xF Ö»ÔÊĞí³öÏÖÔÚ DST
+ * 3. Æµµã¹éÒ»£º°Ñ´«ÊäÎó²îÏû³ı³É±íÄÚ±ê×¼Öµ£¬ºóĞø±È½ÏÒ»ÂÉÓÃ±ê×¼Öµ
+ * 4. ×´Ì¬ÃÅ½û£ºÖ»ÊÜÀí NODE_LINKED¡£ÎÕÊÖÆÚ£¨NODE_SCAN / NODE_SCAN_LISTEN£©µÄ
+ *    FREQ_PAIR ÓÉ app_scan / app_scan_listen ÔÚ¸÷×Ô×Ó½×¶ÎÄÚÁªÊÕÖ¡´¦Àí£¬
+ *    ²»×ß±¾º¯Êı£¨ËüÃÇÒªÖ±½Ó²Ù×÷×Ô¼ºµÄÎÕÊÖÉÏÏÂÎÄÓë·¢Ö¡ÊÕÎ²¼ÆÊ±£©
+ * 5. ·½ÏòĞ£Ñé + Æµ¶ÔÒ»ÖÂĞÔĞ£Ñé£¨µØÖ·Ô½Ğ¡Ô½¿¿¾®ÉÏ£©£º
+ *    - peer > ±¾»ú£¨ÏÂ¼¶£©£º±¾»úĞëÔÊĞíÓĞÏÂ¼¶£¬ÇÒ¹éÒ»ºóµÄÆµ¶Ô±ØĞëÓë±¾»ú
+ *      ÒÑËø¶¨µÄÏÂĞĞÆµ¶ÔÍêÈ«Ò»ÖÂ ¡ú Ë¢ĞÂÏÂ¼¶µØÖ·
+ *    - peer < ±¾»ú£¨ÉÏ¼¶£©£º±¾»úĞëÓĞÉÏ¼¶£¬ÇÒÆµ¶Ô±ØĞëÓëÒÑËø¶¨µÄÉÏĞĞÆµ¶Ô
+ *      ÍêÈ«Ò»ÖÂ ¡ú Ë¢ĞÂÉÏ¼¶µØÖ·
+ *    ÎªÊ²Ã´ÊÇ¡°±È¶Ô¡±¶ø²»ÊÇ¡°¸²¸Ç¡±£ºLINKED ÆÚ¼äÆµ¶ÔÊÇ½âµ÷Æ÷µÄµ÷Ğ³ÒÀ¾İ£¬
+ *    ÈÎºÎÒ»Ö¡ÔÓÉ¢Æµ¶Ô¶¼²»ÔÊĞí¾²Ä¬¸ÄĞ´Ëü£»Æµ¶ÔÆ¥Åä±¾Éí¾ÍÊÇÈÏÁìÆ¾Ö¤¡£
+ *    »»Æµ±ØĞë×ßÏÔÊ½¿ØÖÆÃüÁî£¬²»ÄÜÓÉ ASK_FREQ_PAIR ÒşÊ½Íê³É¡£
+ * 6. ²»»Ø¸´£º±ÜÃâ×ÜÏßÍù¸´£»»Ø¸´Ö»·¢ÉúÔÚÎÕÊÖÄÚÁªÍ¨µÀ
  *
- * @note æ ¡éªŒé€šè¿‡åç”±å°¾éƒ¨çš„ app_node_fsm_on_freq_pair_received() åˆ·æ–°æ´»åŠ¨æ–¹å‘å¹¶è½ç›˜
+ * @note Ğ£ÑéÍ¨¹ıºóÓÉÎ²²¿µÄ app_node_fsm_on_freq_pair_received() Ë¢ĞÂ»î¶¯·½Ïò²¢ÂäÅÌ
  */
 static frame_handler_ret_t _handle_ask_freq_pair(const proto_frame_t *frame,
                                                   proto_frame_t *p_reply_buf,
                                                   uint8_t *p_reply_count)
 {
-    /* æœ¬å¸§ä¸€å¾‹ä¸å›å¤ï¼šLINKED æœŸé¢‘ç‚¹ä¸åœ°å€å·²åå•†å®Œæˆï¼Œåªåšä¸€è‡´æ€§ç¡®è®¤ä¸åœ°å€åˆ·æ–° */
+    /* ±¾Ö¡Ò»ÂÉ²»»Ø¸´£ºLINKED ÆÚÆµµãÓëµØÖ·ÒÑĞ­ÉÌÍê³É£¬Ö»×öÒ»ÖÂĞÔÈ·ÈÏÓëµØÖ·Ë¢ĞÂ */
     *p_reply_count = 0;
 
-    /* 1. è½½è·é•¿åº¦æ ¡éªŒï¼šå¿…é¡»æ­£å¥½ 4 å­—èŠ‚ï¼ˆf0_hz(2) + f1_hz(2)ï¼‰ */
+    /* 1. ÔØºÉ³¤¶ÈĞ£Ñé£º±ØĞëÕıºÃ 4 ×Ö½Ú£¨f0_hz(2) + f1_hz(2)£© */
     if (frame->payload_len != APP_FRAME_FREQ_PAIR_PAYLOAD_SIZE)
     {
         return FRAME_HANDLER_ERR_PARAM;
     }
 
-    /* 2. æºåœ°å€æ ¡éªŒï¼šSRC å¿…é¡»æ˜¯åœ°å€è¡¨å†…çš„å•æ’­åœ°å€ï¼ˆ0x0~0xEï¼‰ã€‚
-     *    å¹¿æ’­åœ°å€ 0xF åªå…è®¸å‡ºç°åœ¨ DSTï¼›æœ¬æœºåœ°å€æœªåˆå§‹åŒ–ï¼ˆ0xFFï¼‰æ—¶ä¸€å¾‹æ‹’æ”¶ */
+    /* 2. Ô´µØÖ·Ğ£Ñé£ºSRC ±ØĞëÊÇµØÖ·±íÄÚµÄµ¥²¥µØÖ·£¨0x0~0xE£©¡£
+     *    ¹ã²¥µØÖ· 0xF Ö»ÔÊĞí³öÏÖÔÚ DST£»±¾»úµØÖ·Î´³õÊ¼»¯£¨0xFF£©Ê±Ò»ÂÉ¾ÜÊÕ */
     uint8_t peer_addr  = frame->addr.src;
     uint8_t local_addr = bsw_node_id_get();
 
@@ -995,11 +957,11 @@ static frame_handler_ret_t _handle_ask_freq_pair(const proto_frame_t *frame,
     }
     if (peer_addr == local_addr)
     {
-        return FRAME_HANDLER_ERR_ADDR_MISMATCH;  /* è‡ªç¯å¸§ */
+        return FRAME_HANDLER_ERR_ADDR_MISMATCH;  /* ×Ô»·Ö¡ */
     }
 
-    /* 3. é¢‘ç‚¹å½’ä¸€ï¼šå°ç«¯è§£æåå…ˆæ¶ˆé™¤ä¼ è¾“è¯¯å·®ï¼ˆå¦‚ 1020Hz â†’ 1025Hzï¼‰ï¼Œ
-     *    åç»­æ¯”è¾ƒä¸å­˜å‚¨ä¸€å¾‹ç”¨è¡¨å†…æ ‡å‡†å€¼ */
+    /* 3. Æµµã¹éÒ»£ºĞ¡¶Ë½âÎöºóÏÈÏû³ı´«ÊäÎó²î£¨Èç 1020Hz ¡ú 1025Hz£©£¬
+     *    ºóĞø±È½ÏÓë´æ´¢Ò»ÂÉÓÃ±íÄÚ±ê×¼Öµ */
     uint16_t rx_f0 = (uint16_t)((frame->payload[1] << 8) | frame->payload[0]);
     uint16_t rx_f1 = (uint16_t)((frame->payload[3] << 8) | frame->payload[2]);
     uint16_t f0_hz = APP_FREQ_NOT_LOCKED;
@@ -1007,79 +969,81 @@ static frame_handler_ret_t _handle_ask_freq_pair(const proto_frame_t *frame,
 
     if (!_normalize_freq(rx_f0, &f0_hz) || !_normalize_freq(rx_f1, &f1_hz))
     {
-        return FRAME_HANDLER_ERR_PARAM;  /* é¢‘ç‚¹è¶…å‡ºå®¹å·®ï¼Œä¸åœ¨é¢‘ç‚¹è¡¨å†… */
+        return FRAME_HANDLER_ERR_PARAM;  /* Æµµã³¬³öÈİ²î£¬²»ÔÚÆµµã±íÄÚ */
     }
 
-    /* 4. æ–¹å‘æ ¡éªŒ + é¢‘ç‚¹æ ¡éªŒï¼šåœ°å€è¶Šå°è¶Šé äº•ä¸Šï¼ˆä¸Šçº§åœ°å€ < ä¸‹çº§åœ°å€ï¼‰ */
+    /* 4. ·½ÏòĞ£Ñé + ÆµµãĞ£Ñé£ºµØÖ·Ô½Ğ¡Ô½¿¿¾®ÉÏ£¨ÉÏ¼¶µØÖ· < ÏÂ¼¶µØÖ·£© */
     node_state_t current_state = app_node_fsm_get_state();
     
     if (current_state == NODE_SCAN_LISTEN)
     {
-        /* SCAN_LISTEN å«æ¡æ‰‹å­é˜¶æ®µï¼ˆåŸ NODE_PRE_LINKED å·²æŠ˜å è¿›æ¥ï¼‰ï¼š
-         * åªæœ‰ LISTEN_PHASE_WAIT_ACK æ‰æ¥æ”¶ä¸Šçº§ FREQ_PAIRã€‚
-         * å…¶ä»–é˜¶æ®µæœ¬æœºè¦ä¹ˆåœ¨æ‰«é¢‘ã€è¦ä¹ˆåœ¨é¿è®©ã€è¦ä¹ˆæ­£åœ¨å‘ 1010ï¼Œ
-         * æ­¤æ—¶æ”¶åˆ°çš„é¢‘å¯¹å¸§ä¸æœ¬è½®æ¡æ‰‹æ— å…³ï¼Œä¸€å¾‹æ‹’ç»ã€‚*/
+        /* SCAN_LISTEN º¬ÎÕÊÖ×Ó½×¶Î£¨Ô­ NODE_PRE_LINKED ÒÑÕÛµş½øÀ´£©£º
+         * Ö»ÓĞ LISTEN_PHASE_WAIT_ASK_FREQ_PAIR ²Å½ÓÊÕÉÏ¼¶ FREQ_PAIR¡£
+         * ÆäËû½×¶Î±¾»úÒªÃ´ÔÚÉ¨Æµ¡¢ÒªÃ´ÔÚ±ÜÈÃ¡¢ÒªÃ´ÕıÔÚ·¢ 1010£¬
+         * ´ËÊ±ÊÕµ½µÄÆµ¶ÔÖ¡Óë±¾ÂÖÎÕÊÖÎŞ¹Ø£¬Ò»ÂÉ¾Ü¾ø¡£*/
         listen_phase_t phase = app_scan_listen_get_phase();
-        if (phase != LISTEN_PHASE_WAIT_ACK)
+        if (phase != LISTEN_PHASE_WAIT_ASK_FREQ_PAIR)
         {
-            return FRAME_HANDLER_ERR_ADDR_MISMATCH;  /* å½“å‰å­é˜¶æ®µä¸æ¥æ”¶ FREQ_PAIR */
+            return FRAME_HANDLER_ERR_ADDR_MISMATCH;  /* µ±Ç°×Ó½×¶Î²»½ÓÊÕ FREQ_PAIR */
         }
 
-        /* æ–¹å‘æ ¡éªŒï¼šé¦–å¸§ç”±æ‰«é¢‘æ–¹ï¼ˆä¸Šçº§ï¼‰å‘å‡ºï¼Œç›‘å¬æ–¹ï¼ˆä¸‹çº§ï¼‰æ”¶åˆ°æ—¶
-         * SRC å¿…é¡»æ¯”æœ¬æœºåœ°å€å°ï¼Œå¦åˆ™ä¸æ˜¯å‘ç»™æœ¬æœºæ–¹å‘çš„å¸§ */
+        /* ·½ÏòĞ£Ñé£ºÊ×Ö¡ÓÉÉ¨Æµ·½£¨ÉÏ¼¶£©·¢³ö£¬¼àÌı·½£¨ÏÂ¼¶£©ÊÕµ½Ê±
+         * SRC ±ØĞë±È±¾»úµØÖ·Ğ¡£¬·ñÔò²»ÊÇ·¢¸ø±¾»ú·½ÏòµÄÖ¡ */
         if (peer_addr >= local_addr)
         {
             return FRAME_HANDLER_ERR_ADDR_MISMATCH;
         }
 
-        /* è¢«åŠ¨ç›‘å¬æ–¹å†³é€‰å‡ºé¢‘ç‚¹åï¼ŒæœŸæœ›ä¸ä¸Šçº§å¹¿æ’­çš„é¢‘å¯¹ä¸€è‡´ã€‚
-         * æ¯”è¾ƒç”¨å½’ä¸€åçš„æ ‡å‡†å€¼ï¼šä¼ è¾“è¯¯å·®ï¼ˆå¦‚ 1020Hzâ†’1025Hzï¼‰å·²åœ¨å…¥å£æ¶ˆåŒ–ã€‚
-         * é¢‘å¯¹åŒ¹é…æœ¬èº«å°±æ˜¯å¯»å€æ‰‹æ®µï¼šæ¡æ‰‹å¸§æ˜¯å¹¿æ’­ï¼Œåªæœ‰é¢‘ç‚¹å¯¹å¾—ä¸Šçš„èŠ‚ç‚¹æ‰è®¤é¢†ã€‚*/
+        /* ±»¶¯¼àÌı·½¾öÑ¡³öÆµµãºó£¬ÆÚÍûÓëÉÏ¼¶¹ã²¥µÄÆµ¶ÔÒ»ÖÂ¡£
+         * ±È½ÏÓÃ¹éÒ»ºóµÄ±ê×¼Öµ£º´«ÊäÎó²î£¨Èç 1020Hz¡ú1025Hz£©ÒÑÔÚÈë¿ÚÏû»¯¡£
+         * Æµ¶ÔÆ¥Åä±¾Éí¾ÍÊÇÑ°Ö·ÊÖ¶Î£ºÎÕÊÖÖ¡ÊÇ¹ã²¥£¬Ö»ÓĞÆµµã¶ÔµÃÉÏµÄ½Úµã²ÅÈÏÁì¡£*/
         const app_freq_pair_t *p_uplink = app_msg_freq_uplink();
         if (p_uplink->f0_hz != f0_hz || p_uplink->f1_hz != f1_hz)
         {
-            return FRAME_HANDLER_ERR_PARAM;  /* é¢‘ç‚¹ä¸åŒ¹é…ï¼Œéå½“å‰ä¼šè¯çš„å¸§ */
+            return FRAME_HANDLER_ERR_PARAM;  /* Æµµã²»Æ¥Åä£¬·Çµ±Ç°»á»°µÄÖ¡ */
         }
         bsw_node_id_set_upstream(peer_addr);
-        
-        /* æ³¨ï¼šä¸åœ¨æ­¤å¤„ä¿å­˜ï¼ç›‘å¬æ–¹æ¡æ‰‹è¿˜æœªå®Œæˆï¼Œéœ€è¦ç­‰å¾…ä¸Šçº§çš„ ACK ç¡®è®¤ */
+
+        /* ×¢£º²»ÔÚ´Ë´¦ÂäÅÌ£¡¼àÌı·½ÂäÅÌÓÉ app_node_fsm_on_freq_pair_received() µÄ
+         * NODE_SCAN_LISTEN ·ÖÖ§Í³Ò»Íê³É£¨»Ø´« FREQ_PAIR ¼´ÊÓÎªÎÕÊÖÍê³É£©¡£ */
     }
     else if (current_state == NODE_SCAN)
     {
-        /* SCANï¼ˆå«ç­‰å¾…å›åº”å­é˜¶æ®µï¼‰ï¼šæœ¬æœºåœ¨æ‰«é¢‘ï¼Œåªåœ¨ ACK_SENT é˜¶æ®µæ”¶ä¸‹çº§çš„ FREQ_PAIR å›å¤
-         * SCAN_PHASE_SWEEP     : æ­£åœ¨å‘å°„ï¼Œå¿½ç•¥æ¥æ”¶
-         * SCAN_PHASE_WAIT_REPLY: ç­‰å¾…ä¸‹çº§çš„ 1010 å›åº”ï¼ˆADC æ£€æµ‹ï¼Œä¸æ˜¯å¸§æ¥æ”¶ï¼‰
-         * SCAN_PHASE_ACK_SENT  : å·²å‘ ASK_FREQ_PAIR ç¡®è®¤ï¼Œç°åœ¨ç­‰ä¸‹çº§çš„ FREQ_PAIR å›å¤ */
+        /* SCAN£¨º¬µÈ´ı»ØÓ¦×Ó½×¶Î£©£º±¾»úÔÚÉ¨Æµ£¬Ö»ÔÚ WAIT_FREQ_PAIR ½×¶ÎÊÕÏÂ¼¶µÄ FREQ_PAIR »Ø¸´
+         * SCAN_PHASE_SWEEP           : ÕıÔÚ·¢Éä£¬ºöÂÔ½ÓÊÕ
+         * SCAN_PHASE_WAIT_REPLY      : µÈ´ıÏÂ¼¶µÄ 1010 »ØÓ¦£¨ADC ¼ì²â£¬²»ÊÇÖ¡½ÓÊÕ£©
+         * SCAN_PHASE_SEND_ASK_FREQ_PAIR: ÉĞÎ´·¢³ö/ÕıÔÚ·¢ ASK_FREQ_PAIR£¬»¹Ã»¿ª½âµ÷ÊÕ
+         * SCAN_PHASE_WAIT_FREQ_PAIR  : ÒÑ·¢ ASK_FREQ_PAIR È·ÈÏ£¬ÏÖÔÚµÈÏÂ¼¶µÄ FREQ_PAIR »Ø¸´ */
         scan_phase_t phase = app_scan_get_phase();
-        if (phase != SCAN_PHASE_ACK_SENT)
+        if (phase != SCAN_PHASE_WAIT_FREQ_PAIR)
         {
-            return FRAME_HANDLER_ERR_ADDR_MISMATCH;  /* å½“å‰å­é˜¶æ®µä¸æ¥æ”¶ FREQ_PAIR */
+            return FRAME_HANDLER_ERR_ADDR_MISMATCH;  /* µ±Ç°×Ó½×¶Î²»½ÓÊÕ FREQ_PAIR */
         }
 
-        /* æ–¹å‘æ ¡éªŒï¼šå›å¤æ–¹æ˜¯ä¸‹çº§ï¼ŒSRC å¿…é¡»æ¯”æœ¬æœºåœ°å€å¤§ */
+        /* ·½ÏòĞ£Ñé£º»Ø¸´·½ÊÇÏÂ¼¶£¬SRC ±ØĞë±È±¾»úµØÖ·´ó */
         if (peer_addr <= local_addr)
         {
             return FRAME_HANDLER_ERR_ADDR_MISMATCH;
         }
-        /* é¢‘å¯¹å·²åœ¨ WAIT_REPLY é˜¶æ®µé€šè¿‡ ADC æ£€æµ‹åˆ°å¹¶å†™å…¥å†…å­˜ï¼ˆapp_scan_on_freq_detectedï¼‰ï¼Œ
-         * ç°åœ¨æ¥æ”¶åˆ°ä¸‹çº§çš„ FREQ_PAIR å¸§å›å¤ï¼Œç¡®è®¤æ¡æ‰‹æˆåŠŸã€‚
+        /* Æµ¶ÔÒÑÔÚ WAIT_REPLY ½×¶ÎÍ¨¹ı ADC ¼ì²âµ½²¢Ğ´ÈëÄÚ´æ£¨app_scan_on_freq_detected£©£¬
+         * ÏÖÔÚ½ÓÊÕµ½ÏÂ¼¶µÄ FREQ_PAIR Ö¡»Ø¸´£¬È·ÈÏÎÕÊÖ³É¹¦¡£
          * 
-         * ä¸ºä»€ä¹ˆç°åœ¨è¿˜ä¸èƒ½ä¿å­˜åˆ° Flashï¼š
-         * - app_msg_freq_persist() è¦æ±‚ä¸€æ¬¡æ€§ä¿å­˜ä¸Šè¡Œ+ä¸‹è¡Œ+ä¸¤ä¸ªåœ°å€
-         * - æ¡æ‰‹ä¸­é€”åªæœ‰éƒ¨åˆ†ä¿¡æ¯ï¼ˆè¿™é‡Œåªæœ‰ä¸‹è¡Œé¢‘å¯¹ï¼‰
-         * - å¦‚æœç°åœ¨ persist()ï¼Œä¼šæŠŠä¸Šè¡Œé¢‘å¯¹å†™æˆ APP_FREQ_NOT_LOCKEDï¼ŒæŠ¹æ‰å¯èƒ½ä¹‹å‰
-         *   å·²ä¿å­˜çš„ä¸Šçº§é€šä¿¡é…ç½®
-         * - æ­£ç¡®çš„åšæ³•æ˜¯åªåœ¨åŒå‘æ¡æ‰‹éƒ½å®Œæˆåï¼Œè¿›å…¥ LINKED çŠ¶æ€æ—¶æ‰ç»Ÿä¸€ä¿å­˜
+         * ÎªÊ²Ã´ÏÖÔÚ»¹²»ÄÜ±£´æµ½ Flash£º
+         * - app_msg_freq_persist() ÒªÇóÒ»´ÎĞÔ±£´æÉÏĞĞ+ÏÂĞĞ+Á½¸öµØÖ·
+         * - ÎÕÊÖÖĞÍ¾Ö»ÓĞ²¿·ÖĞÅÏ¢£¨ÕâÀïÖ»ÓĞÏÂĞĞÆµ¶Ô£©
+         * - Èç¹ûÏÖÔÚ persist()£¬»á°ÑÉÏĞĞÆµ¶ÔĞ´³É APP_FREQ_NOT_LOCKED£¬Ä¨µô¿ÉÄÜÖ®Ç°
+         *   ÒÑ±£´æµÄÉÏ¼¶Í¨ĞÅÅäÖÃ
+         * - ÕıÈ·µÄ×ö·¨ÊÇÖ»ÔÚË«ÏòÎÕÊÖ¶¼Íê³Éºó£¬½øÈë LINKED ×´Ì¬Ê±²ÅÍ³Ò»±£´æ
          * 
-         * ç°åœ¨è¦åšçš„å°±æ˜¯è®°å½•ä¸‹çº§åœ°å€ï¼ŒçŠ¶æ€è½¬ç§»äº¤ç”±çŠ¶æ€æœºå¤„ç† */
+         * ÏÖÔÚÒª×öµÄ¾ÍÊÇ¼ÇÂ¼ÏÂ¼¶µØÖ·£¬×´Ì¬×ªÒÆ½»ÓÉ×´Ì¬»ú´¦Àí */
         bsw_node_id_set_downstream(peer_addr);
     }
     else if (current_state == NODE_LINKED)
     {
-        /* LINKEDï¼šå·²é“¾æ¥ï¼Œæ ¹æ®æ–¹å‘æ›´æ–°é¢‘ç‚¹ */
+        /* LINKED£ºÒÑÁ´½Ó£¬¸ù¾İ·½Ïò¸üĞÂÆµµã */
         if (peer_addr > local_addr)
         {
-            /* peer æ˜¯ä¸‹çº§ */
+            /* peer ÊÇÏÂ¼¶ */
             if (!app_node_fsm_has_downlink())
                 return FRAME_HANDLER_ERR_ADDR_MISMATCH;
             if (app_msg_freq_set_downlink(f0_hz, f1_hz) != 0)
@@ -1088,7 +1052,7 @@ static frame_handler_ret_t _handle_ask_freq_pair(const proto_frame_t *frame,
         }
         else
         {
-            /* peer æ˜¯ä¸Šçº§ */
+            /* peer ÊÇÉÏ¼¶ */
             if (!app_node_fsm_has_uplink())
                 return FRAME_HANDLER_ERR_ADDR_MISMATCH;
             if (app_msg_freq_set_uplink(f0_hz, f1_hz) != 0)
@@ -1098,31 +1062,31 @@ static frame_handler_ret_t _handle_ask_freq_pair(const proto_frame_t *frame,
     }
     else
     {
-        return FRAME_HANDLER_ERR_ADDR_MISMATCH;  /* å…¶ä»–çŠ¶æ€æ‹’ç» */
+        return FRAME_HANDLER_ERR_ADDR_MISMATCH;  /* ÆäËû×´Ì¬¾Ü¾ø */
     }
 
-    /* æ˜¯å¦å›å¤ï¼šå®Œå…¨ç”±çŠ¶æ€æœºå½“å‰çŠ¶æ€ï¼ˆå«å­é˜¶æ®µï¼‰å†³å®š
+    /* ÊÇ·ñ»Ø¸´£ºÍêÈ«ÓÉ×´Ì¬»úµ±Ç°×´Ì¬£¨º¬×Ó½×¶Î£©¾ö¶¨
      *
-     * SCAN_LISTEN + LISTEN_PHASE_WAIT_ACK â†’ å›å¤ FREQ_PAIRã€‚æœ¬æœºæ˜¯è¢«åŠ¨ç›‘å¬æ–¹ï¼Œä¸Šçº§æ‰«é¢‘å
-     *               å¹¿æ’­ ASK_FREQ_PAIRï¼Œä½†å®ƒè¿˜ä¸çŸ¥é“æœ¬æœºåœ°å€ï¼Œå¿…é¡»é è¿™å¸§å›ä¼ 
-     *               SRC æ‰èƒ½å®Œæˆå¯»å€ã€‚å›å¤é¢‘å¯¹ç”¨å½’ä¸€åçš„æ ‡å‡†å€¼ã€‚
-     * SCAN_LISTEN + å…¶ä»–å­é˜¶æ®µ â†’ å·²åœ¨ä¸Šæ–¹å…¥å£è¢«æ‹’ï¼ˆåª WAIT_ACK æ¥æ”¶ï¼‰ï¼Œèµ°ä¸åˆ°è¿™é‡Œã€‚
-     * SCAN + ACK_SENT â†’ å›å¤ ACKã€‚æœ¬æœºæ˜¯æ‰«é¢‘æ–¹ï¼Œæ”¶åˆ°ç›‘å¬æ–¹çš„ FREQ_PAIR å›å¤åï¼Œ
-     *               å‘é€ ACK å¸§ä½œä¸ºæœ€ç»ˆæ¡æ‰‹ç¡®è®¤ï¼Œå‘ŠçŸ¥å¯¹æ–¹é“¾æ¥æˆåŠŸã€‚
-     * LINKED / å…¶ä»– â†’ ä¸å›å¤ã€‚æ¡æ‰‹æœŸè¯¥å¸§æ˜¯å¹¿æ’­ï¼Œæ‰€æœ‰ LINKED èŠ‚ç‚¹éƒ½å›å¤ä¼šæ’è½¦ï¼›
-     *               æ­¤æ—¶é¢‘ç‚¹ä¸åœ°å€å·²åå•†å®Œæˆï¼Œæœ¬å‡½æ•°åªåšåˆ·æ–°ã€‚
+     * SCAN_LISTEN + LISTEN_PHASE_WAIT_ASK_FREQ_PAIR ¡ú »Ø¸´ FREQ_PAIR¡£±¾»úÊÇ±»¶¯¼àÌı·½£¬
+     *               ÉÏ¼¶É¨Æµºó¹ã²¥ ASK_FREQ_PAIR£¬µ«Ëü»¹²»ÖªµÀ±¾»úµØÖ·£¬±ØĞë¿¿ÕâÖ¡
+     *               »Ø´« SRC ²ÅÄÜÍê³ÉÑ°Ö·¡£»Ø¸´Æµ¶ÔÓÃ¹éÒ»ºóµÄ±ê×¼Öµ¡£
+     * SCAN_LISTEN + ÆäËû×Ó½×¶Î ¡ú ÒÑÔÚÉÏ·½Èë¿Ú±»¾Ü£¨Ö» WAIT_ASK_FREQ_PAIR ½ÓÊÕ£©£¬×ß²»µ½ÕâÀï¡£
+     * SCAN + WAIT_FREQ_PAIR ¡ú ²»»Ø¸´¡£Èı´ÎÎÕÊÖ¾«¼òºóÉ¨Æµ·½ÊÕµ½ FREQ_PAIR ¼´Íê³É½¨Á´£¬
+     *               ÎŞĞèÔÙ»Ø ACK£»´Ë´¦ÂäÅÌÏÂĞĞ²¢Í¨¸æ app_scan ÖÃ½¨Á´Íê³É±êÖ¾¡£
+     * LINKED / ÆäËû ¡ú ²»»Ø¸´¡£ÎÕÊÖÆÚ¸ÃÖ¡ÊÇ¹ã²¥£¬ËùÓĞ LINKED ½Úµã¶¼»Ø¸´»á×²³µ£»
+     *               ´ËÊ±ÆµµãÓëµØÖ·ÒÑĞ­ÉÌÍê³É£¬±¾º¯ÊıÖ»×öË¢ĞÂ¡£
      */
     if ((app_node_fsm_get_state() == NODE_SCAN_LISTEN)
-        && (app_scan_listen_get_phase() == LISTEN_PHASE_WAIT_ACK))
+        && (app_scan_listen_get_phase() == LISTEN_PHASE_WAIT_ASK_FREQ_PAIR))
     {
         proto_frame_t *p_reply = &p_reply_buf[0];
-        p_reply->addr.dst          = peer_addr;      /* å›ç»™å‘é€æ–¹ */
-        p_reply->addr.src          = local_addr;     /* å¯¹æ–¹é è¿™ä¸ªå­—æ®µå­¦åˆ°æœ¬æœºåœ°å€ */
+        p_reply->addr.dst          = peer_addr;      /* »Ø¸ø·¢ËÍ·½ */
+        p_reply->addr.src          = local_addr;     /* ¶Ô·½¿¿Õâ¸ö×Ö¶ÎÑ§µ½±¾»úµØÖ· */
         p_reply->type_info.type    = PROTO_TYPE_ASK;
         p_reply->type_info.msg_num = PROTO_ASK_FREQ_PAIR;
         p_reply->payload_len       = APP_FRAME_FREQ_PAIR_PAYLOAD_SIZE;
-        /* å›ä¼ å½’ä¸€åçš„æ ‡å‡†é¢‘å¯¹ï¼ˆå°ç«¯ï¼‰ï¼šä¼ è¾“è¯¯å·®å·²åœ¨å…¥å£æ¶ˆåŒ–ï¼Œ
-         * å›æ ‡å‡†å€¼å¯é¿å…æŠŠè¯¯å·®äºŒæ¬¡ä¼ æ’­ç»™æ‰«é¢‘æ–¹ */
+        /* »Ø´«¹éÒ»ºóµÄ±ê×¼Æµ¶Ô£¨Ğ¡¶Ë£©£º´«ÊäÎó²îÒÑÔÚÈë¿ÚÏû»¯£¬
+         * »Ø±ê×¼Öµ¿É±ÜÃâ°ÑÎó²î¶ş´Î´«²¥¸øÉ¨Æµ·½ */
         p_reply->payload[0] = (uint8_t)(f0_hz & 0xFFU);
         p_reply->payload[1] = (uint8_t)(f0_hz >> 8);
         p_reply->payload[2] = (uint8_t)(f1_hz & 0xFFU);
@@ -1131,64 +1095,47 @@ static frame_handler_ret_t _handle_ask_freq_pair(const proto_frame_t *frame,
         *p_reply_count = 1;
     }
     else if ((app_node_fsm_get_state() == NODE_SCAN)
-             && (app_scan_get_phase() == SCAN_PHASE_ACK_SENT))
+             && (app_scan_get_phase() == SCAN_PHASE_WAIT_FREQ_PAIR))
     {
-        /* æ‰«é¢‘æ–¹åœ¨ ACK_SENT é˜¶æ®µæ”¶åˆ°ç›‘å¬æ–¹çš„ FREQ_PAIR å›å¤ï¼Œå›é€ ACK å¸§ç¡®è®¤æ¡æ‰‹æˆåŠŸ
-         * 
-         * æ¡æ‰‹å®Œæˆåä¿å­˜ç­–ç•¥ï¼š
-         * 1. è¿™é‡Œæ ‡è®°è¦å›å¤ ACK
-         * 2. æ¡æ‰‹æœ¬èº«å·²ç»å®Œæˆäº†æ•°æ®æ”¶é›†ï¼ˆé¢‘ç‚¹+åœ°å€ï¼‰
-         * 3. åœ¨è¿™ä¸ªä½ç½®ç«‹å³è°ƒç”¨ persist() æ˜¯å®‰å…¨çš„
-         * 4. å› ä¸ºæ­¤æ—¶ä¸‹è¡Œå®Œæ•´ï¼ˆé¢‘ç‚¹ç”± ADC æ£€æµ‹+åœ°å€ç”±æœ¬å¸§å­¦åˆ°ï¼‰
-         */
-        proto_frame_t *p_reply = &p_reply_buf[0];
-        p_reply->addr.dst          = peer_addr;      /* å•æ’­ç»™ä¸‹çº§ */
-        p_reply->addr.src          = local_addr;
-        p_reply->type_info.type    = PROTO_TYPE_ASK;
-        p_reply->type_info.msg_num = PROTO_ASK_ACK;
-        p_reply->payload_len       = 0;              /* ACK æ— è½½è· */
-
-        *p_reply_count = 1;
-        
-        /* æ‰«é¢‘æ–¹æ¡æ‰‹å®Œæˆï¼Œä¸‹è¡Œå®Œæ•´ï¼Œç«‹å³ä¿å­˜ */
+        /* É¨Æµ·½ÔÚ WAIT_FREQ_PAIR ½×¶ÎÊÕµ½¼àÌı·½µÄ FREQ_PAIR »Ø¸´£¬ÎÕÊÖÊı¾İÊÕ¼¯Íê³É¡£
+         * ÏÂĞĞÆµµãÓÉ WAIT_REPLY ½×¶Î ADC ¼ì²âµ½¡¢µØÖ·ÓÉ±¾Ö¡Ñ§µ½£¬´ËÊ±ÏÂĞĞÍêÕû¡£
+         * Èı´ÎÎÕÊÖ¾«¼ò£º²»ÔÙ»Ø ACK£¬ÂäÅÌ²¢Í¨¸æ app_scan ÖÃ½¨Á´Íê³É±êÖ¾£¬
+         * ÓÉ app_scan ÉÏ±¨ SCAN_EVENT_LINKED Íê³É×ªÒÆ¡£ */
         (void)app_msg_freq_persist();
 
-        /* é€šå‘Š app_scanï¼šACK å·²æ’å…¥å‘é€é˜Ÿåˆ—ã€‚çœŸæ­£çš„ NODE_LINKED è½¬ç§»ç”±
-         * app_scan åœ¨ ACK å‘å®Œï¼ˆè°ƒåˆ¶å™¨å› IDLEï¼‰åä¸ŠæŠ¥ SCAN_EVENT_LINKED è§¦å‘â€”â€”
-         * å› ä¸ºæœ¬å‡½æ•°è¿”å›å _send_frames() æ‰å‘ ACKï¼Œè‹¥åœ¨æ­¤åŒæ­¥è½¬ LINKEDï¼Œ
-         * app_link_enter() ä¼šç«‹åˆ»å¯åŠ¨è§£è°ƒï¼Œä¸æ­£åœ¨å‘é€çš„ ACK æŠ¢æ—¶åºã€‚*/
-        app_scan_on_peer_reply_accepted(s_now_tick);
+        app_scan_on_freq_pair_accepted(s_now_tick);
     }
 
-    /* é€šçŸ¥çŠ¶æ€æœºï¼šé¢‘ç‚¹å·²åˆ·æ–°ï¼ˆä»…åˆ·æ–¹å‘/åœ°å€ï¼‰ã€‚
-     * NODE_SCAN æ’ ACK åçš„ LINKED è½¬ç§»ä¸åœ¨è¿™é‡Œåšï¼Œç”± app_scan åœ¨ ACK å‘å®Œå
-     * ä¸ŠæŠ¥ SCAN_EVENT_LINKED è§¦å‘ï¼›NODE_SCAN_LISTEN çš„ LINKED ç”± ASK_ACK è§¦å‘ã€‚*/
+    /* Í¨Öª×´Ì¬»ú£ºÆµµãÒÑË¢ĞÂ£¨½öË¢·½Ïò/µØÖ·£©¡£
+     * NODE_SCAN µÄ LINKED ×ªÒÆÓÉ app_scan ÔÚÊÕµ½ FREQ_PAIR ºóÉÏ±¨ SCAN_EVENT_LINKED
+     * ´¥·¢£»NODE_SCAN_LISTEN µÄÂäÅÌÓÉ±¾º¯ÊıÏÂ·½¸Ã·ÖÖ§Íê³É£¬LINKED ÓÉ SEND_FREQ_PAIR
+     * ·¢ÍêÉÏ±¨ SCAN_LISTEN_EVENT_LINKED ´¥·¢¡£*/
     app_node_fsm_on_freq_pair_received(peer_addr, s_now_tick);
     
     return FRAME_HANDLER_OK;
 }
 
 
-/* ========== ALARM ç±»å‹å¸§å¤„ç† ========== */
+/* ========== ALARM ÀàĞÍÖ¡´¦Àí ========== */
 
 /**
- * @brief å¤„ç† ALARM ç±»å‹å¸§ - ä½¿ç”¨å‡½æ•°è¡¨æ¨¡å¼
- * @param frame è­¦æŠ¥å¸§
- * @param p_reply_buf å›å¤å¸§ç¼“å†²åŒº
- * @param p_reply_count è¾“å‡ºï¼šå›å¤å¸§æ•°é‡
- * @return å¤„ç†ç»“æœ
+ * @brief ´¦Àí ALARM ÀàĞÍÖ¡ - Ê¹ÓÃº¯Êı±íÄ£Ê½
+ * @param frame ¾¯±¨Ö¡
+ * @param p_reply_buf »Ø¸´Ö¡»º³åÇø
+ * @param p_reply_count Êä³ö£º»Ø¸´Ö¡ÊıÁ¿
+ * @return ´¦Àí½á¹û
  * 
  * @details
- * ä¸ºä»€ä¹ˆç”¨å‡½æ•°è¡¨ï¼š
- * 1. æ·»åŠ æ–° ALARM å­ç±»å‹æ—¶åªéœ€åœ¨è¡¨ä¸­æ·»åŠ ï¼Œæ— éœ€ä¿®æ”¹æ­¤å‡½æ•°
- * 2. æ¯ä¸ªå­ç±»å‹å¤„ç†é€»è¾‘ç‹¬ç«‹ï¼Œä¾¿äºå•å…ƒæµ‹è¯•
- * 3. è¡¨é¡¹é›†ä¸­ç®¡ç†ï¼Œä¾¿äºæŸ¥çœ‹æ‰€æœ‰æ”¯æŒçš„å‘Šè­¦ç±»å‹
+ * ÎªÊ²Ã´ÓÃº¯Êı±í£º
+ * 1. Ìí¼ÓĞÂ ALARM ×ÓÀàĞÍÊ±Ö»ĞèÔÚ±íÖĞÌí¼Ó£¬ÎŞĞèĞŞ¸Ä´Ëº¯Êı
+ * 2. Ã¿¸ö×ÓÀàĞÍ´¦ÀíÂß¼­¶ÀÁ¢£¬±ãÓÚµ¥Ôª²âÊÔ
+ * 3. ±íÏî¼¯ÖĞ¹ÜÀí£¬±ãÓÚ²é¿´ËùÓĞÖ§³ÖµÄ¸æ¾¯ÀàĞÍ
  */
 static frame_handler_ret_t _handle_alarm_frame(const proto_frame_t *frame,
                                                proto_frame_t *p_reply_buf,
                                                uint8_t *p_reply_count)
 {
-    /* åœ¨å¤„ç†è¡¨ä¸­æŸ¥æ‰¾å¯¹åº”çš„å¤„ç†å‡½æ•° */
+    /* ÔÚ´¦Àí±íÖĞ²éÕÒ¶ÔÓ¦µÄ´¦Àíº¯Êı */
     for (size_t i = 0; i < ALARM_HANDLER_TABLE_SIZE; i++)
     {
         if (s_alarm_handler_table[i].msg_num == frame->type_info.msg_num)
@@ -1197,20 +1144,20 @@ static frame_handler_ret_t _handle_alarm_frame(const proto_frame_t *frame,
         }
     }
     
-    /* æœªæ‰¾åˆ°å¯¹åº”çš„å¤„ç†å‡½æ•° */
+    /* Î´ÕÒµ½¶ÔÓ¦µÄ´¦Àíº¯Êı */
     return FRAME_HANDLER_ERR_UNKNOWN_TYPE;
 }
 
 /**
- * @brief å¤„ç†ç”µæ± ä½ç”µå‘Šè­¦
- * @param frame å‘Šè­¦å¸§
- * @param p_reply_buf å›å¤å¸§ç¼“å†²åŒº
- * @param p_reply_count è¾“å‡ºï¼šå›å¤å¸§æ•°é‡
- * @return å¤„ç†ç»“æœ
+ * @brief ´¦Àíµç³ØµÍµç¸æ¾¯
+ * @param frame ¸æ¾¯Ö¡
+ * @param p_reply_buf »Ø¸´Ö¡»º³åÇø
+ * @param p_reply_count Êä³ö£º»Ø¸´Ö¡ÊıÁ¿
+ * @return ´¦Àí½á¹û
  * 
  * @details
- * å¾…å®ç°ï¼šæ”¶åˆ°ç”µæ± ä½ç”µå‘Šè­¦ï¼Œå“åº”å¤„ç†
- * è½½è·æ ¼å¼ï¼š[batt_pct(1)]
+ * ´ıÊµÏÖ£ºÊÕµ½µç³ØµÍµç¸æ¾¯£¬ÏìÓ¦´¦Àí
+ * ÔØºÉ¸ñÊ½£º[batt_pct(1)]
  */
 static frame_handler_ret_t _handle_alarm_low_batt(const proto_frame_t *frame,
                                                    proto_frame_t *p_reply_buf,
@@ -1219,20 +1166,20 @@ static frame_handler_ret_t _handle_alarm_low_batt(const proto_frame_t *frame,
     (void)frame;
     (void)p_reply_buf;
     (void)p_reply_count;
-    /* TODO: å®ç° LOW_BATT å‘Šè­¦å¤„ç† */
+    /* TODO: ÊµÏÖ LOW_BATT ¸æ¾¯´¦Àí */
     return FRAME_HANDLER_OK;
 }
 
 /**
- * @brief å¤„ç†æ¸©åº¦è¶…é™å‘Šè­¦
- * @param frame å‘Šè­¦å¸§
- * @param p_reply_buf å›å¤å¸§ç¼“å†²åŒº
- * @param p_reply_count è¾“å‡ºï¼šå›å¤å¸§æ•°é‡
- * @return å¤„ç†ç»“æœ
+ * @brief ´¦ÀíÎÂ¶È³¬ÏŞ¸æ¾¯
+ * @param frame ¸æ¾¯Ö¡
+ * @param p_reply_buf »Ø¸´Ö¡»º³åÇø
+ * @param p_reply_count Êä³ö£º»Ø¸´Ö¡ÊıÁ¿
+ * @return ´¦Àí½á¹û
  * 
  * @details
- * å¾…å®ç°ï¼šæ”¶åˆ°æ¸©åº¦è¶…é™å‘Šè­¦ï¼Œå“åº”å¤„ç†
- * è½½è·æ ¼å¼ï¼š[current_temp(2)][limit_type(1)]
+ * ´ıÊµÏÖ£ºÊÕµ½ÎÂ¶È³¬ÏŞ¸æ¾¯£¬ÏìÓ¦´¦Àí
+ * ÔØºÉ¸ñÊ½£º[current_temp(2)][limit_type(1)]
  */
 static frame_handler_ret_t _handle_alarm_temp_over(const proto_frame_t *frame,
                                                     proto_frame_t *p_reply_buf,
@@ -1241,20 +1188,20 @@ static frame_handler_ret_t _handle_alarm_temp_over(const proto_frame_t *frame,
     (void)frame;
     (void)p_reply_buf;
     (void)p_reply_count;
-    /* TODO: å®ç° TEMP_OVER å‘Šè­¦å¤„ç† */
+    /* TODO: ÊµÏÖ TEMP_OVER ¸æ¾¯´¦Àí */
     return FRAME_HANDLER_OK;
 }
 
 /**
- * @brief å¤„ç†æ°”å‹è¶…é™å‘Šè­¦
- * @param frame å‘Šè­¦å¸§
- * @param p_reply_buf å›å¤å¸§ç¼“å†²åŒº
- * @param p_reply_count è¾“å‡ºï¼šå›å¤å¸§æ•°é‡
- * @return å¤„ç†ç»“æœ
+ * @brief ´¦ÀíÆøÑ¹³¬ÏŞ¸æ¾¯
+ * @param frame ¸æ¾¯Ö¡
+ * @param p_reply_buf »Ø¸´Ö¡»º³åÇø
+ * @param p_reply_count Êä³ö£º»Ø¸´Ö¡ÊıÁ¿
+ * @return ´¦Àí½á¹û
  * 
  * @details
- * å¾…å®ç°ï¼šæ”¶åˆ°æ°”å‹è¶…é™å‘Šè­¦ï¼Œå“åº”å¤„ç†
- * è½½è·æ ¼å¼ï¼š[current_press(2)][limit_type(1)]
+ * ´ıÊµÏÖ£ºÊÕµ½ÆøÑ¹³¬ÏŞ¸æ¾¯£¬ÏìÓ¦´¦Àí
+ * ÔØºÉ¸ñÊ½£º[current_press(2)][limit_type(1)]
  */
 static frame_handler_ret_t _handle_alarm_press_over(const proto_frame_t *frame,
                                                      proto_frame_t *p_reply_buf,
@@ -1263,20 +1210,20 @@ static frame_handler_ret_t _handle_alarm_press_over(const proto_frame_t *frame,
     (void)frame;
     (void)p_reply_buf;
     (void)p_reply_count;
-    /* TODO: å®ç° PRESS_OVER å‘Šè­¦å¤„ç† */
+    /* TODO: ÊµÏÖ PRESS_OVER ¸æ¾¯´¦Àí */
     return FRAME_HANDLER_OK;
 }
 
 /**
- * @brief å¤„ç†ä¼ æ„Ÿå™¨æ•…éšœå‘Šè­¦
- * @param frame å‘Šè­¦å¸§
- * @param p_reply_buf å›å¤å¸§ç¼“å†²åŒº
- * @param p_reply_count è¾“å‡ºï¼šå›å¤å¸§æ•°é‡
- * @return å¤„ç†ç»“æœ
+ * @brief ´¦Àí´«¸ĞÆ÷¹ÊÕÏ¸æ¾¯
+ * @param frame ¸æ¾¯Ö¡
+ * @param p_reply_buf »Ø¸´Ö¡»º³åÇø
+ * @param p_reply_count Êä³ö£º»Ø¸´Ö¡ÊıÁ¿
+ * @return ´¦Àí½á¹û
  * 
  * @details
- * å¾…å®ç°ï¼šæ”¶åˆ°ä¼ æ„Ÿå™¨æ•…éšœå‘Šè­¦ï¼Œå“åº”å¤„ç†
- * è½½è·æ ¼å¼ï¼š[fault_code(1)][fault_data(2)]
+ * ´ıÊµÏÖ£ºÊÕµ½´«¸ĞÆ÷¹ÊÕÏ¸æ¾¯£¬ÏìÓ¦´¦Àí
+ * ÔØºÉ¸ñÊ½£º[fault_code(1)][fault_data(2)]
  */
 static frame_handler_ret_t _handle_alarm_sensor_fault(const proto_frame_t *frame,
                                                        proto_frame_t *p_reply_buf,
@@ -1285,20 +1232,20 @@ static frame_handler_ret_t _handle_alarm_sensor_fault(const proto_frame_t *frame
     (void)frame;
     (void)p_reply_buf;
     (void)p_reply_count;
-    /* TODO: å®ç° SENSOR_FAULT å‘Šè­¦å¤„ç† */
+    /* TODO: ÊµÏÖ SENSOR_FAULT ¸æ¾¯´¦Àí */
     return FRAME_HANDLER_OK;
 }
 
 /**
- * @brief å¤„ç†é“¾è·¯å¤±è´¥å‘Šè­¦
- * @param frame å‘Šè­¦å¸§
- * @param p_reply_buf å›å¤å¸§ç¼“å†²åŒº
- * @param p_reply_count è¾“å‡ºï¼šå›å¤å¸§æ•°é‡
- * @return å¤„ç†ç»“æœ
+ * @brief ´¦ÀíÁ´Â·Ê§°Ü¸æ¾¯
+ * @param frame ¸æ¾¯Ö¡
+ * @param p_reply_buf »Ø¸´Ö¡»º³åÇø
+ * @param p_reply_count Êä³ö£º»Ø¸´Ö¡ÊıÁ¿
+ * @return ´¦Àí½á¹û
  * 
  * @details
- * å¾…å®ç°ï¼šæ”¶åˆ°é“¾è·¯å¤±è´¥å‘Šè­¦ï¼Œå“åº”å¤„ç†
- * è½½è·æ ¼å¼ï¼š[retry_count(1)]
+ * ´ıÊµÏÖ£ºÊÕµ½Á´Â·Ê§°Ü¸æ¾¯£¬ÏìÓ¦´¦Àí
+ * ÔØºÉ¸ñÊ½£º[retry_count(1)]
  */
 static frame_handler_ret_t _handle_alarm_link_fail(const proto_frame_t *frame,
                                                     proto_frame_t *p_reply_buf,
@@ -1307,25 +1254,25 @@ static frame_handler_ret_t _handle_alarm_link_fail(const proto_frame_t *frame,
     (void)frame;
     (void)p_reply_buf;
     (void)p_reply_count;
-    /* TODO: å®ç° LINK_FAIL å‘Šè­¦å¤„ç† */
+    /* TODO: ÊµÏÖ LINK_FAIL ¸æ¾¯´¦Àí */
     return FRAME_HANDLER_OK;
 }
 
-/* ========== é€šç”¨è¾…åŠ©å‡½æ•° ========== */
+/* ========== Í¨ÓÃ¸¨Öúº¯Êı ========== */
 
 /**
- * @brief åˆ¤æ–­å¸§æ˜¯å¦æ˜¯ ACK/NACK ç¡®è®¤å¸§
- * @param p_frame å¾…åˆ¤æ–­çš„å¸§
- * @return true è¡¨ç¤ºæ˜¯ ACK/NACKï¼Œfalse è¡¨ç¤ºæ˜¯æ™®é€šæ•°æ®å¸§
+ * @brief ÅĞ¶ÏÖ¡ÊÇ·ñÊÇ ACK/NACK È·ÈÏÖ¡
+ * @param p_frame ´ıÅĞ¶ÏµÄÖ¡
+ * @return true ±íÊ¾ÊÇ ACK/NACK£¬false ±íÊ¾ÊÇÆÕÍ¨Êı¾İÖ¡
  * 
  * @details
- * ACK/NACK å¸§ç‰¹å¾ï¼š
- * - ç±»å‹ä¸º PROTO_TYPE_ASK
- * - msg_num ä¸º PROTO_ASK_ACK æˆ– PROTO_ASK_NACK
+ * ACK/NACK Ö¡ÌØÕ÷£º
+ * - ÀàĞÍÎª PROTO_TYPE_ASK
+ * - msg_num Îª PROTO_ASK_ACK »ò PROTO_ASK_NACK
  * 
- * å‘é€ç­–ç•¥çš„åŒºåˆ«ï¼š
- * - ACK/NACKï¼šç›´æ¥å‘é€ï¼Œä¸éœ€è¦ç­‰å¾…å’Œé‡ä¼ ï¼ˆç¡®è®¤å¸§æœ¬èº«ä¸éœ€è¦ç¡®è®¤ï¼‰
- * - å…¶ä»–å¸§ï¼šéœ€è¦ç­‰å¾…å¯¹æ–¹çš„ ACK å’Œè‡ªåŠ¨é‡ä¼ ä¿éšœ
+ * ·¢ËÍ²ßÂÔµÄÇø±ğ£º
+ * - ACK/NACK£ºÖ±½Ó·¢ËÍ£¬²»ĞèÒªµÈ´ıºÍÖØ´«£¨È·ÈÏÖ¡±¾Éí²»ĞèÒªÈ·ÈÏ£©
+ * - ÆäËûÖ¡£ºĞèÒªµÈ´ı¶Ô·½µÄ ACK ºÍ×Ô¶¯ÖØ´«±£ÕÏ
  */
 static bool _is_ack_frame(const proto_frame_t *p_frame)
 {
@@ -1344,15 +1291,15 @@ static bool _is_ack_frame(const proto_frame_t *p_frame)
 }
 
 /**
- * @brief åˆ¤æ–­æ˜¯å¦ä¸ºå»ºé“¾æ¡æ‰‹å›å¤å¸§ï¼ˆASK_FREQ_PAIRï¼‰
- * @param p_frame å¾…åˆ¤æ–­çš„å¸§
- * @return true = æ¡æ‰‹å›å¤å¸§ï¼Œåº”èµ°"å‘å®Œå³èµ°"é€šé“
+ * @brief ÅĞ¶ÏÊÇ·ñÎª½¨Á´ÎÕÊÖ»Ø¸´Ö¡£¨ASK_FREQ_PAIR£©
+ * @param p_frame ´ıÅĞ¶ÏµÄÖ¡
+ * @return true = ÎÕÊÖ»Ø¸´Ö¡£¬Ó¦×ß"·¢Íê¼´×ß"Í¨µÀ
  *
  * @details
- * ä¸ºä»€ä¹ˆæ¡æ‰‹å›å¤å¸§ä¸èƒ½èµ°å¸¦é‡ä¼ çš„é€šé“ï¼š
- * 1. æ‰«é¢‘æ–¹æ”¶åˆ°å›å¤ååªå­¦åœ°å€ã€ä¸å†å› ACKï¼Œæ‰€ä»¥è¿™å¸§æ°¸è¿œç­‰ä¸åˆ°ç¡®è®¤ï¼›
- * 2. èµ° app_msg_send_frame() ä¼šå ç€å‘é€ç¼“å†²åŒºæŒ‰ 5s è¶…æ—¶é‡å‘ 3 æ¬¡ï¼Œ
- *    è€Œæ­¤æ—¶æœ¬èŠ‚ç‚¹å·²ç»è½¬å…¥ LINKED å¼€å§‹æ­£å¸¸ä¸šåŠ¡ï¼Œé‡å‘ä¼šæŒç»­å¹²æ‰°é“¾è·¯ 15 ç§’ã€‚
+ * ÎªÊ²Ã´ÎÕÊÖ»Ø¸´Ö¡²»ÄÜ×ß´øÖØ´«µÄÍ¨µÀ£º
+ * 1. É¨Æµ·½ÊÕµ½»Ø¸´ºóÖ»Ñ§µØÖ·¡¢²»ÔÙ»Ø ACK£¬ËùÒÔÕâÖ¡ÓÀÔ¶µÈ²»µ½È·ÈÏ£»
+ * 2. ×ß app_msg_send_frame() »áÕ¼×Å·¢ËÍ»º³åÇø°´ 5s ³¬Ê±ÖØ·¢ 3 ´Î£¬
+ *    ¶ø´ËÊ±±¾½ÚµãÒÑ¾­×ªÈë LINKED ¿ªÊ¼Õı³£ÒµÎñ£¬ÖØ·¢»á³ÖĞø¸ÉÈÅÁ´Â· 15 Ãë¡£
  */
 static bool _is_handshake_reply_frame(const proto_frame_t *p_frame)
 {
@@ -1366,22 +1313,22 @@ static bool _is_handshake_reply_frame(const proto_frame_t *p_frame)
 }
 
 /**
- * @brief å‘é€å¤šä¸ªå›å¤å¸§ï¼ˆæ™ºèƒ½é€‰æ‹©å‘é€æ–¹å¼ï¼‰
- * @param p_frames å¸§æ•°ç»„
- * @param count å¸§æ•°é‡
- * @return FRAME_HANDLER_OK è¡¨ç¤ºå…¨éƒ¨å‘é€æˆåŠŸ
+ * @brief ·¢ËÍ¶à¸ö»Ø¸´Ö¡£¨ÖÇÄÜÑ¡Ôñ·¢ËÍ·½Ê½£©
+ * @param p_frames Ö¡Êı×é
+ * @param count Ö¡ÊıÁ¿
+ * @return FRAME_HANDLER_OK ±íÊ¾È«²¿·¢ËÍ³É¹¦
  * 
  * @details
- * æ™ºèƒ½å‘é€ç­–ç•¥ï¼š
- * - ACK/NACK å¸§ï¼šè°ƒç”¨ app_msg_send_ack()ï¼ˆç›´æ¥å‘é€ï¼Œæ— éœ€ç­‰å¾…ï¼‰
- * - å…¶ä»–å¸§ï¼ˆæŸ¥è¯¢åº”ç­”ã€æ§åˆ¶åº”ç­”ç­‰ï¼‰ï¼šè°ƒç”¨ app_msg_send_frame()ï¼ˆç­‰å¾… ACKï¼Œè‡ªåŠ¨é‡ä¼ ï¼‰
+ * ÖÇÄÜ·¢ËÍ²ßÂÔ£º
+ * - ACK/NACK Ö¡£ºµ÷ÓÃ app_msg_send_ack()£¨Ö±½Ó·¢ËÍ£¬ÎŞĞèµÈ´ı£©
+ * - ÆäËûÖ¡£¨²éÑ¯Ó¦´ğ¡¢¿ØÖÆÓ¦´ğµÈ£©£ºµ÷ÓÃ app_msg_send_frame()£¨µÈ´ı ACK£¬×Ô¶¯ÖØ´«£©
  * 
- * ä¸ºä»€ä¹ˆåˆ†ç±»ï¼Ÿ
- * 1. ACK/NACK åªæ˜¯ç¡®è®¤æ”¶åˆ°ï¼Œä¸éœ€è¦äºŒæ¬¡ç¡®è®¤ï¼ˆé¿å…æ— é™å¾€å¤ï¼‰
- * 2. æ•°æ®å¸§éœ€è¦å¯¹æ–¹çš„ ACK ç¡®è®¤ï¼Œæ‰èƒ½ç¡®ä¿å¯é ä¼ è¾“ï¼ˆé‡ä¼ ä¿éšœï¼‰
+ * ÎªÊ²Ã´·ÖÀà£¿
+ * 1. ACK/NACK Ö»ÊÇÈ·ÈÏÊÕµ½£¬²»ĞèÒª¶ş´ÎÈ·ÈÏ£¨±ÜÃâÎŞÏŞÍù¸´£©
+ * 2. Êı¾İÖ¡ĞèÒª¶Ô·½µÄ ACK È·ÈÏ£¬²ÅÄÜÈ·±£¿É¿¿´«Êä£¨ÖØ´«±£ÕÏ£©
  * 
- * @note æ”¹è¿›ï¼šç›¸æ¯”æ—§è®¾è®¡ï¼Œæ–°å¢äº† _is_ack_frame() æ¥è¯†åˆ«ç¡®è®¤å¸§ï¼Œ
- *       æ ¹æ®å¸§ç±»å‹è‡ªåŠ¨é€‰æ‹©ä¸åŒçš„å‘é€ç­–ç•¥ï¼Œç»Ÿä¸€åœ¨æ­¤å‡½æ•°å¤„ç†ã€‚
+ * @note ¸Ä½ø£ºÏà±È¾ÉÉè¼Æ£¬ĞÂÔöÁË _is_ack_frame() À´Ê¶±ğÈ·ÈÏÖ¡£¬
+ *       ¸ù¾İÖ¡ÀàĞÍ×Ô¶¯Ñ¡Ôñ²»Í¬µÄ·¢ËÍ²ßÂÔ£¬Í³Ò»ÔÚ´Ëº¯Êı´¦Àí¡£
  */
 static frame_handler_ret_t _send_frames(const proto_frame_t *p_frames, uint8_t count)
 {
@@ -1396,12 +1343,12 @@ static frame_handler_ret_t _send_frames(const proto_frame_t *p_frames, uint8_t c
         
         if (_is_ack_frame(&p_frames[i]) || _is_handshake_reply_frame(&p_frames[i]))
         {
-            /* ACK/NACK ä¸æ¡æ‰‹å›å¤å¸§ï¼šç›´æ¥å‘é€ï¼Œä¸ç­‰å¾…å¯¹æ–¹ç¡®è®¤ */
+            /* ACK/NACK ÓëÎÕÊÖ»Ø¸´Ö¡£ºÖ±½Ó·¢ËÍ£¬²»µÈ´ı¶Ô·½È·ÈÏ */
             send_ret = app_msg_send_ack(&p_frames[i]);
         }
         else
         {
-            /* æ•°æ®å¸§ï¼šéœ€è¦ç­‰å¾… ACK å’Œé‡ä¼ ä¿éšœï¼ˆå†…éƒ¨é»˜è®¤ 5000ms è¶…æ—¶ï¼‰ */
+            /* Êı¾İÖ¡£ºĞèÒªµÈ´ı ACK ºÍÖØ´«±£ÕÏ£¨ÄÚ²¿Ä¬ÈÏ 5000ms ³¬Ê±£© */
             send_ret = app_msg_send_frame(&p_frames[i]);
         }
         
@@ -1415,39 +1362,39 @@ static frame_handler_ret_t _send_frames(const proto_frame_t *p_frames, uint8_t c
 }
 
 /**
- * @brief ç»„è£… ACK å›å¤å¸§ï¼ˆé€šç”¨ï¼‰
- * @param req_frame åŸå§‹è¯·æ±‚å¸§
- * @param p_ack_frame è¾“å‡ºï¼šACK å¸§
+ * @brief ×é×° ACK »Ø¸´Ö¡£¨Í¨ÓÃ£©
+ * @param req_frame Ô­Ê¼ÇëÇóÖ¡
+ * @param p_ack_frame Êä³ö£ºACK Ö¡
  * 
  * @details
- * ACK å¸§æ ¼å¼ï¼š
- * - DST = æ¥æ”¶å¸§çš„ SRCï¼ˆå›å¤ç»™å‘é€æ–¹ï¼‰
- * - SRC = æœ¬æœºåœ°å€
+ * ACK Ö¡¸ñÊ½£º
+ * - DST = ½ÓÊÕÖ¡µÄ SRC£¨»Ø¸´¸ø·¢ËÍ·½£©
+ * - SRC = ±¾»úµØÖ·
  * - TYPE = PROTO_TYPE_ASK
  * - MSG_NUM = PROTO_ASK_ACK
- * - SEQ = æ¥æ”¶å¸§çš„ SEQ
- * - PAYLOAD = æ— 
+ * - SEQ = ½ÓÊÕÖ¡µÄ SEQ
+ * - PAYLOAD = ÎŞ
  * 
- * @note ä¸ºä»€ä¹ˆç›®çš„åœ°å€æ˜¯ req_frame->addr.srcï¼š
- *       ACK å›å¤å¿…é¡»å‘ç»™åŸå§‹å‘é€æ–¹ï¼Œæ— è®ºæ˜¯ä¸Šçº§ã€ä¸‹çº§è¿˜æ˜¯å¹¿æ’­å¸§
+ * @note ÎªÊ²Ã´Ä¿µÄµØÖ·ÊÇ req_frame->addr.src£º
+ *       ACK »Ø¸´±ØĞë·¢¸øÔ­Ê¼·¢ËÍ·½£¬ÎŞÂÛÊÇÉÏ¼¶¡¢ÏÂ¼¶»¹ÊÇ¹ã²¥Ö¡
  */
 static void _make_ack_frame(const proto_frame_t *req_frame, proto_frame_t *p_ack_frame)
 {
-    p_ack_frame->addr.dst = req_frame->addr.src;  /* å›å¤ç»™åŸå§‹å‘é€æ–¹ */
+    p_ack_frame->addr.dst = req_frame->addr.src;  /* »Ø¸´¸øÔ­Ê¼·¢ËÍ·½ */
     p_ack_frame->addr.src = bsw_node_id_get();
     p_ack_frame->type_info.type = PROTO_TYPE_ASK;
     p_ack_frame->type_info.msg_num = PROTO_ASK_ACK;
-    p_ack_frame->payload_len = 0;  /* ACK æ— è½½è· */
+    p_ack_frame->payload_len = 0;  /* ACK ÎŞÔØºÉ */
 }
 
 /**
- * @brief ç»„è£… NACK å›å¤å¸§
- * @param req_frame åŸå§‹è¯·æ±‚å¸§
- * @param err_code é”™è¯¯ç ï¼ˆè§ proto_nack_code_tï¼‰
- * @param p_nack_frame è¾“å‡ºï¼šNACK å¸§
+ * @brief ×é×° NACK »Ø¸´Ö¡
+ * @param req_frame Ô­Ê¼ÇëÇóÖ¡
+ * @param err_code ´íÎóÂë£¨¼û proto_nack_code_t£©
+ * @param p_nack_frame Êä³ö£ºNACK Ö¡
  * 
  * @details
- * NACK å¸§æ ¼å¼ï¼š
+ * NACK Ö¡¸ñÊ½£º
  * - TYPE = PROTO_TYPE_ASK
  * - MSG_NUM = PROTO_ASK_NACK
  * - PAYLOAD[0] = err_code
@@ -1455,9 +1402,9 @@ static void _make_ack_frame(const proto_frame_t *req_frame, proto_frame_t *p_ack
 static void _make_nack_frame(const proto_frame_t *req_frame,
                              proto_frame_t *p_nack_frame)
 {
-    p_nack_frame->addr.dst = req_frame->addr.src;  /* å›å¤ç»™å‘é€æ–¹ */
+    p_nack_frame->addr.dst = req_frame->addr.src;  /* »Ø¸´¸ø·¢ËÍ·½ */
     p_nack_frame->addr.src = bsw_node_id_get();
     p_nack_frame->type_info.type = PROTO_TYPE_ASK;
     p_nack_frame->type_info.msg_num = PROTO_ASK_NACK;
-    p_nack_frame->payload_len = 0;  /* NACK ä¸æºå¸¦é”™è¯¯ç  */
+    p_nack_frame->payload_len = 0;  /* NACK ²»Ğ¯´ø´íÎóÂë */
 }

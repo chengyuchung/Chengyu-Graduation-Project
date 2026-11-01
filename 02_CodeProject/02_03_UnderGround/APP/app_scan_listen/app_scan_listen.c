@@ -3,11 +3,12 @@
  * @brief   扫频监听模块 - NODE_SCAN_LISTEN 主状态的全部业务实现
  * 
  * @details
- * 功能职责（四阶段子状态机，原 NODE_PRE_LINKED 已折叠进来）：
+ * 功能职责（五阶段子状态机，原 NODE_PRE_LINKED 已折叠进来）：
  * - LISTEN_PHASE_SWEEP        ：监听上级扫频、累积幅度表、850ms 会话到期决选频对
  * - LISTEN_PHASE_QUIET_OBSERVE：静默观察等待自己的时隙，监测总线避让他人
  * - LISTEN_PHASE_SELF_REPLY   ：在决选频对上回发 1010 波形
- * - LISTEN_PHASE_WAIT_ACK     ：等待上级 ASK_FREQ_PAIR 确认，校验频对后回复
+ * - LISTEN_PHASE_WAIT_ASK_FREQ_PAIR：等待上级 ASK_FREQ_PAIR 确认，校验频对后回复
+ * - LISTEN_PHASE_SEND_FREQ_PAIR：回传 FREQ_PAIR，等发完 → LINKED（三次握手无 WAIT_ACK）
  * 
  * 架构：
  * - 子阶段推进、上行频点写入（app_msg_freq）、失败回退（clear_uplink +
@@ -32,7 +33,7 @@
 #include "bsw_bfsk_mod.h"    /* 调制器状态查询（等回复帧发完）*/
 #include "app_msg_send.h"    /* 发送握手回复帧 */
 #include "bsw_proto.h"       /* 协议层接口 */
-#include "app_frame_handler.h" /* 握手帧统一分派（FREQ_PAIR / ACK）*/
+#include "app_frame_handler.h" /* 握手帧统一分派（ASK_FREQ_PAIR） */
 #include <string.h>
 
 /* ============================================================================ */
@@ -109,21 +110,20 @@ static struct
     uint8_t  is_initialized;                 /* 标志：初始化完成 */
     
     /* ===== 握手子状态机相关（原 NODE_PRE_LINKED 已折叠为本状态子阶段） ===== */
-    listen_phase_t listen_phase;             /* 当前子阶段（SWEEP/QUIET_OBSERVE/SELF_REPLY/WAIT_ACK） */
+    listen_phase_t listen_phase;             /* 当前子阶段（SWEEP/QUIET_OBSERVE/SELF_REPLY/WAIT_ASK_FREQ_PAIR/SEND_FREQ_PAIR） */
     uint32_t       phase_enter_tick;         /* 进入当前阶段的时刻（ms） */
     uint32_t       bus_check_last_tick;      /* 上次检查总线的时刻（ms），QUIET_OBSERVE 用 */
     uint16_t       hs_f0_hz;                 /* 握手频对低频点（Hz），SWEEP 决选成功后写入 */
     uint16_t       hs_f1_hz;                 /* 握手频对高频点（Hz） */
     bool           self_reply_cur_is_f0;     /* 标志：当前发送 f0（true）还是 f1（false） */
     uint32_t       self_reply_next_bit_tick; /* 下一个码元切换时刻（ms），SELF_REPLY 用 */
-    uint8_t        ack_retry_count;          /* ACK 重试计数，WAIT_ACK 用 */
+    uint8_t        resend_1010_count;        /* ② 等 ASK_FREQ_PAIR 超时后重发 1010 的重试计数 */
 
-    /* 握手收尾（WAIT_ACK 专用）
-     * 为什么需要粘滞标志：帧已被 proto_rx_take_frame() 取走，下一 tick 不会再
-     * 进入同一个分支，所以"已确认、只等发完"这个中间态必须自己记住。*/
-    bool               wait_ack_link_ready;        /* 频对已校验、回复帧已发出 */
-    uint32_t           wait_ack_tx_done_deadline;  /* 等调制器回 IDLE 的截止时刻（ms）*/
-    uint32_t           wait_ack_rx_deadline;       /* 当前收包窗口截止时刻（ms），窗口内静默重启不清零 */
+    /* SEND_FREQ_PAIR 回传 FREQ_PAIR 后等调制器回 IDLE 的截止时刻（ms） */
+    uint32_t           send_freq_pair_tx_done_deadline;
+
+    /* 等 ASK_FREQ_PAIR 的收包窗口截止时刻（ms），窗口内静默重启不清零 */
+    uint32_t           wait_ask_freq_pair_deadline;
 } s_ctx = {0};
 
 /* ============================================================================ */
@@ -140,7 +140,8 @@ static void _reset_to_sweep(void);
 static void _run_sweep(uint32_t now_tick);
 static void _run_quiet_observe(uint32_t now_tick);
 static void _run_self_reply(uint32_t now_tick);
-static ScanListenEvent_t _run_wait_ack(uint32_t now_tick);
+static ScanListenEvent_t _run_wait_ask_freq_pair(uint32_t now_tick);
+static ScanListenEvent_t _run_send_freq_pair(uint32_t now_tick);
 static void _set_phase(listen_phase_t phase, uint32_t now_tick);
 static uint32_t _phase_elapsed(uint32_t now_tick);
 static bool _bus_check_due(uint32_t now_tick);
@@ -349,8 +350,8 @@ void app_scan_listen_stop(void)
 void app_scan_listen_on_freq_detected(uint16_t f_hz, uint16_t amplitude, uint32_t now_tick)
 {
     /* 子阶段门禁：仅 SWEEP 阶段累积幅度表。
-     * 握手期间（QUIET_OBSERVE/SELF_REPLY/WAIT_ACK）总线上是本机发射
-     * 或他人应答，喂进来会污染幅度表并引发重复决选 */
+     * 握手期间（QUIET_OBSERVE/SELF_REPLY/WAIT_ASK_FREQ_PAIR/SEND_FREQ_PAIR）
+     * 总线上是本机发射或他人应答，喂进来会污染幅度表并引发重复决选 */
     if (s_ctx.listen_phase != LISTEN_PHASE_SWEEP)
     {
         return;
@@ -387,8 +388,11 @@ ScanListenEvent_t app_scan_listen_run(uint32_t now_tick)
         _run_self_reply(now_tick);
         break;
 
-    case LISTEN_PHASE_WAIT_ACK:
-        return _run_wait_ack(now_tick);
+    case LISTEN_PHASE_WAIT_ASK_FREQ_PAIR:
+        return _run_wait_ask_freq_pair(now_tick);
+
+    case LISTEN_PHASE_SEND_FREQ_PAIR:
+        return _run_send_freq_pair(now_tick);
 
     default:
         break;
@@ -464,7 +468,7 @@ static void _enter_handshake(uint32_t now_tick)
     s_ctx.bus_check_last_tick      = now_tick;
     s_ctx.self_reply_cur_is_f0     = true;
     s_ctx.self_reply_next_bit_tick = now_tick;
-    s_ctx.ack_retry_count          = 0;
+    s_ctx.resend_1010_count        = 0;
     
     /* 子阶段切到静默观察（同时记录进入时刻、清除握手收尾标志）*/
     _set_phase(LISTEN_PHASE_QUIET_OBSERVE, now_tick);
@@ -477,7 +481,7 @@ static void _enter_handshake(uint32_t now_tick)
  * @brief 放弃握手，回到 SWEEP 子阶段重新监听
  * 
  * @details
- *   两个 giveup 出口共用：QUIET_OBSERVE 检测到他人应答、WAIT_ACK 重发次数用尽。
+ *   两个 giveup 出口共用：QUIET_OBSERVE 检测到他人应答、WAIT_ASK_FREQ_PAIR 重发次数用尽。
  *   原 NODE_PRE_LINKED → NODE_SCAN_LISTEN 的主状态回退已折叠为本函数，
  *   对外行为与原先一致：作废上行频对 + 按 app_scan_listen_enter() 复位软硬件。
  */
@@ -489,9 +493,8 @@ static void _reset_to_sweep(void)
     /* 作废本轮决选出的上行频对（与 app_link 断链出口行为一致）*/
     app_msg_freq_clear_uplink();
     
-    /* 清除握手收尾中间态 */
-    s_ctx.wait_ack_link_ready = false;
-    s_ctx.ack_retry_count     = 0;
+    /* 清除握手中间态（重试计数复位；TX 截止时刻进入 SEND_FREQ_PAIR 时重写） */
+    s_ctx.resend_1010_count     = 0;
     
     /* 复用监听入口：清幅度表、复位会话计时、开 ADC、关 IC、LED 回 LISTEN，
      * 并把子阶段复位为 LISTEN_PHASE_SWEEP */
@@ -500,7 +503,7 @@ static void _reset_to_sweep(void)
 
 /**
  * @brief 获取当前子阶段（供 app_frame_handler 做接收帧过滤门禁）
- * @return 当前子阶段（SWEEP/QUIET_OBSERVE/SELF_REPLY/WAIT_ACK）
+ * @return 当前子阶段（SWEEP/QUIET_OBSERVE/SELF_REPLY/WAIT_ASK_FREQ_PAIR/SEND_FREQ_PAIR）
  */
 listen_phase_t app_scan_listen_get_phase(void)
 {
@@ -520,9 +523,6 @@ static void _set_phase(listen_phase_t phase, uint32_t now_tick)
 {
     s_ctx.listen_phase     = phase;
     s_ctx.phase_enter_tick = now_tick;
-
-    /* 阶段切换一律清除握手收尾标志（重发路径不能残留上一轮的中间态）*/
-    s_ctx.wait_ack_link_ready = false;
     
     /* 进入 SELF_REPLY：从 f0 开始，下一个码元周期后切换 */
     if (phase == LISTEN_PHASE_SELF_REPLY)
@@ -590,26 +590,26 @@ static bool _toggle_bit(uint32_t now_tick)
 }
 
 /**
- * @brief 尝试消耗一次 ACK 重试机会
+ * @brief 尝试消耗一次 1010 重发机会
  * @return true = 还有重试机会（计数已 +1），false = 重试次数已用尽
  * 
  * @details
- *   WAIT_ACK 阶段在超时后最多重试 LISTEN_ACK_MAX_RETRY 次。
+ *   WAIT_ASK_FREQ_PAIR 阶段在超时后最多重发 LISTEN_RESEND_1010_MAX_RETRY 次 1010。
  *   为什么返回 bool：简化调用方的条件判断。
  */
 static bool _try_retry(void)
 {
-    if (s_ctx.ack_retry_count >= LISTEN_ACK_MAX_RETRY)
+    if (s_ctx.resend_1010_count >= LISTEN_RESEND_1010_MAX_RETRY)
     {
         return false;
     }
     
-    s_ctx.ack_retry_count++;
+    s_ctx.resend_1010_count++;
     return true;
 }
 
 /* ============================================================================ */
-/* 握手子阶段驱动（QUIET_OBSERVE / SELF_REPLY / WAIT_ACK）                                           */
+/* 握手子阶段驱动（QUIET_OBSERVE / SELF_REPLY / WAIT_ASK_FREQ_PAIR / SEND_FREQ_PAIR）                 */
 /* ============================================================================ */
 
 /**
@@ -656,7 +656,7 @@ static void _run_quiet_observe(uint32_t now_tick)
 
     /* 步骤 4：槽点到期，配置发射机并进入回发阶段。
      * 先唤醒 DDS：_reset_to_sweep() / 上一轮收发会将其掉电，若此处不唤醒，
-     * 下一轮 1010 波形将发不出去（与 _run_wait_ack 重发路径的 sleep(false) 对应）。 */
+     * 下一轮 1010 波形将发不出去（与 _run_wait_ask_freq_pair 重发路径的 sleep(false) 对应）。 */
     bsw_adc_ringbuf_disable();
 
     (void)bsw_ad9833_sleep(false);
@@ -668,13 +668,13 @@ static void _run_quiet_observe(uint32_t now_tick)
 }
 
 /**
- * @brief 以握手频对重启监听 ACK 的解调器（复位协议层 + 解调器）
+ * @brief 以握手频对重启接收解调器（复位协议层 + 解调器）
  * @param now_tick 当前时刻（ms）
  *
- * @note SELF_REPLY 结束、FREQ_PAIR 回传发完、以及解调出错/静默未成帧后的
- *       重启都走这里，统一 proto_rx_init + stop + start。
+ * @note SELF_REPLY 结束、以及解调出错/静默未成帧后的重启都走这里，
+ *       统一 proto_rx_init + stop + start。
  */
-static void _restart_ack_demod(uint32_t now_tick)
+static void _restart_rx_demod(uint32_t now_tick)
 {
     proto_rx_init(bsw_node_id_get());
     (void)bsw_bfsk_demod_stop();
@@ -682,7 +682,7 @@ static void _restart_ack_demod(uint32_t now_tick)
     bsw_bfsk_demod_start(s_ctx.hs_f0_hz,
                          s_ctx.hs_f1_hz,
                          APP_BFSK_BIT_PERIOD_MS,
-                         LISTEN_ACK_TIMEOUT_MS,
+                         LISTEN_DEMOD_RX_TIMEOUT_MS,
                          app_node_fsm_get_ctx()->hard_id,
                          now_tick);
 }
@@ -693,7 +693,7 @@ static void _restart_ack_demod(uint32_t now_tick)
  *
  * @details
  *   回发时长 LISTEN_REPLY_DURATION_MS 到期后停发，并立即用同一对频点启动解调器
- *   等待上级 ASK_FREQ_PAIR 确认，子阶段切到 LISTEN_PHASE_WAIT_ACK。
+ *   等待上级 ASK_FREQ_PAIR 确认，子阶段切到 LISTEN_PHASE_WAIT_ASK_FREQ_PAIR。
  *   本子阶段不产生主状态转移，因此无返回值。
  *
  * @note hard_id 不再由调用方传参，直接读 app_node_fsm 上下文（只读访问）
@@ -703,13 +703,13 @@ static void _run_self_reply(uint32_t now_tick)
     /* 检查是否发送完成 */
     if (_phase_elapsed(now_tick) >= LISTEN_REPLY_DURATION_MS)
     {
-        /* 发送完毕：停止发射，启动解调器监听 ACK，进入 WAIT_ACK */
+        /* 发送完毕：停止发射，启动解调器监听 ASK_FREQ_PAIR，进入 WAIT_ASK_FREQ_PAIR */
         (void)bsw_ad9833_sleep(true);
 
-        _restart_ack_demod(now_tick);
-        s_ctx.wait_ack_rx_deadline = now_tick + LISTEN_ACK_TIMEOUT_MS;
+        _restart_rx_demod(now_tick);
+        s_ctx.wait_ask_freq_pair_deadline = now_tick + LISTEN_WAIT_ASK_FREQ_PAIR_TIMEOUT_MS;
 
-        _set_phase(LISTEN_PHASE_WAIT_ACK, now_tick);
+        _set_phase(LISTEN_PHASE_WAIT_ASK_FREQ_PAIR, now_tick);
         return;
     }
     
@@ -727,45 +727,22 @@ static void _run_self_reply(uint32_t now_tick)
 }
 
 /**
- * @brief LISTEN_PHASE_WAIT_ACK：收上级 FREQ_PAIR → 回传 → 收上级 ACK → LINKED
+ * @brief LISTEN_PHASE_WAIT_ASK_FREQ_PAIR：收上级 ASK_FREQ_PAIR → 回传 FREQ_PAIR → 转 SEND_FREQ_PAIR
  * @param now_tick 当前时刻（ms）
  * @return 恒为 SCAN_LISTEN_EVENT_NONE
  *
  * @details
- *   三方握手统一交给 app_frame_handler 分派，本模块只负责把解调出的帧喂给它：
+ *   ① 发完 1010 后进入本阶段，等扫频方发回 ASK_FREQ_PAIR：
  *   1. 收 ASK_FREQ_PAIR → frame_handler 学上游地址并回传 FREQ_PAIR，本模块停解调
- *      等调制器发完（此时调制器进入 SENDING）
- *   2. 调制器发完（或超时兜底）→ 重启解调器，准备收上级 ASK_ACK
- *   3. 收 ASK_ACK → frame_handler 触发 app_node_fsm_on_ack_received 转 NODE_LINKED
- *   （因此进入 LINKED 不再由本函数上报事件，而由 frame_handler 直接注入）
- *   另：收包窗口超时且重试次数用尽 → _reset_to_sweep() 放弃
+ *      等调制器发完（此时调制器进入 SENDING），子阶段切 SEND_FREQ_PAIR
+ *   2. 收包窗口超时 → 重发 1010（回 SELF_REPLY）；重试用尽 → _reset_to_sweep() 放弃
  */
-static ScanListenEvent_t _run_wait_ack(uint32_t now_tick)
+static ScanListenEvent_t _run_wait_ask_freq_pair(uint32_t now_tick)
 {
     /* 驱动解调器：推进载波静默采集结束(DONE_OK)/缓冲满(DONE_ERR)/超时(DONE_TIMEOUT)判定 */
     bsw_bfsk_demod_run(now_tick);
 
-    /* 已回 FREQ_PAIR，正在等调制器把回复帧发完（释放 AD9833）。
-     * 为什么必须等：重启解调器收 ACK 会重新操作 AD9833，若功放还在发帧，
-     * 两边抢同一颗 DDS，接下来收 ACK 必然失败。
-     * 减法用有符号比较，避免 tick 回绕误判。*/
-    if (s_ctx.wait_ack_link_ready)
-    {
-        bool tx_done = (bsw_bfsk_mod_get_state() == BSW_BFSK_MOD_IDLE);
-        bool expired = ((int32_t)(now_tick - s_ctx.wait_ack_tx_done_deadline) >= 0);
-
-        if (tx_done || expired)
-        {
-            s_ctx.wait_ack_link_ready = false;
-
-            /* 回复帧已发完：重启解调器收 ASK_ACK，并开启新的收包窗口截止 */
-            _restart_ack_demod(now_tick);
-            s_ctx.wait_ack_rx_deadline = now_tick + LISTEN_ACK_TIMEOUT_MS;
-        }
-        return SCAN_LISTEN_EVENT_NONE;
-    }
-
-    /* 流式取走新增完整字节，喂给协议层；帧收齐由 proto 用 HEAD/TAIL/CRC 判定 */
+    /* 流式取走新增 bit，喂给协议层；帧收齐由 proto 用 HEAD/TAIL/CRC 判定 */
     uint8_t bits[BSW_BFSK_DEMOD_BIT_BUF_SIZE];
     uint16_t n_bits = 0;
     if ((bsw_bfsk_demod_drain_bits(bits, sizeof(bits), &n_bits) == BSW_BFSK_DEMOD_OK)
@@ -780,20 +757,18 @@ static ScanListenEvent_t _run_wait_ack(uint32_t now_tick)
         proto_frame_t frame;
         if (proto_rx_take_frame(&frame) == PROTO_ERR_OK)
         {
-            /* 交给 frame_handler 统一分派：
-             * - ASK_FREQ_PAIR：学上游地址并回传 FREQ_PAIR（调制器转 SENDING）
-             * - ASK_ACK      ：触发 app_node_fsm_on_ack_received 转 LINKED
-             * 无关帧只做地址/阶段过滤，不会误推进。*/
+            /* ASK_FREQ_PAIR：frame_handler 学上游地址并回传 FREQ_PAIR（调制器转 SENDING），
+             * 阶段门禁在 frame_handler 内靠 WAIT_ASK_FREQ_PAIR 过滤，无关帧不会误推进。*/
             (void)app_frame_handler_dispatch(&frame, now_tick);
 
             /* frame_handler 若回了 FREQ_PAIR，调制器已进入发送态：
-             * 停解调、等发完，再重启解调等 ACK。*/
+             * 停解调、记录发完兜底时刻，切 SEND_FREQ_PAIR 等调制器回 IDLE。*/
             if (bsw_bfsk_mod_get_state() != BSW_BFSK_MOD_IDLE)
             {
                 (void)bsw_bfsk_demod_stop();
-                s_ctx.wait_ack_link_ready       = true;
-                s_ctx.wait_ack_tx_done_deadline = now_tick
-                                                + LISTEN_WAIT_ACK_TX_DONE_MAX_MS;
+                s_ctx.send_freq_pair_tx_done_deadline = now_tick
+                                                      + LISTEN_SEND_FREQ_PAIR_TX_DONE_MAX_MS;
+                _set_phase(LISTEN_PHASE_SEND_FREQ_PAIR, now_tick);
             }
         }
         return SCAN_LISTEN_EVENT_NONE;
@@ -803,12 +778,12 @@ static ScanListenEvent_t _run_wait_ack(uint32_t now_tick)
     if (proto_rx_get_state() == PROTO_RX_ERROR)
     {
         (void)proto_rx_get_last_error();
-        _restart_ack_demod(now_tick);
+        _restart_rx_demod(now_tick);
         return SCAN_LISTEN_EVENT_NONE;
     }
 
-    /* 收包窗口超时（自最近一次窗口启动起算，跨静默重启累计）→ 重发 1010 重试或放弃 */
-    if ((int32_t)(now_tick - s_ctx.wait_ack_rx_deadline) >= 0)
+    /* ② 收包窗口超时（自最近一次窗口启动起算，跨静默重启累计）→ 重发 1010 重试或放弃 */
+    if ((int32_t)(now_tick - s_ctx.wait_ask_freq_pair_deadline) >= 0)
     {
         (void)bsw_bfsk_demod_stop();
 
@@ -834,8 +809,31 @@ static ScanListenEvent_t _run_wait_ack(uint32_t now_tick)
     bsw_bfsk_demod_state_t demod_state = bsw_bfsk_demod_get_state();
     if (demod_state != BSW_BFSK_DEMOD_RUNNING)
     {
-        _restart_ack_demod(now_tick);
+        _restart_rx_demod(now_tick);
     }
 
+    return SCAN_LISTEN_EVENT_NONE;
+}
+
+/**
+ * @brief LISTEN_PHASE_SEND_FREQ_PAIR：回传 FREQ_PAIR 后等调制器发完 → LINKED
+ * @param now_tick 当前时刻（ms）
+ * @return SCAN_LISTEN_EVENT_LINKED / SCAN_LISTEN_EVENT_NONE
+ *
+ * @details
+ *   ③ 已回传 FREQ_PAIR，等调制器把回复帧发完（释放 AD9833）后直接上报 LINKED。
+ *   三次握手精简：不再等扫频方 ACK，建链完成由 LINKED 阶段首帧自然确认。
+ *   tx_done_deadline 为兜底：调制器状态机若未被周期任务推进，get_state()
+ *   永远不回 IDLE，无兜底则握手卡死于此。
+ */
+static ScanListenEvent_t _run_send_freq_pair(uint32_t now_tick)
+{
+    bool tx_done = (bsw_bfsk_mod_get_state() == BSW_BFSK_MOD_IDLE);
+    bool expired = ((int32_t)(now_tick - s_ctx.send_freq_pair_tx_done_deadline) >= 0);
+
+    if (tx_done || expired)
+    {
+        return SCAN_LISTEN_EVENT_LINKED;
+    }
     return SCAN_LISTEN_EVENT_NONE;
 }

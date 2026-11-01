@@ -1,0 +1,961 @@
+{
+  "schemaVersion": 1,
+  "ok": false,
+  "command": "finalize",
+  "status": "fail",
+  "type": "architecture",
+  "quality": "showcase",
+  "startedAt": "2026-10-31T12:49:57.898Z",
+  "specification": {
+    "path": "D:\\work_code\\BFSK_Demodulation\\.archify\\architecture-bfsk-full-stack-20261031-194224\\candidate.json",
+    "sha256": "afa7a021ee2589d12c0ad2cf305fb4a15023e97a0d01f788c94c6ae5c68429df",
+    "bytes": 15038
+  },
+  "artifact": {
+    "path": "D:\\work_code\\BFSK_Demodulation\\06_Paper\\graph\\bfsk-full-stack-architecture.html"
+  },
+  "stages": {
+    "validate": {
+      "status": "fail",
+      "exitCode": 1,
+      "durationMs": null,
+      "command": [
+        "D:\\Node.js\\node.exe",
+        "c:\\Users\\hp\\.trae-cn\\skills\\archify\\bin\\archify.mjs",
+        "deliver",
+        "architecture",
+        "D:\\work_code\\BFSK_Demodulation\\.archify\\architecture-bfsk-full-stack-20261031-194224\\candidate.json",
+        "D:\\work_code\\BFSK_Demodulation\\06_Paper\\graph\\bfsk-full-stack-architecture.html",
+        "--quality",
+        "showcase",
+        "--repo-root",
+        "d:\\work_code\\BFSK_Demodulation",
+        "--json"
+      ],
+      "receipt": {
+        "schemaVersion": 1,
+        "ok": false,
+        "command": "deliver",
+        "receiptId": "2e67728e-476c-4a86-b710-261369f76aaa",
+        "stage": "render",
+        "type": "architecture",
+        "input": "D:\\work_code\\BFSK_Demodulation\\.archify\\architecture-bfsk-full-stack-20261031-194224\\candidate.json",
+        "output": "D:\\work_code\\BFSK_Demodulation\\06_Paper\\graph\\bfsk-full-stack-architecture.html",
+        "error": "Architecture layout validation failed:\n- [clean-flow/endpoint-side-direction] architecture connections[4] id \"det-to-fsm\" \"app-freq-detector\" -> \"app-node-fsm\" final segment 2 [226, 118] -> [250, 150] does not honor toSide \"top\" — it must run vertical downward from above; keep automatic routing so the renderer can use a side-aware bridge, or set truthful fromSide/toSide with perpendicular via segments.\n- [clean-flow/endpoint-side-direction] architecture connections[7] id \"det-to-analyzer\" \"app-freq-detector\" -> \"bsw-freq-analyzer\" first segment 0 [546, 206] -> [562, 246] does not honor fromSide \"bottom\" — it must run vertical downward; keep automatic routing so the renderer can use a side-aware bridge, or set truthful fromSide/toSide with perpendicular via segments.\n- [clean-flow/endpoint-side-direction] architecture connections[9] id \"sensor-to-bmp\" \"app-sensor\" -> \"bsw-bmp280\" first segment 0 [694, 206] -> [730, 392] does not honor fromSide \"bottom\" — it must run vertical downward; keep automatic routing so the renderer can use a side-aware bridge, or set truthful fromSide/toSide with perpendicular via segments.\n- [clean-flow/endpoint-side-direction] architecture connections[12] id \"send-to-proto\" \"app-msg-send\" -> \"bsw-proto\" first segment 0 [1144, 206] -> [1124, 250] does not honor fromSide \"bottom\" — it must run vertical downward; keep automatic routing so the renderer can use a side-aware bridge, or set truthful fromSide/toSide with perpendicular via segments.\n- [clean-flow/edge-through-node] architecture connections[8] id \"sensor-to-ds18b20\" \"app-sensor\" -> \"bsw-ds18b20\" crosses component \"bsw-freq-analyzer\" (unrelated to this relationship) on segment 0 [694, 206] -> [694, 392] (2px clearance) — if the authored via/fromSide/toSide/labelSegment are not required by the user, remove them so the renderer can re-plan; otherwise preserve that intent and adjust fromSide/toSide, set route/via, or move the component.\n- [clean-flow/edge-through-node] architecture connections[9] id \"sensor-to-bmp\" \"app-sensor\" -> \"bsw-bmp280\" crosses component \"bsw-freq-analyzer\" (unrelated to this relationship) on segment 0 [694, 206] -> [730, 392] (2px clearance) — if the authored via/fromSide/toSide/labelSegment are not required by the user, remove them so the renderer can re-plan; otherwise preserve that intent and adjust fromSide/toSide, set route/via, or move the component.\n- [composition/proper-crossing] showcase architecture connections[4] id \"det-to-fsm\" \"app-freq-detector\" -> \"app-node-fsm\" crosses connections[16] id \"freq-to-storage\" \"app-msg-freq\" -> \"bsw-freq-storage\" at [398, 118] (segments 1 and 0) — if the authored via/fromSide/toSide are not required by the user, remove them so the renderer can re-plan; otherwise preserve that intent and adjust route/via or fromSide/toSide so the connections use separate corridors.\n- Label \"DMA ����\" overlaps component \"bsw-ds18b20\" — adjust labelDx/labelDy/labelSegment or set labelAt.\n  label rect: [522, 423, 48, 14]\n  component \"bsw-ds18b20\" rect: [568, 420, 124, 56]\n  Suggested fix: set labelAt [546, 490] or set labelDy 57 (below); or set labelAt [546, 412] or set labelDy -21 (above)\n- [composition/label-route-clearance] showcase architecture label \"�¶�\" on connections[8] id \"sensor-to-ds18b20\" \"app-sensor\" -> \"bsw-ds18b20\" label \"�¶�\" is 1px from connections[7] id \"det-to-analyzer\" \"app-freq-detector\" -> \"bsw-freq-analyzer\" label \"Ƶ�׷���\" segment 2 [678, 246] -> [678, 310] (label rect [679, 279, 30, 14]; minimum 4px) — if the authored via/fromSide/toSide/labelSegment are not required by the user, remove them so the renderer can re-plan; otherwise preserve that intent and adjust labelAt, labelDx, labelDy, or labelSegment; otherwise adjust the other relationship route/via/channel.\n- [composition/label-route-clearance] showcase architecture label \"�¶�\" on connections[8] id \"sensor-to-ds18b20\" \"app-sensor\" -> \"bsw-ds18b20\" label \"�¶�\" is 0px from connections[9] id \"sensor-to-bmp\" \"app-sensor\" -> \"bsw-bmp280\" label \"ѹ��\" segment 0 [694, 206] -> [730, 392] (label rect [679, 279, 30, 14]; minimum 4px) — if the authored via/fromSide/toSide/labelSegment are not required by the user, remove them so the renderer can re-plan; otherwise preserve that intent and adjust labelAt, labelDx, labelDy, or labelSegment; otherwise adjust the other relationship route/via/channel.\n- [composition/label-route-clearance] showcase architecture label \"ѹ��\" on connections[9] id \"sensor-to-bmp\" \"app-sensor\" -> \"bsw-bmp280\" label \"ѹ��\" is 3px from connections[8] id \"sensor-to-ds18b20\" \"app-sensor\" -> \"bsw-ds18b20\" label \"�¶�\" segment 0 [694, 206] -> [694, 392] (label rect [697, 279, 30, 14]; minimum 4px) — if the authored via/fromSide/toSide/labelSegment are not required by the user, remove them so the renderer can re-plan; otherwise preserve that intent and adjust labelAt, labelDx, labelDy, or labelSegment; otherwise adjust the other relationship route/via/channel.",
+        "diagnostics": [
+          {
+            "code": "clean-flow/endpoint-side-direction",
+            "severity": "error",
+            "message": "[clean-flow/endpoint-side-direction] architecture connections[4] id \"det-to-fsm\" \"app-freq-detector\" -> \"app-node-fsm\" final segment 2 [226, 118] -> [250, 150] does not honor toSide \"top\" — it must run vertical downward from above; keep automatic routing so the renderer can use a side-aware bridge, or set truthful fromSide/toSide with perpendicular via segments.",
+            "subject": {
+              "diagramType": "architecture",
+              "collection": "connections",
+              "index": 4,
+              "id": "det-to-fsm",
+              "from": "app-freq-detector",
+              "to": "app-node-fsm"
+            },
+            "evidence": {
+              "endpoint": "target",
+              "authoredField": "toSide",
+              "sideOrigin": "authored",
+              "side": "top",
+              "segmentIndex": 2,
+              "from": [
+                226,
+                118
+              ],
+              "to": [
+                250,
+                150
+              ],
+              "expectedAxis": "vertical",
+              "expectedDirection": "downward from above"
+            },
+            "supportedFixes": [
+              "keep automatic routing so the renderer can use a side-aware bridge, or set truthful fromSide/toSide with perpendicular via segments"
+            ]
+          },
+          {
+            "code": "clean-flow/endpoint-side-direction",
+            "severity": "error",
+            "message": "[clean-flow/endpoint-side-direction] architecture connections[7] id \"det-to-analyzer\" \"app-freq-detector\" -> \"bsw-freq-analyzer\" first segment 0 [546, 206] -> [562, 246] does not honor fromSide \"bottom\" — it must run vertical downward; keep automatic routing so the renderer can use a side-aware bridge, or set truthful fromSide/toSide with perpendicular via segments.",
+            "subject": {
+              "diagramType": "architecture",
+              "collection": "connections",
+              "index": 7,
+              "id": "det-to-analyzer",
+              "from": "app-freq-detector",
+              "to": "bsw-freq-analyzer"
+            },
+            "evidence": {
+              "endpoint": "source",
+              "authoredField": "fromSide",
+              "sideOrigin": "authored",
+              "side": "bottom",
+              "segmentIndex": 0,
+              "from": [
+                546,
+                206
+              ],
+              "to": [
+                562,
+                246
+              ],
+              "expectedAxis": "vertical",
+              "expectedDirection": "downward"
+            },
+            "supportedFixes": [
+              "keep automatic routing so the renderer can use a side-aware bridge, or set truthful fromSide/toSide with perpendicular via segments"
+            ]
+          },
+          {
+            "code": "clean-flow/endpoint-side-direction",
+            "severity": "error",
+            "message": "[clean-flow/endpoint-side-direction] architecture connections[9] id \"sensor-to-bmp\" \"app-sensor\" -> \"bsw-bmp280\" first segment 0 [694, 206] -> [730, 392] does not honor fromSide \"bottom\" — it must run vertical downward; keep automatic routing so the renderer can use a side-aware bridge, or set truthful fromSide/toSide with perpendicular via segments.",
+            "subject": {
+              "diagramType": "architecture",
+              "collection": "connections",
+              "index": 9,
+              "id": "sensor-to-bmp",
+              "from": "app-sensor",
+              "to": "bsw-bmp280"
+            },
+            "evidence": {
+              "endpoint": "source",
+              "authoredField": "fromSide",
+              "sideOrigin": "authored",
+              "side": "bottom",
+              "segmentIndex": 0,
+              "from": [
+                694,
+                206
+              ],
+              "to": [
+                730,
+                392
+              ],
+              "expectedAxis": "vertical",
+              "expectedDirection": "downward"
+            },
+            "supportedFixes": [
+              "keep automatic routing so the renderer can use a side-aware bridge, or set truthful fromSide/toSide with perpendicular via segments"
+            ]
+          },
+          {
+            "code": "clean-flow/endpoint-side-direction",
+            "severity": "error",
+            "message": "[clean-flow/endpoint-side-direction] architecture connections[12] id \"send-to-proto\" \"app-msg-send\" -> \"bsw-proto\" first segment 0 [1144, 206] -> [1124, 250] does not honor fromSide \"bottom\" — it must run vertical downward; keep automatic routing so the renderer can use a side-aware bridge, or set truthful fromSide/toSide with perpendicular via segments.",
+            "subject": {
+              "diagramType": "architecture",
+              "collection": "connections",
+              "index": 12,
+              "id": "send-to-proto",
+              "from": "app-msg-send",
+              "to": "bsw-proto"
+            },
+            "evidence": {
+              "endpoint": "source",
+              "authoredField": "fromSide",
+              "sideOrigin": "authored",
+              "side": "bottom",
+              "segmentIndex": 0,
+              "from": [
+                1144,
+                206
+              ],
+              "to": [
+                1124,
+                250
+              ],
+              "expectedAxis": "vertical",
+              "expectedDirection": "downward"
+            },
+            "supportedFixes": [
+              "keep automatic routing so the renderer can use a side-aware bridge, or set truthful fromSide/toSide with perpendicular via segments"
+            ]
+          },
+          {
+            "code": "clean-flow/edge-through-node",
+            "severity": "error",
+            "message": "[clean-flow/edge-through-node] architecture connections[8] id \"sensor-to-ds18b20\" \"app-sensor\" -> \"bsw-ds18b20\" crosses component \"bsw-freq-analyzer\" (unrelated to this relationship) on segment 0 [694, 206] -> [694, 392] (2px clearance) — if the authored via/fromSide/toSide/labelSegment are not required by the user, remove them so the renderer can re-plan; otherwise preserve that intent and adjust fromSide/toSide, set route/via, or move the component.",
+            "subject": {
+              "diagramType": "architecture",
+              "collection": "connections",
+              "index": 8,
+              "id": "sensor-to-ds18b20",
+              "from": "app-sensor",
+              "to": "bsw-ds18b20"
+            },
+            "evidence": {
+              "obstacleKind": "component",
+              "obstacleId": "bsw-freq-analyzer",
+              "segmentIndex": 0,
+              "from": [
+                694,
+                206
+              ],
+              "to": [
+                694,
+                392
+              ],
+              "clearancePx": 2
+            },
+            "supportedFixes": [
+              "if the authored via/fromSide/toSide/labelSegment are not required by the user, remove them so the renderer can re-plan; otherwise preserve that intent and adjust fromSide/toSide, set route/via, or move the component"
+            ]
+          },
+          {
+            "code": "clean-flow/edge-through-node",
+            "severity": "error",
+            "message": "[clean-flow/edge-through-node] architecture connections[9] id \"sensor-to-bmp\" \"app-sensor\" -> \"bsw-bmp280\" crosses component \"bsw-freq-analyzer\" (unrelated to this relationship) on segment 0 [694, 206] -> [730, 392] (2px clearance) — if the authored via/fromSide/toSide/labelSegment are not required by the user, remove them so the renderer can re-plan; otherwise preserve that intent and adjust fromSide/toSide, set route/via, or move the component.",
+            "subject": {
+              "diagramType": "architecture",
+              "collection": "connections",
+              "index": 9,
+              "id": "sensor-to-bmp",
+              "from": "app-sensor",
+              "to": "bsw-bmp280"
+            },
+            "evidence": {
+              "obstacleKind": "component",
+              "obstacleId": "bsw-freq-analyzer",
+              "segmentIndex": 0,
+              "from": [
+                694,
+                206
+              ],
+              "to": [
+                730,
+                392
+              ],
+              "clearancePx": 2
+            },
+            "supportedFixes": [
+              "if the authored via/fromSide/toSide/labelSegment are not required by the user, remove them so the renderer can re-plan; otherwise preserve that intent and adjust fromSide/toSide, set route/via, or move the component"
+            ]
+          },
+          {
+            "code": "composition/proper-crossing",
+            "severity": "error",
+            "message": "[composition/proper-crossing] showcase architecture connections[4] id \"det-to-fsm\" \"app-freq-detector\" -> \"app-node-fsm\" crosses connections[16] id \"freq-to-storage\" \"app-msg-freq\" -> \"bsw-freq-storage\" at [398, 118] (segments 1 and 0) — if the authored via/fromSide/toSide are not required by the user, remove them so the renderer can re-plan; otherwise preserve that intent and adjust route/via or fromSide/toSide so the connections use separate corridors.",
+            "subject": {
+              "diagramType": "architecture",
+              "collection": "connections",
+              "index": 4,
+              "id": "det-to-fsm",
+              "from": "app-freq-detector",
+              "to": "app-node-fsm"
+            },
+            "evidence": {
+              "otherRelationship": {
+                "diagramType": "architecture",
+                "collection": "connections",
+                "index": 16,
+                "id": "freq-to-storage",
+                "from": "app-msg-freq",
+                "to": "bsw-freq-storage"
+              },
+              "point": [
+                398,
+                118
+              ],
+              "segmentIndex": 1,
+              "otherSegmentIndex": 0
+            },
+            "supportedFixes": [
+              "if the authored via/fromSide/toSide are not required by the user, remove them so the renderer can re-plan; otherwise preserve that intent and adjust route/via or fromSide/toSide so the connections use separate corridors"
+            ]
+          },
+          {
+            "code": "composition/label-route-clearance",
+            "severity": "error",
+            "message": "[composition/label-route-clearance] showcase architecture label \"�¶�\" on connections[8] id \"sensor-to-ds18b20\" \"app-sensor\" -> \"bsw-ds18b20\" label \"�¶�\" is 1px from connections[7] id \"det-to-analyzer\" \"app-freq-detector\" -> \"bsw-freq-analyzer\" label \"Ƶ�׷���\" segment 2 [678, 246] -> [678, 310] (label rect [679, 279, 30, 14]; minimum 4px) — if the authored via/fromSide/toSide/labelSegment are not required by the user, remove them so the renderer can re-plan; otherwise preserve that intent and adjust labelAt, labelDx, labelDy, or labelSegment; otherwise adjust the other relationship route/via/channel.",
+            "subject": {
+              "diagramType": "architecture",
+              "collection": "connections",
+              "index": 8,
+              "id": "sensor-to-ds18b20",
+              "from": "app-sensor",
+              "to": "bsw-ds18b20"
+            },
+            "evidence": {
+              "label": "�¶�",
+              "otherRelationship": {
+                "diagramType": "architecture",
+                "collection": "connections",
+                "index": 7,
+                "id": "det-to-analyzer",
+                "from": "app-freq-detector",
+                "to": "bsw-freq-analyzer"
+              },
+              "segmentIndex": 2,
+              "clearancePx": 1,
+              "minimumPx": 4,
+              "labelRect": {
+                "relation": {
+                  "id": "sensor-to-ds18b20",
+                  "from": "app-sensor",
+                  "to": "bsw-ds18b20",
+                  "label": "�¶�",
+                  "labelSegment": 0,
+                  "fromSide": "bottom",
+                  "toSide": "top",
+                  "via": [
+                    [
+                      694,
+                      392
+                    ],
+                    [
+                      630,
+                      392
+                    ]
+                  ]
+                },
+                "relationIndex": 8,
+                "label": "�¶�",
+                "x": 679,
+                "y": 279,
+                "width": 30,
+                "height": 14,
+                "lx": 694,
+                "ly": 289
+              },
+              "from": [
+                678,
+                246
+              ],
+              "to": [
+                678,
+                310
+              ]
+            },
+            "supportedFixes": [
+              "if the authored via/fromSide/toSide/labelSegment are not required by the user, remove them so the renderer can re-plan; otherwise preserve that intent and adjust labelAt, labelDx, labelDy, or labelSegment; otherwise adjust the other relationship route/via/channel"
+            ]
+          },
+          {
+            "code": "composition/label-route-clearance",
+            "severity": "error",
+            "message": "[composition/label-route-clearance] showcase architecture label \"�¶�\" on connections[8] id \"sensor-to-ds18b20\" \"app-sensor\" -> \"bsw-ds18b20\" label \"�¶�\" is 0px from connections[9] id \"sensor-to-bmp\" \"app-sensor\" -> \"bsw-bmp280\" label \"ѹ��\" segment 0 [694, 206] -> [730, 392] (label rect [679, 279, 30, 14]; minimum 4px) — if the authored via/fromSide/toSide/labelSegment are not required by the user, remove them so the renderer can re-plan; otherwise preserve that intent and adjust labelAt, labelDx, labelDy, or labelSegment; otherwise adjust the other relationship route/via/channel.",
+            "subject": {
+              "diagramType": "architecture",
+              "collection": "connections",
+              "index": 8,
+              "id": "sensor-to-ds18b20",
+              "from": "app-sensor",
+              "to": "bsw-ds18b20"
+            },
+            "evidence": {
+              "label": "�¶�",
+              "otherRelationship": {
+                "diagramType": "architecture",
+                "collection": "connections",
+                "index": 9,
+                "id": "sensor-to-bmp",
+                "from": "app-sensor",
+                "to": "bsw-bmp280"
+              },
+              "segmentIndex": 0,
+              "clearancePx": 0,
+              "minimumPx": 4,
+              "labelRect": {
+                "relation": {
+                  "id": "sensor-to-ds18b20",
+                  "from": "app-sensor",
+                  "to": "bsw-ds18b20",
+                  "label": "�¶�",
+                  "labelSegment": 0,
+                  "fromSide": "bottom",
+                  "toSide": "top",
+                  "via": [
+                    [
+                      694,
+                      392
+                    ],
+                    [
+                      630,
+                      392
+                    ]
+                  ]
+                },
+                "relationIndex": 8,
+                "label": "�¶�",
+                "x": 679,
+                "y": 279,
+                "width": 30,
+                "height": 14,
+                "lx": 694,
+                "ly": 289
+              },
+              "from": [
+                694,
+                206
+              ],
+              "to": [
+                730,
+                392
+              ]
+            },
+            "supportedFixes": [
+              "if the authored via/fromSide/toSide/labelSegment are not required by the user, remove them so the renderer can re-plan; otherwise preserve that intent and adjust labelAt, labelDx, labelDy, or labelSegment; otherwise adjust the other relationship route/via/channel"
+            ]
+          },
+          {
+            "code": "composition/label-route-clearance",
+            "severity": "error",
+            "message": "[composition/label-route-clearance] showcase architecture label \"ѹ��\" on connections[9] id \"sensor-to-bmp\" \"app-sensor\" -> \"bsw-bmp280\" label \"ѹ��\" is 3px from connections[8] id \"sensor-to-ds18b20\" \"app-sensor\" -> \"bsw-ds18b20\" label \"�¶�\" segment 0 [694, 206] -> [694, 392] (label rect [697, 279, 30, 14]; minimum 4px) — if the authored via/fromSide/toSide/labelSegment are not required by the user, remove them so the renderer can re-plan; otherwise preserve that intent and adjust labelAt, labelDx, labelDy, or labelSegment; otherwise adjust the other relationship route/via/channel.",
+            "subject": {
+              "diagramType": "architecture",
+              "collection": "connections",
+              "index": 9,
+              "id": "sensor-to-bmp",
+              "from": "app-sensor",
+              "to": "bsw-bmp280"
+            },
+            "evidence": {
+              "label": "ѹ��",
+              "otherRelationship": {
+                "diagramType": "architecture",
+                "collection": "connections",
+                "index": 8,
+                "id": "sensor-to-ds18b20",
+                "from": "app-sensor",
+                "to": "bsw-ds18b20"
+              },
+              "segmentIndex": 0,
+              "clearancePx": 3,
+              "minimumPx": 4,
+              "labelRect": {
+                "relation": {
+                  "id": "sensor-to-bmp",
+                  "from": "app-sensor",
+                  "to": "bsw-bmp280",
+                  "label": "ѹ��",
+                  "labelSegment": 0,
+                  "fromSide": "bottom",
+                  "toSide": "top",
+                  "via": [
+                    [
+                      730,
+                      392
+                    ],
+                    [
+                      762,
+                      392
+                    ]
+                  ]
+                },
+                "relationIndex": 9,
+                "label": "ѹ��",
+                "x": 697,
+                "y": 279,
+                "width": 30,
+                "height": 14,
+                "lx": 712,
+                "ly": 289
+              },
+              "from": [
+                694,
+                206
+              ],
+              "to": [
+                694,
+                392
+              ]
+            },
+            "supportedFixes": [
+              "if the authored via/fromSide/toSide/labelSegment are not required by the user, remove them so the renderer can re-plan; otherwise preserve that intent and adjust labelAt, labelDx, labelDy, or labelSegment; otherwise adjust the other relationship route/via/channel"
+            ]
+          },
+          {
+            "code": "layout/constraint",
+            "severity": "error",
+            "message": "Label \"DMA ����\" overlaps component \"bsw-ds18b20\" — adjust labelDx/labelDy/labelSegment or set labelAt.\n  label rect: [522, 423, 48, 14]\n  component \"bsw-ds18b20\" rect: [568, 420, 124, 56]\n  Suggested fix: set labelAt [546, 490] or set labelDy 57 (below); or set labelAt [546, 412] or set labelDy -21 (above)",
+            "subject": {
+              "diagramType": "architecture"
+            },
+            "evidence": {},
+            "supportedFixes": []
+          }
+        ],
+        "provenance": "absent",
+        "update": {
+          "status": "unavailable",
+          "installedVersion": null,
+          "availableVersion": null,
+          "releaseNotes": null,
+          "checkedAt": null,
+          "source": null,
+          "noticeRequired": false,
+          "noticeText": null,
+          "reason": "disabled"
+        }
+      },
+      "execution": "embedded-in-deliver"
+    },
+    "deliver": {
+      "status": "not-run",
+      "execution": "blocked-by-validate"
+    }
+  },
+  "browserCheck": {
+    "requested": true,
+    "ran": false
+  },
+  "diagnostics": [
+    {
+      "code": "clean-flow/endpoint-side-direction",
+      "severity": "error",
+      "message": "[clean-flow/endpoint-side-direction] architecture connections[4] id \"det-to-fsm\" \"app-freq-detector\" -> \"app-node-fsm\" final segment 2 [226, 118] -> [250, 150] does not honor toSide \"top\" — it must run vertical downward from above; keep automatic routing so the renderer can use a side-aware bridge, or set truthful fromSide/toSide with perpendicular via segments.",
+      "subject": {
+        "diagramType": "architecture",
+        "collection": "connections",
+        "index": 4,
+        "id": "det-to-fsm",
+        "from": "app-freq-detector",
+        "to": "app-node-fsm"
+      },
+      "evidence": {
+        "endpoint": "target",
+        "authoredField": "toSide",
+        "sideOrigin": "authored",
+        "side": "top",
+        "segmentIndex": 2,
+        "from": [
+          226,
+          118
+        ],
+        "to": [
+          250,
+          150
+        ],
+        "expectedAxis": "vertical",
+        "expectedDirection": "downward from above"
+      },
+      "supportedFixes": [
+        "keep automatic routing so the renderer can use a side-aware bridge, or set truthful fromSide/toSide with perpendicular via segments"
+      ]
+    },
+    {
+      "code": "clean-flow/endpoint-side-direction",
+      "severity": "error",
+      "message": "[clean-flow/endpoint-side-direction] architecture connections[7] id \"det-to-analyzer\" \"app-freq-detector\" -> \"bsw-freq-analyzer\" first segment 0 [546, 206] -> [562, 246] does not honor fromSide \"bottom\" — it must run vertical downward; keep automatic routing so the renderer can use a side-aware bridge, or set truthful fromSide/toSide with perpendicular via segments.",
+      "subject": {
+        "diagramType": "architecture",
+        "collection": "connections",
+        "index": 7,
+        "id": "det-to-analyzer",
+        "from": "app-freq-detector",
+        "to": "bsw-freq-analyzer"
+      },
+      "evidence": {
+        "endpoint": "source",
+        "authoredField": "fromSide",
+        "sideOrigin": "authored",
+        "side": "bottom",
+        "segmentIndex": 0,
+        "from": [
+          546,
+          206
+        ],
+        "to": [
+          562,
+          246
+        ],
+        "expectedAxis": "vertical",
+        "expectedDirection": "downward"
+      },
+      "supportedFixes": [
+        "keep automatic routing so the renderer can use a side-aware bridge, or set truthful fromSide/toSide with perpendicular via segments"
+      ]
+    },
+    {
+      "code": "clean-flow/endpoint-side-direction",
+      "severity": "error",
+      "message": "[clean-flow/endpoint-side-direction] architecture connections[9] id \"sensor-to-bmp\" \"app-sensor\" -> \"bsw-bmp280\" first segment 0 [694, 206] -> [730, 392] does not honor fromSide \"bottom\" — it must run vertical downward; keep automatic routing so the renderer can use a side-aware bridge, or set truthful fromSide/toSide with perpendicular via segments.",
+      "subject": {
+        "diagramType": "architecture",
+        "collection": "connections",
+        "index": 9,
+        "id": "sensor-to-bmp",
+        "from": "app-sensor",
+        "to": "bsw-bmp280"
+      },
+      "evidence": {
+        "endpoint": "source",
+        "authoredField": "fromSide",
+        "sideOrigin": "authored",
+        "side": "bottom",
+        "segmentIndex": 0,
+        "from": [
+          694,
+          206
+        ],
+        "to": [
+          730,
+          392
+        ],
+        "expectedAxis": "vertical",
+        "expectedDirection": "downward"
+      },
+      "supportedFixes": [
+        "keep automatic routing so the renderer can use a side-aware bridge, or set truthful fromSide/toSide with perpendicular via segments"
+      ]
+    },
+    {
+      "code": "clean-flow/endpoint-side-direction",
+      "severity": "error",
+      "message": "[clean-flow/endpoint-side-direction] architecture connections[12] id \"send-to-proto\" \"app-msg-send\" -> \"bsw-proto\" first segment 0 [1144, 206] -> [1124, 250] does not honor fromSide \"bottom\" — it must run vertical downward; keep automatic routing so the renderer can use a side-aware bridge, or set truthful fromSide/toSide with perpendicular via segments.",
+      "subject": {
+        "diagramType": "architecture",
+        "collection": "connections",
+        "index": 12,
+        "id": "send-to-proto",
+        "from": "app-msg-send",
+        "to": "bsw-proto"
+      },
+      "evidence": {
+        "endpoint": "source",
+        "authoredField": "fromSide",
+        "sideOrigin": "authored",
+        "side": "bottom",
+        "segmentIndex": 0,
+        "from": [
+          1144,
+          206
+        ],
+        "to": [
+          1124,
+          250
+        ],
+        "expectedAxis": "vertical",
+        "expectedDirection": "downward"
+      },
+      "supportedFixes": [
+        "keep automatic routing so the renderer can use a side-aware bridge, or set truthful fromSide/toSide with perpendicular via segments"
+      ]
+    },
+    {
+      "code": "clean-flow/edge-through-node",
+      "severity": "error",
+      "message": "[clean-flow/edge-through-node] architecture connections[8] id \"sensor-to-ds18b20\" \"app-sensor\" -> \"bsw-ds18b20\" crosses component \"bsw-freq-analyzer\" (unrelated to this relationship) on segment 0 [694, 206] -> [694, 392] (2px clearance) — if the authored via/fromSide/toSide/labelSegment are not required by the user, remove them so the renderer can re-plan; otherwise preserve that intent and adjust fromSide/toSide, set route/via, or move the component.",
+      "subject": {
+        "diagramType": "architecture",
+        "collection": "connections",
+        "index": 8,
+        "id": "sensor-to-ds18b20",
+        "from": "app-sensor",
+        "to": "bsw-ds18b20"
+      },
+      "evidence": {
+        "obstacleKind": "component",
+        "obstacleId": "bsw-freq-analyzer",
+        "segmentIndex": 0,
+        "from": [
+          694,
+          206
+        ],
+        "to": [
+          694,
+          392
+        ],
+        "clearancePx": 2
+      },
+      "supportedFixes": [
+        "if the authored via/fromSide/toSide/labelSegment are not required by the user, remove them so the renderer can re-plan; otherwise preserve that intent and adjust fromSide/toSide, set route/via, or move the component"
+      ]
+    },
+    {
+      "code": "clean-flow/edge-through-node",
+      "severity": "error",
+      "message": "[clean-flow/edge-through-node] architecture connections[9] id \"sensor-to-bmp\" \"app-sensor\" -> \"bsw-bmp280\" crosses component \"bsw-freq-analyzer\" (unrelated to this relationship) on segment 0 [694, 206] -> [730, 392] (2px clearance) — if the authored via/fromSide/toSide/labelSegment are not required by the user, remove them so the renderer can re-plan; otherwise preserve that intent and adjust fromSide/toSide, set route/via, or move the component.",
+      "subject": {
+        "diagramType": "architecture",
+        "collection": "connections",
+        "index": 9,
+        "id": "sensor-to-bmp",
+        "from": "app-sensor",
+        "to": "bsw-bmp280"
+      },
+      "evidence": {
+        "obstacleKind": "component",
+        "obstacleId": "bsw-freq-analyzer",
+        "segmentIndex": 0,
+        "from": [
+          694,
+          206
+        ],
+        "to": [
+          730,
+          392
+        ],
+        "clearancePx": 2
+      },
+      "supportedFixes": [
+        "if the authored via/fromSide/toSide/labelSegment are not required by the user, remove them so the renderer can re-plan; otherwise preserve that intent and adjust fromSide/toSide, set route/via, or move the component"
+      ]
+    },
+    {
+      "code": "composition/proper-crossing",
+      "severity": "error",
+      "message": "[composition/proper-crossing] showcase architecture connections[4] id \"det-to-fsm\" \"app-freq-detector\" -> \"app-node-fsm\" crosses connections[16] id \"freq-to-storage\" \"app-msg-freq\" -> \"bsw-freq-storage\" at [398, 118] (segments 1 and 0) — if the authored via/fromSide/toSide are not required by the user, remove them so the renderer can re-plan; otherwise preserve that intent and adjust route/via or fromSide/toSide so the connections use separate corridors.",
+      "subject": {
+        "diagramType": "architecture",
+        "collection": "connections",
+        "index": 4,
+        "id": "det-to-fsm",
+        "from": "app-freq-detector",
+        "to": "app-node-fsm"
+      },
+      "evidence": {
+        "otherRelationship": {
+          "diagramType": "architecture",
+          "collection": "connections",
+          "index": 16,
+          "id": "freq-to-storage",
+          "from": "app-msg-freq",
+          "to": "bsw-freq-storage"
+        },
+        "point": [
+          398,
+          118
+        ],
+        "segmentIndex": 1,
+        "otherSegmentIndex": 0
+      },
+      "supportedFixes": [
+        "if the authored via/fromSide/toSide are not required by the user, remove them so the renderer can re-plan; otherwise preserve that intent and adjust route/via or fromSide/toSide so the connections use separate corridors"
+      ]
+    },
+    {
+      "code": "composition/label-route-clearance",
+      "severity": "error",
+      "message": "[composition/label-route-clearance] showcase architecture label \"�¶�\" on connections[8] id \"sensor-to-ds18b20\" \"app-sensor\" -> \"bsw-ds18b20\" label \"�¶�\" is 1px from connections[7] id \"det-to-analyzer\" \"app-freq-detector\" -> \"bsw-freq-analyzer\" label \"Ƶ�׷���\" segment 2 [678, 246] -> [678, 310] (label rect [679, 279, 30, 14]; minimum 4px) — if the authored via/fromSide/toSide/labelSegment are not required by the user, remove them so the renderer can re-plan; otherwise preserve that intent and adjust labelAt, labelDx, labelDy, or labelSegment; otherwise adjust the other relationship route/via/channel.",
+      "subject": {
+        "diagramType": "architecture",
+        "collection": "connections",
+        "index": 8,
+        "id": "sensor-to-ds18b20",
+        "from": "app-sensor",
+        "to": "bsw-ds18b20"
+      },
+      "evidence": {
+        "label": "�¶�",
+        "otherRelationship": {
+          "diagramType": "architecture",
+          "collection": "connections",
+          "index": 7,
+          "id": "det-to-analyzer",
+          "from": "app-freq-detector",
+          "to": "bsw-freq-analyzer"
+        },
+        "segmentIndex": 2,
+        "clearancePx": 1,
+        "minimumPx": 4,
+        "labelRect": {
+          "relation": {
+            "id": "sensor-to-ds18b20",
+            "from": "app-sensor",
+            "to": "bsw-ds18b20",
+            "label": "�¶�",
+            "labelSegment": 0,
+            "fromSide": "bottom",
+            "toSide": "top",
+            "via": [
+              [
+                694,
+                392
+              ],
+              [
+                630,
+                392
+              ]
+            ]
+          },
+          "relationIndex": 8,
+          "label": "�¶�",
+          "x": 679,
+          "y": 279,
+          "width": 30,
+          "height": 14,
+          "lx": 694,
+          "ly": 289
+        },
+        "from": [
+          678,
+          246
+        ],
+        "to": [
+          678,
+          310
+        ]
+      },
+      "supportedFixes": [
+        "if the authored via/fromSide/toSide/labelSegment are not required by the user, remove them so the renderer can re-plan; otherwise preserve that intent and adjust labelAt, labelDx, labelDy, or labelSegment; otherwise adjust the other relationship route/via/channel"
+      ]
+    },
+    {
+      "code": "composition/label-route-clearance",
+      "severity": "error",
+      "message": "[composition/label-route-clearance] showcase architecture label \"�¶�\" on connections[8] id \"sensor-to-ds18b20\" \"app-sensor\" -> \"bsw-ds18b20\" label \"�¶�\" is 0px from connections[9] id \"sensor-to-bmp\" \"app-sensor\" -> \"bsw-bmp280\" label \"ѹ��\" segment 0 [694, 206] -> [730, 392] (label rect [679, 279, 30, 14]; minimum 4px) — if the authored via/fromSide/toSide/labelSegment are not required by the user, remove them so the renderer can re-plan; otherwise preserve that intent and adjust labelAt, labelDx, labelDy, or labelSegment; otherwise adjust the other relationship route/via/channel.",
+      "subject": {
+        "diagramType": "architecture",
+        "collection": "connections",
+        "index": 8,
+        "id": "sensor-to-ds18b20",
+        "from": "app-sensor",
+        "to": "bsw-ds18b20"
+      },
+      "evidence": {
+        "label": "�¶�",
+        "otherRelationship": {
+          "diagramType": "architecture",
+          "collection": "connections",
+          "index": 9,
+          "id": "sensor-to-bmp",
+          "from": "app-sensor",
+          "to": "bsw-bmp280"
+        },
+        "segmentIndex": 0,
+        "clearancePx": 0,
+        "minimumPx": 4,
+        "labelRect": {
+          "relation": {
+            "id": "sensor-to-ds18b20",
+            "from": "app-sensor",
+            "to": "bsw-ds18b20",
+            "label": "�¶�",
+            "labelSegment": 0,
+            "fromSide": "bottom",
+            "toSide": "top",
+            "via": [
+              [
+                694,
+                392
+              ],
+              [
+                630,
+                392
+              ]
+            ]
+          },
+          "relationIndex": 8,
+          "label": "�¶�",
+          "x": 679,
+          "y": 279,
+          "width": 30,
+          "height": 14,
+          "lx": 694,
+          "ly": 289
+        },
+        "from": [
+          694,
+          206
+        ],
+        "to": [
+          730,
+          392
+        ]
+      },
+      "supportedFixes": [
+        "if the authored via/fromSide/toSide/labelSegment are not required by the user, remove them so the renderer can re-plan; otherwise preserve that intent and adjust labelAt, labelDx, labelDy, or labelSegment; otherwise adjust the other relationship route/via/channel"
+      ]
+    },
+    {
+      "code": "composition/label-route-clearance",
+      "severity": "error",
+      "message": "[composition/label-route-clearance] showcase architecture label \"ѹ��\" on connections[9] id \"sensor-to-bmp\" \"app-sensor\" -> \"bsw-bmp280\" label \"ѹ��\" is 3px from connections[8] id \"sensor-to-ds18b20\" \"app-sensor\" -> \"bsw-ds18b20\" label \"�¶�\" segment 0 [694, 206] -> [694, 392] (label rect [697, 279, 30, 14]; minimum 4px) — if the authored via/fromSide/toSide/labelSegment are not required by the user, remove them so the renderer can re-plan; otherwise preserve that intent and adjust labelAt, labelDx, labelDy, or labelSegment; otherwise adjust the other relationship route/via/channel.",
+      "subject": {
+        "diagramType": "architecture",
+        "collection": "connections",
+        "index": 9,
+        "id": "sensor-to-bmp",
+        "from": "app-sensor",
+        "to": "bsw-bmp280"
+      },
+      "evidence": {
+        "label": "ѹ��",
+        "otherRelationship": {
+          "diagramType": "architecture",
+          "collection": "connections",
+          "index": 8,
+          "id": "sensor-to-ds18b20",
+          "from": "app-sensor",
+          "to": "bsw-ds18b20"
+        },
+        "segmentIndex": 0,
+        "clearancePx": 3,
+        "minimumPx": 4,
+        "labelRect": {
+          "relation": {
+            "id": "sensor-to-bmp",
+            "from": "app-sensor",
+            "to": "bsw-bmp280",
+            "label": "ѹ��",
+            "labelSegment": 0,
+            "fromSide": "bottom",
+            "toSide": "top",
+            "via": [
+              [
+                730,
+                392
+              ],
+              [
+                762,
+                392
+              ]
+            ]
+          },
+          "relationIndex": 9,
+          "label": "ѹ��",
+          "x": 697,
+          "y": 279,
+          "width": 30,
+          "height": 14,
+          "lx": 712,
+          "ly": 289
+        },
+        "from": [
+          694,
+          206
+        ],
+        "to": [
+          694,
+          392
+        ]
+      },
+      "supportedFixes": [
+        "if the authored via/fromSide/toSide/labelSegment are not required by the user, remove them so the renderer can re-plan; otherwise preserve that intent and adjust labelAt, labelDx, labelDy, or labelSegment; otherwise adjust the other relationship route/via/channel"
+      ]
+    },
+    {
+      "code": "layout/constraint",
+      "severity": "error",
+      "message": "Label \"DMA ����\" overlaps component \"bsw-ds18b20\" — adjust labelDx/labelDy/labelSegment or set labelAt.\n  label rect: [522, 423, 48, 14]\n  component \"bsw-ds18b20\" rect: [568, 420, 124, 56]\n  Suggested fix: set labelAt [546, 490] or set labelDy 57 (below); or set labelAt [546, 412] or set labelDy -21 (above)",
+      "subject": {
+        "diagramType": "architecture"
+      },
+      "evidence": {},
+      "supportedFixes": []
+    }
+  ],
+  "evidence": {
+    "receipt": "D:\\work_code\\BFSK_Demodulation\\06_Paper\\graph\\bfsk-full-stack-architecture.finalize.json",
+    "summaryReceipt": "D:\\work_code\\BFSK_Demodulation\\06_Paper\\graph\\bfsk-full-stack-architecture.finalize-summary.json"
+  },
+  "visualReview": "not-requested",
+  "failedStage": "validate",
+  "finishedAt": "2026-10-31T12:49:59.047Z",
+  "durationMs": 1148,
+  "update": {
+    "status": "current",
+    "installedVersion": "3.2.0",
+    "availableVersion": "3.2.0",
+    "releaseNotes": null,
+    "checkedAt": "2026-10-31T12:37:02.302Z",
+    "source": "cache",
+    "noticeRequired": false,
+    "noticeText": null
+  }
+}

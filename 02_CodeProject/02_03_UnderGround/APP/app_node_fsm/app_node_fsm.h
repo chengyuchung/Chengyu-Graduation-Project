@@ -107,9 +107,9 @@ typedef struct {
 // 使用 app_scan.h 中的常量：
 //   SWEEP_SESSION_TIMEOUT_MS  (850)   扫频会话超时
 //   SCAN_FREQ_DURATION_MS     (40)    单个频点发送时长
-//   SCAN_WAIT_REPLY_TIMEOUT_MS(5000)  等待下级回应超时
-//   SCAN_ACK_CONFIRM_TIMEOUT_MS(6000) ACK 确认窗口
-//   SCAN_ACK_MAX_RETRY        (2)     ACK 最大重发次数
+//   SCAN_WAIT_REPLY_TIMEOUT_MS(13000) 等待下级回应超时
+//   SCAN_ASK_TX_DONE_MAX_MS   (6000)  等 ASK_FREQ_PAIR 发完的兜底
+//   SCAN_ASK_RESEND_MAX_RETRY (2)     ASK_FREQ_PAIR 最大重发次数
 
 #define ADC_CHECK_PERIOD_MS         (40U)    // ADC 检查周期（ms）
 
@@ -169,21 +169,23 @@ typedef enum {
 
 // 握手（原 PRE_LINKED）时序参数已随主状态折叠下沉到 app_scan_listen.h：
 //   LISTEN_QUIET_OBSERVE_MAX_MS(4000) / LISTEN_REPLY_DURATION_MS(1000)
-//   LISTEN_ACK_TIMEOUT_MS(5000) / LISTEN_ACK_MAX_RETRY(1)
-//   LISTEN_WAIT_ACK_TX_DONE_MAX_MS(4000)
+//   LISTEN_DEMOD_RX_TIMEOUT_MS(6000) / LISTEN_WAIT_ASK_FREQ_PAIR_TIMEOUT_MS(8000)
+//   LISTEN_RESEND_1010_MAX_RETRY(1)
+//   LISTEN_SEND_FREQ_PAIR_TX_DONE_MAX_MS(6000)
 
-// LISTEN_WAIT_ACK_TX_DONE_MAX_MS 的推导（定义见 app_scan_listen.h）：
-//   ASK_FREQ_PAIR 回复帧 = 5(帧头) + 4(载荷) + 2(CRC) = 11 字节
-//   → 88 bit × 40ms = 3520ms，再加预热/冷却各 10ms ≈ 3540ms，取整 4000ms。
+// LISTEN_SEND_FREQ_PAIR_TX_DONE_MAX_MS 的推导（定义见 app_scan_listen.h）：
+//   FREQ_PAIR 回复帧无转义 11 字节 = 88bit × 40ms ≈ 3540ms，最坏转义 17 字节
+//   = 136bit × 40ms = 5460ms，加预热/冷却余量取整 6000ms。
 //   为什么需要兜底：调制器状态机靠 bsw_bfsk_mod_run() 推进，若周期任务尚未接线，
 //   get_state() 永远不会回到 IDLE，没兜底就会把握手卡死在这里。
 
 // PRE_LINKED 子阶段枚举已随主状态折叠迁移到 app_scan_listen.h 的 listen_phase_t：
 //   LISTEN_PHASE_SWEEP / LISTEN_PHASE_QUIET_OBSERVE /
-//   LISTEN_PHASE_SELF_REPLY / LISTEN_PHASE_WAIT_ACK
+//   LISTEN_PHASE_SELF_REPLY / LISTEN_PHASE_WAIT_ASK_FREQ_PAIR / LISTEN_PHASE_SEND_FREQ_PAIR
 
 // SCAN_WAIT_REPLY 子阶段枚举已随主状态折叠迁移到 app_scan.h 的 scan_phase_t：
-//   SCAN_PHASE_SWEEP / SCAN_PHASE_WAIT_REPLY / SCAN_PHASE_ACK_SENT
+//   SCAN_PHASE_SWEEP / SCAN_PHASE_WAIT_REPLY / SCAN_PHASE_SEND_ASK_FREQ_PAIR
+//   / SCAN_PHASE_WAIT_FREQ_PAIR
 
 // ============================================================================
 // 节点全局上下文结构体
@@ -307,17 +309,6 @@ bool app_node_fsm_has_downlink(void);
  */
 void app_node_fsm_on_sweep_detected(uint16_t f_hz, uint16_t amplitude, uint32_t now_tick);
 
-/**
- * @brief ACK 接收事件注入
- * @param f0 ACK 中的低频点（Hz）
- * @param f1 ACK 中的高频点（Hz）
- * @param now_tick 当前系统时刻（ms）
- * 
- * @details
- *  收到上级 ACK 确认后调用，确认频点并进入 LINKED 状态
- */
-void app_node_fsm_on_ack_received(uint16_t f0, uint16_t f1, uint32_t now_tick);
-
 // ============================================================================
 // 事件注入 API - 标志位操作
 // ============================================================================
@@ -413,22 +404,18 @@ void app_node_fsm_on_scan_order(uint8_t scan_direction, uint32_t now_tick);
  * @param now_tick 当前系统时刻（ms）
  * 
  * @details
- *  收到 FREQ_PAIR 帧后（已由 app_frame_handler 保存到 app_link），
+ *  收到 FREQ_PAIR 帧后（频点已由 app_frame_handler 写入 app_msg_freq 权威源），
  *  调用此接口通知状态机，由状态机决定是否转换状态。
- *  
- *  流程说明：
- *  1. app_frame_handler 解析 FREQ_PAIR 帧
- *  2. app_frame_handler 调用 app_link_set_uplink/downlink 保存频点
- *  3. app_frame_handler 调用本接口
- *  4. 状态机从 app_link 读取频点，决定是否转入 LINKED
- *  
+ *
  *  职责分离：
- *  - app_link: 负责频点存储
- *  - app_node_fsm: 负责状态转换逻辑
- *  
- *  状态转换规则：
- *  - SCAN_LISTEN + 收到上级频点 → LINKED
- *  - LINKED + 收到任意频点 → 保持 LINKED
+ *  - app_frame_handler: 负责解析与频点写入
+ *  - app_node_fsm: 负责方向刷新、落盘与状态转换
+ *
+ *  状态转换规则（三次握手精简后，LINKED 不再由收到 FREQ_PAIR 直接触发）：
+ *  - SCAN_LISTEN + 收到上级频点 → 落盘上行/方向，保持 SCAN_LISTEN
+ *    （LINKED 由 SEND_FREQ_PAIR 发完后上报 SCAN_LISTEN_EVENT_LINKED 触发）
+ *  - SCAN + 收到下级频点 → 刷新方向（落盘在 app_frame_handler 内完成）
+ *  - LINKED + 收到任意频点 → 保持 LINKED（刷新方向 + 落盘）
  *  - 其他状态 → 不转换
  */
 void app_node_fsm_on_freq_pair_received(uint8_t peer_addr, uint32_t now_tick);

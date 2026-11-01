@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "command": "deliver",
+  "status": "pending",
+  "receiptId": "2e67728e-476c-4a86-b710-261369f76aaa",
+  "input": "D:\\work_code\\BFSK_Demodulation\\.archify\\architecture-bfsk-full-stack-20261031-194224\\candidate.json",
+  "output": "D:\\work_code\\BFSK_Demodulation\\06_Paper\\graph\\bfsk-full-stack-architecture.html"
+}

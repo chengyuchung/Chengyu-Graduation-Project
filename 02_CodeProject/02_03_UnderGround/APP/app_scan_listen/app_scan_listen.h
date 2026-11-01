@@ -4,11 +4,12 @@
  * 
  * @details
  * 功能：
- * - NODE_SCAN_LISTEN 主状态的完整业务封装（四阶段子状态机）
- * - LISTEN_PHASE_SWEEP        ：监听上级扫频、累积幅度表、850ms 会话到期决选频对
- * - LISTEN_PHASE_QUIET_OBSERVE：静默观察，等待自己的时隙（监测总线避让他人）
- * - LISTEN_PHASE_SELF_REPLY   ：在决选频对上回发 1010 波形
- * - LISTEN_PHASE_WAIT_ACK     ：等待上级 ASK_FREQ_PAIR 确认，校验频对后回复
+ * - NODE_SCAN_LISTEN 主状态的完整业务封装（五阶段子状态机）
+ * - LISTEN_PHASE_SWEEP           ：监听上级扫频、累积幅度表、850ms 会话到期决选频对
+ * - LISTEN_PHASE_QUIET_OBSERVE   ：静默观察，等待自己的时隙（监测总线避让他人）
+ * - LISTEN_PHASE_SELF_REPLY      ：在决选频对上回发 1010 波形
+ * - LISTEN_PHASE_WAIT_ASK_FREQ_PAIR：等待上级 ASK_FREQ_PAIR 确认，校验频对后回复
+ * - LISTEN_PHASE_SEND_FREQ_PAIR  ：回传 FREQ_PAIR，等发完 → LINKED（三次握手无 WAIT_ACK）
  * 
  * 架构说明：
  * - 原 NODE_PRE_LINKED 主状态已折叠为本模块的子阶段
@@ -17,7 +18,7 @@
  * 
  * 模块职责：
  * 1. 管理扫频监听过程（启动/停止/超时/幅度表/决选）
- * 2. 驱动握手子状态机（避让 → 回发 → 等确认 → 上报 LINKED）
+ * 2. 驱动握手子状态机（避让 → 回发 → 等频对 → 回频对 → 上报 LINKED）
  * 
  * 初始化：
  * - app_scan_listen_init() 在系统启动时调用
@@ -48,27 +49,31 @@ extern "C" {
 
 #define LISTEN_QUIET_OBSERVE_MAX_MS   (4000U) /* 静默观察最大时长（ms） */
 #define LISTEN_REPLY_DURATION_MS      (1000U) /* 回应发送时长（ms） */
-#define LISTEN_ACK_TIMEOUT_MS         (5000U) /* 等待上级确认的解调超时（ms） */
-#define LISTEN_ACK_MAX_RETRY          (1U)    /* 确认超时后的最大重发次数 */
+#define LISTEN_DEMOD_RX_TIMEOUT_MS    (6000U) /* 解调器单次收帧超时（ms），无完整帧则 DONE_TIMEOUT */
+#define LISTEN_WAIT_ASK_FREQ_PAIR_TIMEOUT_MS (8000U) /* ② 等上级 ASK_FREQ_PAIR 的收包窗口（ms） */
+#define LISTEN_RESEND_1010_MAX_RETRY  (1U)    /* ② 等 ASK_FREQ_PAIR 超时后重发 1010 的最大次数 */
 
 /**
- * @brief 握手回复帧发出后，等调制器回到 IDLE 的兜底时限（ms）
- * @details 11 字节帧 = 88bit × 40ms ≈ 3520ms，加预热/冷却余量取整 4000ms。
+ * @brief 回传 FREQ_PAIR 后，等调制器回到 IDLE 的兜底时限（ms）
+ * @details 握手帧无转义 11 字节 = 88bit × 40ms ≈ 3540ms，最坏转义 17 字节 =
+ *          136bit × 40ms = 5460ms，加预热/冷却余量取整 6000ms。
  *          为什么需要兜底：调制器状态机靠 bsw_bfsk_mod_run() 推进，若周期任务
  *          尚未接线，get_state() 永远不会回 IDLE，没兜底握手会卡死在这里。
  */
-#define LISTEN_WAIT_ACK_TX_DONE_MAX_MS (4000U)
+#define LISTEN_SEND_FREQ_PAIR_TX_DONE_MAX_MS (6000U)
 
 /**
  * @brief NODE_SCAN_LISTEN 子阶段
  * @details 原 pre_linked_phase_t（PRE_QUIET_OBSERVE/SELF_REPLY/WAIT_ACK）
- *          折叠进本模块后新增 SWEEP 阶段（原 SCAN_LISTEN 主逻辑）
+ *          折叠进本模块后新增 SWEEP 阶段（原 SCAN_LISTEN 主逻辑）；
+ *          三次握手精简后 WAIT_ACK 由 SEND_FREQ_PAIR 替代（回传频对、发完即 LINKED）
  */
 typedef enum {
-    LISTEN_PHASE_SWEEP = 0,      /*!< 监听上级扫频、累积幅度表、决选频对 */
-    LISTEN_PHASE_QUIET_OBSERVE,  /*!< 静默观察，等待自己的时隙 */
-    LISTEN_PHASE_SELF_REPLY,     /*!< 回发频对 1010 波形 */
-    LISTEN_PHASE_WAIT_ACK,       /*!< 等待上级确认（ASK_FREQ_PAIR 频对校验） */
+    LISTEN_PHASE_SWEEP = 0,           /*!< 监听上级扫频、累积幅度表、决选频对 */
+    LISTEN_PHASE_QUIET_OBSERVE,       /*!< 静默观察，等待自己的时隙 */
+    LISTEN_PHASE_SELF_REPLY,          /*!< 回发频对 1010 波形 */
+    LISTEN_PHASE_WAIT_ASK_FREQ_PAIR,  /*!< ② 等上级 ASK_FREQ_PAIR 频对校验帧 */
+    LISTEN_PHASE_SEND_FREQ_PAIR,      /*!< ③ 回传 FREQ_PAIR，等发完 → LINKED */
 } listen_phase_t;
 
 /* ============================================================================ */
@@ -120,7 +125,7 @@ void app_scan_listen_stop(void);
 
 /**
  * @brief 获取当前子阶段
- * @details 供 app_frame_handler 帧过滤：仅 SWEEP / WAIT_ACK 阶段接收上级的
+ * @details 供 app_frame_handler 帧过滤：WAIT_ASK_FREQ_PAIR 阶段接收上级的
  *          ASK_FREQ_PAIR。子阶段推进全部在本模块内部完成，外部只读
  */
 listen_phase_t app_scan_listen_get_phase(void);
@@ -139,24 +144,26 @@ typedef enum {
     SCAN_LISTEN_EVENT_LINKED,   /*!< 收到上级确认且频对匹配 → NODE_LINKED */
 } ScanListenEvent_t;
 
-/* 三个子阶段驱动函数（quiet_observe / self_reply / wait_ack）已降为
- * app_scan_listen.c 内部 static，由 app_scan_listen_run() 按子阶段分派 */
+/* 五个子阶段驱动函数（quiet_observe / self_reply / wait_ask_freq_pair / send_freq_pair）
+ * 已降为 app_scan_listen.c 内部 static，由 app_scan_listen_run() 按子阶段分派 */
 
 /* ============================================================================ */
 /* SCAN_LISTEN 状态运行接口                                                     */
 /* ============================================================================ */
 
 /**
- * @brief 运行 NODE_SCAN_LISTEN 子状态机（四阶段分派）
+ * @brief 运行 NODE_SCAN_LISTEN 子状态机（五阶段分派）
  * @param now_tick 当前时刻（ms）
  * @return 事件类型（唯一对外事件为 SCAN_LISTEN_EVENT_LINKED）
  * 
  * @details
- *  SWEEP        : 首次命中起 850ms 会话到期后决选频对，成功则写入上行频点
- *                 与方向并转 QUIET_OBSERVE，失败则复位重新监听
- *  QUIET_OBSERVE: 周期监测总线避让；时隙到期配置发射机转 SELF_REPLY
- *  SELF_REPLY   : 回发 1010 波形 LISTEN_REPLY_DURATION_MS 后启动解调器转 WAIT_ACK
- *  WAIT_ACK     : 频对校验通过且回复帧发完 → LINKED；重发用尽 → 内部退回 SWEEP
+ *  SWEEP             : 首次命中起 850ms 会话到期后决选频对，成功则写入上行频点
+ *                      与方向并转 QUIET_OBSERVE，失败则复位重新监听
+ *  QUIET_OBSERVE     : 周期监测总线避让；时隙到期配置发射机转 SELF_REPLY
+ *  SELF_REPLY        : 回发 1010 波形 LISTEN_REPLY_DURATION_MS 后启动解调器转
+ *                      WAIT_ASK_FREQ_PAIR
+ *  WAIT_ASK_FREQ_PAIR: 校验频对回复 FREQ_PAIR 发完后转 SEND_FREQ_PAIR；超时重发 1010
+ *  SEND_FREQ_PAIR   : 等 FREQ_PAIR 发完（调制器回 IDLE）→ LINKED
  */
 ScanListenEvent_t app_scan_listen_run(uint32_t now_tick);
 

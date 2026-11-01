@@ -9,7 +9,7 @@
  *   1111         广播地址（用于握手阶段，目的地址未知时）
  *
  * 应答槽时序（用户描述协议）：
- *   槽间距 = 100 ms    →  本节点槽起点 = my_id × 100
+ *   槽间距 = 200 ms    →  本节点槽起点 = my_id × 200
  *
  * 本机地址：改下面 LOCAL_ADDRESS 一行即可。
  */
@@ -58,7 +58,7 @@ extern "C" {
 /* ========== 应答槽时序常量 ========== */
 
 /** 槽间距：本节点槽起点 = my_id × BSW_NODE_REPLY_STEP_MS (单位 ms) */
-#define BSW_NODE_REPLY_STEP_MS   100u
+#define BSW_NODE_REPLY_STEP_MS   200u
 
 /* ========== API ========== */
 
