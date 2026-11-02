@@ -1,0 +1,153 @@
+{
+  "schema_version": 3,
+  "diagram_type": "lifecycle",
+  "meta": {
+    "title": "监听方 NODE_SCAN_LISTEN 状态机（1010 信标重同步方案）",
+    "subtitle": "1010 是唯一重同步信标：任何握手失败都退回重发 1010，3 轮失败进故障",
+    "locale": "zh-CN",
+    "output": "06_Paper/graph/handshake-listener.html",
+    "quality_profile": "showcase"
+  },
+  "mainPath": ["sweep", "quiet", "reply", "wait_ask", "send_fp", "linked"],
+  "states": [
+    {
+      "id": "sweep",
+      "type": "start",
+      "label": "SWEEP 监听扫频",
+      "sublabel": "决选频对",
+      "tag": "会话 850ms · 轮数≤3",
+      "step": "01"
+    },
+    {
+      "id": "quiet",
+      "type": "waiting",
+      "label": "QUIET_OBSERVE",
+      "sublabel": "等时隙 · 避让",
+      "tag": "≤4000ms · 槽距 200ms",
+      "step": "02"
+    },
+    {
+      "id": "reply",
+      "type": "active",
+      "label": "SELF_REPLY 发 1010",
+      "sublabel": "回发 1010",
+      "tag": "1000ms · 每轮共 4 次",
+      "step": "03"
+    },
+    {
+      "id": "wait_ask",
+      "type": "waiting",
+      "label": "WAIT_ASK",
+      "sublabel": "解调收上级 ASK",
+      "tag": "窗口 8000ms",
+      "step": "04"
+    },
+    {
+      "id": "send_fp",
+      "type": "active",
+      "label": "SEND_FREQ_PAIR",
+      "sublabel": "回传 FREQ_PAIR",
+      "tag": "兜底 6000ms",
+      "step": "05"
+    },
+    {
+      "id": "linked",
+      "type": "success",
+      "label": "NODE_LINKED",
+      "sublabel": "上报建链完成事件",
+      "tag": "落盘上行频对",
+      "step": "06"
+    },
+    {
+      "id": "fault",
+      "type": "failure",
+      "label": "NODE_FAULT",
+      "sublabel": "3 轮失败 · 判定故障",
+      "tag": "终态 · 恢复方式待定"
+    }
+  ],
+  "transitions": [
+    { "id": "t1", "from": "sweep", "to": "quiet", "label": "决选" },
+    { "id": "t2", "from": "quiet", "to": "reply", "label": "槽到" },
+    { "id": "t3", "from": "reply", "to": "wait_ask", "label": "发完" },
+    { "id": "t4", "from": "wait_ask", "to": "send_fp", "label": "ASK", "variant": "emphasis" },
+    { "id": "t5", "from": "send_fp", "to": "linked", "label": "发完", "variant": "emphasis" },
+    {
+      "id": "t6",
+      "from": "quiet",
+      "to": "sweep",
+      "label": "避让他人（不计数）",
+      "variant": "security"
+    },
+    {
+      "id": "t7",
+      "from": "wait_ask",
+      "to": "reply",
+      "label": "8s 超时 · 重发 1010",
+      "variant": "security"
+    },
+    {
+      "id": "t8",
+      "from": "wait_ask",
+      "to": "sweep",
+      "label": "4 次失败 · 重监听",
+      "variant": "security"
+    },
+    {
+      "id": "t9",
+      "from": "wait_ask",
+      "to": "fault",
+      "label": "4 次失败 · 轮数=3",
+      "variant": "security"
+    },
+    {
+      "id": "t10",
+      "from": "send_fp",
+      "to": "fault",
+      "label": "TX 兜底超时",
+      "variant": "security"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "核心规则：1010 信标重同步",
+      "items": [
+        "SWEEP：监听上级扫频、累积幅度表，850ms 会话到期决选频对并写入上行频点",
+        "除 SELF_REPLY 外所有阶段都不做帧级重发：任何失败一律退回重发 1010",
+        "失败周期 ≈9s（1010 1s + 等 ASK 8s）< 扫频方 WAIT_REPLY 13s 窗口，两侧必然重新相遇",
+        "QUIET_OBSERVE 避让是正常总线仲裁，不计入失败轮数",
+        "现有窗口数值 850 / 4000 / 1000 / 8000 / 6000ms 全部保持不变"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "计数器与出口",
+      "items": [
+        "1010 发送计数：每轮 ≤4 次（首发 + 3 次重发），与扫频方 4 次尝试对齐；重监听时复位",
+        "重监听轮数：≤3 轮，3 轮仍失败 → NODE_FAULT（终态，恢复方式待定）",
+        "成功出口：发完 FREQ_PAIR 上报 SCAN_LISTEN_EVENT_LINKED → NODE_LINKED",
+        "WAIT_ASK_FREQ_PAIR 超时即退回 SELF_REPLY 重发 1010，不再有独立的第二个收包窗口"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "SEND_FREQ_PAIR 例外",
+      "items": [
+        "监听方发完 FREQ_PAIR 后无法观测扫频方是否收到，保持发完即 LINKED",
+        "FREQ_PAIR 丢失的恢复：扫频方退回 WAIT_REPLY 等不到 1010 → 重扫 19 频点；监听方靠上行 30s 超时回 SCAN_LISTEN，两侧在后续扫频轮中重新相遇",
+        "约束：扫频方重扫轮数 × 单轮时长必须覆盖监听方 30s 回归窗口",
+        "调制器 6000ms 兜底超时属硬件故障：重发 1010 同样会失败，直接进 NODE_FAULT"
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "相对旧方案的改动",
+      "items": [
+        "LISTEN_RESEND_1010_MAX_RETRY 由 1 改为 3（每轮共 4 次 1010）",
+        "新增重监听轮计数（≤3），用尽进 NODE_FAULT 而非无限回 SWEEP",
+        "SEND_FREQ_PAIR 兜底超时由乐观进 LINKED 改为进 NODE_FAULT"
+      ]
+    }
+  ]
+}
