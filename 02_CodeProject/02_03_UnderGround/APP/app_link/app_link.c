@@ -204,6 +204,13 @@ static void _run_mod(uint32_t now_tick)
 
     if (tx_done || expired)
     {
+        /* 兜底到期而发射机未回 IDLE：stop() = 立即关功放 + 清缓冲 +
+         * 状态强制回 IDLE，避免功放残留输出污染即将重启的解调，
+         * 同时保证后续回复/转发帧的 mod_send() 不被 ERR_STATE 拒绝 */
+        if (!tx_done)
+        {
+            (void)bsw_bfsk_mod_stop();
+        }
         _restart_demod(now_tick);
         _set_phase(LINK_PHASE_DEMOD, now_tick);
     }

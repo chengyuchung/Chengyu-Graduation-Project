@@ -446,7 +446,7 @@ const app_node_ctx_t *app_node_fsm_get_ctx(void)
  * @details
  *  两个主状态处理扫频检测：
  *  1. SCAN_LISTEN：下级节点监听上级的 19 频点扫频
- *     （子阶段门禁由 app_scan_listen 内部判定：仅 LISTEN_PHASE_SWEEP 才累积幅度表，
+ *     （子阶段门禁由 app_scan_listen 内部判定：仅 LISTEN_PHASE_SELECT_FREQ 才累积幅度表，
  *      握手期间喂幅度会污染决选结果并导致重复决选）
  *  2. SCAN       ：上级节点监听下级的 1010 交替波形
  *     （具体子阶段门禁由 app_scan 内部判定）
@@ -461,7 +461,7 @@ void app_node_fsm_on_sweep_detected(uint16_t f_hz, uint16_t amplitude, uint32_t 
     }
     
     // SCAN 状态：上级节点监听下级的 1010 交替波形
-    // 子阶段门禁（仅 SCAN_PHASE_WAIT_REPLY 才检测）与下行频对写入、
+    // 子阶段门禁（仅 SCAN_PHASE_WAIT_1010 才检测）与下行频对写入、
     // 方向设置、Flash 落盘均在 app_scan 内部完成，状态机不参与业务
     if (s_ctx.state == NODE_SCAN)
     {

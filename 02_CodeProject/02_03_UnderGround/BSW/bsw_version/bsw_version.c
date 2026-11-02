@@ -27,7 +27,7 @@
  * @note    每次发布新版本时手动更新此值
  * @example 20261007 表示 2026年10月7日发布的版本
  */
-#define BSW_VERSION_SW_DATE  20261007UL  /* TODO: 发布时更新此值 */
+#define BSW_VERSION_SW_DATE  20261102UL  /* TODO: 发布时更新此值 */
 
 /**
  * @brief   硬件版本号（日期格式 YYYYMMDD）

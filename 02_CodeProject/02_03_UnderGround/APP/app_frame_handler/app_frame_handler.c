@@ -1011,11 +1011,11 @@ static frame_handler_ret_t _handle_ask_freq_pair(const proto_frame_t *frame,
     {
         /* SCAN（含等待回应子阶段）：本机在扫频，只在 WAIT_FREQ_PAIR 阶段收下级的 FREQ_PAIR 回复
          * SCAN_PHASE_SWEEP           : 正在发射，忽略接收
-         * SCAN_PHASE_WAIT_REPLY      : 等待下级的 1010 回应（ADC 检测，不是帧接收）
+         * SCAN_PHASE_WAIT_1010      : 等待下级的 1010 回应（ADC 检测，不是帧接收）
          * SCAN_PHASE_SEND_ASK_FREQ_PAIR: 尚未发出/正在发 ASK_FREQ_PAIR，还没开解调收
-         * SCAN_PHASE_WAIT_FREQ_PAIR  : 已发 ASK_FREQ_PAIR 确认，现在等下级的 FREQ_PAIR 回复 */
+         * SCAN_PHASE_WAIT_ASK_FREQ_PAIR  : 已发 ASK_FREQ_PAIR 确认，现在等下级的 FREQ_PAIR 回复 */
         scan_phase_t phase = app_scan_get_phase();
-        if (phase != SCAN_PHASE_WAIT_FREQ_PAIR)
+        if (phase != SCAN_PHASE_WAIT_ASK_FREQ_PAIR)
         {
             return FRAME_HANDLER_ERR_ADDR_MISMATCH;  /* 当前子阶段不接收 FREQ_PAIR */
         }
@@ -1095,7 +1095,7 @@ static frame_handler_ret_t _handle_ask_freq_pair(const proto_frame_t *frame,
         *p_reply_count = 1;
     }
     else if ((app_node_fsm_get_state() == NODE_SCAN)
-             && (app_scan_get_phase() == SCAN_PHASE_WAIT_FREQ_PAIR))
+             && (app_scan_get_phase() == SCAN_PHASE_WAIT_ASK_FREQ_PAIR))
     {
         /* 扫频方在 WAIT_FREQ_PAIR 阶段收到监听方的 FREQ_PAIR 回复，握手数据收集完成。
          * 下行频点由 WAIT_REPLY 阶段 ADC 检测到、地址由本帧学到，此时下行完整。

@@ -4,9 +4,13 @@
  *
  * @details
  * 持有 NODE_SCAN 主状态的全部业务逻辑和硬件操作，内部按子阶段推进：
- * SWEEP（向下级逐个发送 19 个扫频点）→ WAIT_REPLY（ADC 检测下级 1010 回应，
- * 超时则 GIVEUP）→ SEND_ASK_FREQ_PAIR（发 ASK_FREQ_PAIR）→ WAIT_FREQ_PAIR
- * （解调收下级 FREQ_PAIR，收到即 LINKED，超时重发 ASK_FREQ_PAIR，用尽则 GIVEUP）。
+ * SWEEP（向下级逐个发送 19 个扫频点）→ WAIT_1010（ADC 检测下级 1010 回应）→
+ * SEND_ASK_FREQ_PAIR（发 ASK_FREQ_PAIR）→ WAIT_FREQ_PAIR（解调收下级
+ * FREQ_PAIR，收到即 LINKED）。
+ *
+ * 超时总控（无帧级重发）：小循环 = 19s 等 1010 窗口，1010 检测到后握手段
+ * 独立计时不受 19s 约束；小循环失败（等 1010 超时 / 握手预算耗尽）重开下一
+ * 个小循环，小循环用尽升级大循环（重新扫频 19 点），大循环用尽 → GIVEUP。
  * 子阶段跳转在本模块内完成，
  * 只有需要主状态转移的结果（LINKED / GIVEUP）才上报给 app_node_fsm。
  *
@@ -65,7 +69,8 @@ static struct
     
     uint32_t scan_wait_reply_start_tick;    /* 等待回应的开始时刻（ms） */
     scan_phase_t scan_phase;                /* 当前子阶段（见 scan_phase_t） */
-    uint8_t  scan_ask_resend_count;          /* ASK_FREQ_PAIR 重发次数 */
+    uint8_t  small_loop_count;              /* 当前大循环内已用的小循环次数 */
+    uint8_t  big_loop_count;                /* 已用大循环次数（每次 = 一轮 19 频点扫频） */
 
     uint16_t reply_detected_f0;             /* 检测到的低频点（Hz） */
     uint16_t reply_detected_f1;             /* 检测到的高频点（Hz） */
@@ -105,6 +110,10 @@ void app_scan_enter(uint32_t now_tick)
     s_ctx.scan_phase = SCAN_PHASE_SWEEP;
     s_ctx.link_ready = 0;
 
+    /* 超时总控复位：新一轮扫频 = 新的大循环，小循环计数清零 */
+    s_ctx.big_loop_count++;
+    s_ctx.small_loop_count = 0;
+
     /* 初始化扫频会话计时器 */
     s_ctx.sweep_start_tick = now_tick;
     s_ctx.scan_freq_index  = 0;
@@ -137,13 +146,14 @@ scan_phase_t app_scan_get_phase(void)
 
 static void _enter_wait_reply(uint32_t now_tick);
 static ScanEvent_t _run_wait_reply(uint32_t now_tick);
-static void _enter_send_ask_freq_pair(uint32_t now_tick, bool wait_tail);
+static void _enter_send_ask_freq_pair(uint32_t now_tick);
 static ScanEvent_t _run_send_ask_freq_pair(uint32_t now_tick);
 static ScanEvent_t _run_wait_freq_pair(uint32_t now_tick);
 static void _send_ask_freq_pair(uint32_t now_tick);
 static void _arm_rx(uint32_t now_tick, bool reset_deadline);
 static void _clear_reply_detect(void);
 static void _abandon_scan(void);
+static ScanEvent_t _small_loop_failed(uint32_t now_tick);
 
 /**
  * @brief SCAN_PHASE_SWEEP：逐点发送扫频信号，会话到期后内部转入等待回应
@@ -186,9 +196,8 @@ static void _enter_wait_reply(uint32_t now_tick)
     (void)bsw_ad9833_sleep(true);
     bsw_adc_ringbuf_enable();
     
-    s_ctx.scan_phase                 = SCAN_PHASE_WAIT_REPLY;
+    s_ctx.scan_phase                 = SCAN_PHASE_WAIT_1010;
     s_ctx.scan_wait_reply_start_tick = now_tick;
-    s_ctx.scan_ask_resend_count       = 0;
     s_ctx.reply_last_freq            = APP_FREQ_NOT_LOCKED;
     s_ctx.reply_detected_f0          = APP_FREQ_NOT_LOCKED;
     s_ctx.reply_detected_f1          = APP_FREQ_NOT_LOCKED;
@@ -212,10 +221,47 @@ static void _clear_reply_detect(void)
 }
 
 /**
+ * @brief 小循环失败统一出口：等 1010 超时 / 握手预算耗尽都走这里
+ * @param now_tick 当前时刻（ms）
+ * @return SCAN_EVENT_GIVEUP（大循环用尽）/ SCAN_EVENT_NONE（继续下一小循环或大循环）
+ *
+ * @details
+ *  1. 小循环计数 +1；未用尽 → 重开 19s 等 1010 窗口（回 WAIT_1010），
+ *     等下级重发的 1010 信标重启握手；
+ *  2. 小循环用尽 → 升级大循环：作废下行频对、恢复默认方向，退回 SWEEP
+ *     重新扫频 19 点（app_scan_enter 会累加大循环计数并清小循环计数）；
+ *  3. 大循环也用尽 → _abandon_scan() + GIVEUP。
+ */
+static ScanEvent_t _small_loop_failed(uint32_t now_tick)
+{
+    s_ctx.small_loop_count++;
+
+    if (s_ctx.small_loop_count < SCAN_MAX_SMALL_LOOPS)
+    {
+        _enter_wait_reply(now_tick);
+        return SCAN_EVENT_NONE;
+    }
+
+    if (s_ctx.big_loop_count < SCAN_MAX_BIG_LOOPS)
+    {
+        /* 作废本轮学到的下行频对并恢复默认方向（与 _abandon_scan 相同），
+         * 再重新扫频：大循环计数由 app_scan_enter() 累加 */
+        app_msg_freq_clear_downlink();
+        app_msg_freq_set_dir(bsw_node_id_get() != BSW_NODE_ADDR_GROUND
+                             ? APP_FREQ_DIR_UPLINK : APP_FREQ_DIR_DOWNLINK);
+        app_scan_enter(now_tick);
+        return SCAN_EVENT_NONE;
+    }
+
+    _abandon_scan();
+    return SCAN_EVENT_GIVEUP;
+}
+
+/**
  * @brief 放弃本轮扫频：作废下行频对、恢复默认方向、停软硬件，等待上级重新下发扫频命令
  *
  * @details
- *  两个失败出口共用（WAIT_REPLY 等不到 1010 / WAIT_FREQ_PAIR 重发 ASK 用尽）。
+ *  两个失败出口共用（大循环×小循环全部用尽 / 握手途中频对被作废）。
  *  与监听侧 _reset_to_sweep() 对称：失败后不回滚到中间的握手阶段，
  *  而是整轮作废，由 app_node_fsm 收到 SCAN_EVENT_GIVEUP 后退回 NODE_LINKED。
  */
@@ -247,7 +293,8 @@ static void _abandon_scan(void)
  *
  * @details
  *  该帧走下级的“发完即走”通道 app_msg_send_ack()：不缓冲、不自动重传。
- *  可靠性由本模块的 peer_reply_deadline + SCAN_ASK_RESEND_MAX_RETRY 重发机制保证。
+ *  新握手方案不做帧级重发：收包窗口到期未收到 FREQ_PAIR 时退回最近公共
+ *  检查点 WAIT_1010，等下级重发 1010 信标（下级在自己的 WAIT_ASK 超时后重发）。
  *  目的地址用广播：此时还没学到下级地址，地址由对方的 FREQ_PAIR 回复
  *  （SRC 字段）带回。
  */
@@ -271,8 +318,8 @@ static void _send_ask_freq_pair(uint32_t now_tick)
     (void)app_msg_send_ack(&frame);
 
     /* 无论发送是否被调制器接受，都进入“等发完再开解调”段：
-     * 发送失败时会在 peer_reply_deadline 到期后走重发路径，不会忙等 */
-    s_ctx.tx_done_deadline = now_tick + SCAN_ASK_TX_DONE_MAX_MS;
+     * 发送失败时会在 peer_reply_deadline 到期后走退回 WAIT_1010 路径，不会忙等 */
+    s_ctx.tx_done_deadline = now_tick + SCAN_TX_ASK_FREQ_PAIR_DONE_MAX_MS;
 }
 
 /**
@@ -282,7 +329,7 @@ static void _send_ask_freq_pair(uint32_t now_tick)
  *
  * @details
  *  reset_deadline=false 用于“静默/CRC 错后重启解调”的路径：同一轮握手内
- *  多次重启不能无限延长等待时间，否则重发逻辑永远不会触发。
+ *  多次重启不能无限延长等待时间，否则超时退回逻辑永远不会触发。
  */
 static void _arm_rx(uint32_t now_tick, bool reset_deadline)
 {
@@ -301,33 +348,32 @@ static void _arm_rx(uint32_t now_tick, bool reset_deadline)
     (void)bsw_bfsk_demod_start(p_pair->f0_hz,
                                p_pair->f1_hz,
                                APP_MSG_FREQ_BIT_PERIOD_MS,
-                               SCAN_PEER_REPLY_TIMEOUT_MS,
+                               SCAN_WAITE_ASK_FREQ_PAIR_TIMEOUT_MS,
                                local_addr,
                                now_tick);
 
     if (reset_deadline)
     {
-        s_ctx.peer_reply_deadline = now_tick + SCAN_PEER_REPLY_TIMEOUT_MS;
+        s_ctx.peer_reply_deadline = now_tick + SCAN_WAITE_ASK_FREQ_PAIR_TIMEOUT_MS;
     }
 }
 
 /**
  * @brief 进入发 ASK_FREQ_PAIR 子阶段（1010 已确认、下行频对已写入）
  * @param now_tick  当前时刻（ms）
- * @param wait_tail true = 需先等对端 1010 波形收尾再发；false = 立即发（重发路径）
  *
  * @details
- *  先关 ADC（接下来改用 TIM1 输入捕获收帧），并统一停解调（重发路径进来时解调
- *  可能还开着）。wait_tail=true 时记录一个延迟发送时刻：对端的 1010 波形通常还没
- *  发完，立即回帧会空中相撞；wait_tail=false（重发路径）则跳过等待、立即发。
+ *  先关 ADC（接下来改用 TIM1 输入捕获收帧），并统一停解调。
+ *  记录一个延迟发送时刻：对端的 1010 波形通常还没发完，立即回帧会空中
+ *  相撞（半双工，对方此时还没切到接收），必须等满 SCAN_1010_TAIL_MS 再发。
  */
-static void _enter_send_ask_freq_pair(uint32_t now_tick, bool wait_tail)
+static void _enter_send_ask_freq_pair(uint32_t now_tick)
 {
     bsw_adc_ringbuf_disable();
     (void)bsw_bfsk_demod_stop();
 
     s_ctx.scan_phase              = SCAN_PHASE_SEND_ASK_FREQ_PAIR;
-    s_ctx.ask_send_deadline       = wait_tail ? (now_tick + SCAN_1010_TAIL_MS) : now_tick;
+    s_ctx.ask_send_deadline       = now_tick + SCAN_1010_TAIL_MS;
     s_ctx.tx_done_deadline        = SCAN_TICK_NOT_STARTED;
     s_ctx.peer_reply_deadline     = SCAN_TICK_NOT_STARTED;
     s_ctx.link_ready              = 0;
@@ -336,17 +382,16 @@ static void _enter_send_ask_freq_pair(uint32_t now_tick, bool wait_tail)
 }
 
 /**
- * @brief SCAN_PHASE_WAIT_REPLY：等 1010 回应，超时则整轮放弃
+ * @brief SCAN_PHASE_WAIT_1010：等 1010 回应，19s 小循环窗口超时走失败计数
  */
 static ScanEvent_t _run_wait_reply(uint32_t now_tick)
 {
-    /* 无 1010 回应（下级不存在 / 频点不匹配 / 波形未检出）→ 作废下行频对、
-     * 恢复默认方向，退回 NODE_LINKED 等上级重新下发扫频命令 */
+    /* 19s 小循环窗口内无 1010（下级不存在 / 频点不匹配 / 波形未检出）→
+     * 小循环失败：重开窗口 / 升级大循环 / GIVEUP 由 _small_loop_failed 决策 */
     if ((int32_t)(now_tick - s_ctx.scan_wait_reply_start_tick)
-        >= (int32_t)SCAN_WAIT_REPLY_TIMEOUT_MS)
+        >= (int32_t)SCAN_WAIT_1010_TIMEOUT_MS)
     {
-        _abandon_scan();
-        return SCAN_EVENT_GIVEUP;
+        return _small_loop_failed(now_tick);
     }
 
     return SCAN_EVENT_NONE;
@@ -369,7 +414,7 @@ static ScanEvent_t _run_send_ask_freq_pair(uint32_t now_tick)
     {
         if (!app_msg_freq_is_locked(app_msg_freq_downlink()))
         {
-            /* 下行频对在握手途中被作废，无法组帧 → 整轮放弃 */
+            /* 下行频对在握手途中被作废，无法组帧，继续等待无意义 → 整轮放弃 */
             _abandon_scan();
             return SCAN_EVENT_GIVEUP;
         }
@@ -384,7 +429,7 @@ static ScanEvent_t _run_send_ask_freq_pair(uint32_t now_tick)
     /* ---- 子阶段 2：ASK_FREQ_PAIR 已发出，等发射机回 IDLE 再开解调 ---- */
     if (!app_msg_freq_is_locked(app_msg_freq_downlink()))
     {
-        /* 频对在等发完期间被作废：解调器无从调谐，重发也无意义 → 整轮放弃，
+        /* 频对在等发完期间被作废：解调器无从调谐，继续等待无意义 → 整轮放弃，
          * 不能留在本段空转（tx_done 恒真后会每 tick 空跑） */
         _abandon_scan();
         return SCAN_EVENT_GIVEUP;
@@ -396,7 +441,7 @@ static ScanEvent_t _run_send_ask_freq_pair(uint32_t now_tick)
     if (tx_done || expired)
     {
         _arm_rx(now_tick, true);
-        s_ctx.scan_phase = SCAN_PHASE_WAIT_FREQ_PAIR;
+        s_ctx.scan_phase = SCAN_PHASE_WAIT_ASK_FREQ_PAIR;
     }
     return SCAN_EVENT_NONE;
 }
@@ -410,7 +455,8 @@ static ScanEvent_t _run_send_ask_freq_pair(uint32_t now_tick)
  *  收到 FREQ_PAIR 后交给 frame_handler 分派：frame_handler 校验频对匹配后会写下级
  *  地址、落盘，并调 app_scan_on_freq_pair_accepted() 置起建链完成标志（三次握手，
  *  不再回 ACK）。本函数检测到该标志后停解调并上报 SCAN_EVENT_LINKED。
- *  收包窗口超时按 SCAN_ASK_RESEND_MAX_RETRY 重发 ASK_FREQ_PAIR，用尽 → GIVEUP。
+ *  收包窗口超时不做帧级重发：按小循环失败处理（回 WAIT_1010 等下级重发
+ *  1010 信标 / 升级大循环 / GIVEUP，由 _small_loop_failed 决策）。
  */
 static ScanEvent_t _run_wait_freq_pair(uint32_t now_tick)
 {
@@ -452,20 +498,14 @@ static ScanEvent_t _run_wait_freq_pair(uint32_t now_tick)
         return SCAN_EVENT_NONE;
     }
 
-    /* ---- 收包窗口超时：重发 ASK_FREQ_PAIR，次数用尽则整轮放弃 ---- */
+    /* ---- 收包窗口超时：不做帧级重发，按小循环失败处理 ----
+     * 下级在自己的总控超时后会重发 1010 信标，扫频方回 WAIT_1010（重开
+     * 19s 窗口）接住它即可重启握手；若下级已放弃（退回 SWEEP），窗口内
+     * 等不到 1010 → 由 _small_loop_failed 升级大循环或 GIVEUP */
     if ((int32_t)(now_tick - s_ctx.peer_reply_deadline) >= 0)
     {
-        if (s_ctx.scan_ask_resend_count < SCAN_ASK_RESEND_MAX_RETRY)
-        {
-            s_ctx.scan_ask_resend_count++;
-            /* 回 SEND_ASK_FREQ_PAIR 重发：false 跳过对端 1010 收尾等待，收尾只
-             * 在首次进入时有效（重发时对端 1010 早已发完） */
-            _enter_send_ask_freq_pair(now_tick, false);
-            return SCAN_EVENT_NONE;
-        }
-
-        _abandon_scan();
-        return SCAN_EVENT_GIVEUP;
+        (void)bsw_bfsk_demod_stop();
+        return _small_loop_failed(now_tick);
     }
 
     /* 解调器停了（载波静默/缓冲满）但窗口未到 → 重启继续等，截止不变 */
@@ -490,7 +530,7 @@ void app_scan_on_freq_pair_accepted(uint32_t now_tick)
 {
     (void)now_tick;
 
-    if (s_ctx.scan_phase != SCAN_PHASE_WAIT_FREQ_PAIR)
+    if (s_ctx.scan_phase != SCAN_PHASE_WAIT_ASK_FREQ_PAIR)
     {
         return;
     }
@@ -510,13 +550,13 @@ ScanEvent_t app_scan_run(uint32_t now_tick)
         case SCAN_PHASE_SWEEP:
             return _run_sweep(now_tick);
 
-        case SCAN_PHASE_WAIT_REPLY:
+        case SCAN_PHASE_WAIT_1010:
             return _run_wait_reply(now_tick);
 
         case SCAN_PHASE_SEND_ASK_FREQ_PAIR:
             return _run_send_ask_freq_pair(now_tick);
 
-        case SCAN_PHASE_WAIT_FREQ_PAIR:
+        case SCAN_PHASE_WAIT_ASK_FREQ_PAIR:
             return _run_wait_freq_pair(now_tick);
 
         default:
@@ -532,7 +572,7 @@ void app_scan_on_freq_detected(uint16_t f_hz,
      * - SWEEP 期间本机正在发射，检测结果必然是自己发出的扫频信号；
      * - WAIT_REPLY 之后已确认频对、ADC 已关，此时注入的都是关断前残留的迟到结果，
      *   若继续累积会重复触发 _enter_send_ask_freq_pair，把发送时刻反复推迟。 */
-    if (s_ctx.scan_phase != SCAN_PHASE_WAIT_REPLY)
+    if (s_ctx.scan_phase != SCAN_PHASE_WAIT_1010)
     {
         return;
     }
@@ -628,5 +668,5 @@ void app_scan_on_freq_detected(uint16_t f_hz,
     app_msg_freq_set_dir(APP_FREQ_DIR_DOWNLINK);
 
     /* 关 ADC，转入发 ASK_FREQ_PAIR（先等对端 1010 收尾，再发 ASK_FREQ_PAIR） */
-    _enter_send_ask_freq_pair(now_tick, true);
+    _enter_send_ask_freq_pair(now_tick);
 }

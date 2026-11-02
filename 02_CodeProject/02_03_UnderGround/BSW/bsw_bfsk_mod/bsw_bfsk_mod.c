@@ -180,6 +180,10 @@ bsw_bfsk_mod_ret_t bsw_bfsk_mod_send(const uint8_t *data, uint16_t len)
     s_ctx.bit_start_ms = 0u;
     s_ctx.phase_start_ms = 0u;  /* 等 run() 更新为当前时刻 */
     
+    /* 为什么先唤醒 DDS：收发链路在用完后会把 AD9833 休眠（bsw_ad9833_sleep(true)），
+     * 此处不唤醒则功放虽开但无载波输出，整帧静默丢失（与 1010 路径的 sleep(false) 同理） */
+    (void)bsw_ad9833_sleep(false);
+
     /* 为什么先开功放再发送：
      * 硬件时序要求：
      * 1. 功放从关闭到输出稳定需要 10ms

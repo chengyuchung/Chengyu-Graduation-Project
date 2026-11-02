@@ -4,9 +4,9 @@
  * 
  * @details
  * 功能职责（五阶段子状态机，原 NODE_PRE_LINKED 已折叠进来）：
- * - LISTEN_PHASE_SWEEP        ：监听上级扫频、累积幅度表、850ms 会话到期决选频对
+ * - LISTEN_PHASE_SELECT_FREQ        ：监听上级扫频、累积幅度表、850ms 会话到期决选频对
  * - LISTEN_PHASE_QUIET_OBSERVE：静默观察等待自己的时隙，监测总线避让他人
- * - LISTEN_PHASE_SELF_REPLY   ：在决选频对上回发 1010 波形
+ * - LISTEN_PHASE_REPLY_1010   ：在决选频对上回发 1010 波形
  * - LISTEN_PHASE_WAIT_ASK_FREQ_PAIR：等待上级 ASK_FREQ_PAIR 确认，校验频对后回复
  * - LISTEN_PHASE_SEND_FREQ_PAIR：回传 FREQ_PAIR，等发完 → LINKED（三次握手无 WAIT_ACK）
  * 
@@ -117,13 +117,14 @@ static struct
     uint16_t       hs_f1_hz;                 /* 握手频对高频点（Hz） */
     bool           self_reply_cur_is_f0;     /* 标志：当前发送 f0（true）还是 f1（false） */
     uint32_t       self_reply_next_bit_tick; /* 下一个码元切换时刻（ms），SELF_REPLY 用 */
-    uint8_t        resend_1010_count;        /* ② 等 ASK_FREQ_PAIR 超时后重发 1010 的重试计数 */
+    uint8_t        resend_1010_count;        /* ② 握手总控超时后重发 1010 的重试计数 */
 
     /* SEND_FREQ_PAIR 回传 FREQ_PAIR 后等调制器回 IDLE 的截止时刻（ms） */
     uint32_t           send_freq_pair_tx_done_deadline;
 
-    /* 等 ASK_FREQ_PAIR 的收包窗口截止时刻（ms），窗口内静默重启不清零 */
-    uint32_t           wait_ask_freq_pair_deadline;
+    /* 握手总控截止时刻（ms）：发完 1010 起算 14s 建链总预算，
+     * 跨多次解调重启累计，到期未建链 → 重发 1010 或放弃 */
+    uint32_t           handshake_total_deadline;
 } s_ctx = {0};
 
 /* ============================================================================ */
@@ -326,7 +327,7 @@ void app_scan_listen_enter(uint32_t now_tick)
     s_ctx.is_active = 1;
     
     /* 子阶段复位：进入 NODE_SCAN_LISTEN 一律从扫频监听开始 */
-    s_ctx.listen_phase = LISTEN_PHASE_SWEEP;
+    s_ctx.listen_phase = LISTEN_PHASE_SELECT_FREQ;
     
     /* 硬件配置：启用 ADC 环形缓冲（开始接收信号） */
     bsw_adc_ringbuf_enable();
@@ -352,7 +353,7 @@ void app_scan_listen_on_freq_detected(uint16_t f_hz, uint16_t amplitude, uint32_
     /* 子阶段门禁：仅 SWEEP 阶段累积幅度表。
      * 握手期间（QUIET_OBSERVE/SELF_REPLY/WAIT_ASK_FREQ_PAIR/SEND_FREQ_PAIR）
      * 总线上是本机发射或他人应答，喂进来会污染幅度表并引发重复决选 */
-    if (s_ctx.listen_phase != LISTEN_PHASE_SWEEP)
+    if (s_ctx.listen_phase != LISTEN_PHASE_SELECT_FREQ)
     {
         return;
     }
@@ -376,7 +377,7 @@ ScanListenEvent_t app_scan_listen_run(uint32_t now_tick)
 {
     switch (s_ctx.listen_phase)
     {
-    case LISTEN_PHASE_SWEEP:
+    case LISTEN_PHASE_SELECT_FREQ:
         _run_sweep(now_tick);
         break;
 
@@ -384,14 +385,14 @@ ScanListenEvent_t app_scan_listen_run(uint32_t now_tick)
         _run_quiet_observe(now_tick);
         break;
 
-    case LISTEN_PHASE_SELF_REPLY:
+    case LISTEN_PHASE_REPLY_1010:
         _run_self_reply(now_tick);
         break;
 
     case LISTEN_PHASE_WAIT_ASK_FREQ_PAIR:
         return _run_wait_ask_freq_pair(now_tick);
 
-    case LISTEN_PHASE_SEND_FREQ_PAIR:
+    case LISTEN_PHASE_SEND_ASK_FREQ_PAIR:
         return _run_send_freq_pair(now_tick);
 
     default:
@@ -464,11 +465,13 @@ static void _enter_handshake(uint32_t now_tick)
     bsw_adc_ringbuf_enable();
     mcal_timer_ic_stop(MCAL_TIMER_TIM1);
     
-    /* 为什么：初始化握手子状态机的节拍与重试计数 */
+    /* 为什么：初始化握手子状态机的节拍与重试计数；总控截止清零，
+     * 由本轮首次发完 1010（_run_self_reply）锚定 */
     s_ctx.bus_check_last_tick      = now_tick;
     s_ctx.self_reply_cur_is_f0     = true;
     s_ctx.self_reply_next_bit_tick = now_tick;
     s_ctx.resend_1010_count        = 0;
+    s_ctx.handshake_total_deadline = 0;
     
     /* 子阶段切到静默观察（同时记录进入时刻、清除握手收尾标志）*/
     _set_phase(LISTEN_PHASE_QUIET_OBSERVE, now_tick);
@@ -493,11 +496,13 @@ static void _reset_to_sweep(void)
     /* 作废本轮决选出的上行频对（与 app_link 断链出口行为一致）*/
     app_msg_freq_clear_uplink();
     
-    /* 清除握手中间态（重试计数复位；TX 截止时刻进入 SEND_FREQ_PAIR 时重写） */
-    s_ctx.resend_1010_count     = 0;
+    /* 清除握手中间态（重试计数与总控截止复位；
+     * TX 截止时刻进入 SEND_FREQ_PAIR 时重写，总控截止下轮首次发完 1010 时锚定） */
+    s_ctx.resend_1010_count        = 0;
+    s_ctx.handshake_total_deadline = 0;
     
     /* 复用监听入口：清幅度表、复位会话计时、开 ADC、关 IC、LED 回 LISTEN，
-     * 并把子阶段复位为 LISTEN_PHASE_SWEEP */
+     * 并把子阶段复位为 LISTEN_PHASE_SELECT_FREQ */
     app_scan_listen_enter(0U);
 }
 
@@ -516,7 +521,7 @@ listen_phase_t app_scan_listen_get_phase(void)
  * @param now_tick 当前时刻（ms）
  * 
  * @details
- *   特殊逻辑：进入 LISTEN_PHASE_SELF_REPLY 时从 f0 开始，并计算下一个码元切换时刻。
+ *   特殊逻辑：进入 LISTEN_PHASE_REPLY_1010 时从 f0 开始，并计算下一个码元切换时刻。
  *   为什么：确保码元周期定时准确。
  */
 static void _set_phase(listen_phase_t phase, uint32_t now_tick)
@@ -525,7 +530,7 @@ static void _set_phase(listen_phase_t phase, uint32_t now_tick)
     s_ctx.phase_enter_tick = now_tick;
     
     /* 进入 SELF_REPLY：从 f0 开始，下一个码元周期后切换 */
-    if (phase == LISTEN_PHASE_SELF_REPLY)
+    if (phase == LISTEN_PHASE_REPLY_1010)
     {
         s_ctx.self_reply_cur_is_f0     = true;
         s_ctx.self_reply_next_bit_tick = now_tick + APP_BFSK_BIT_PERIOD_MS;
@@ -594,7 +599,7 @@ static bool _toggle_bit(uint32_t now_tick)
  * @return true = 还有重试机会（计数已 +1），false = 重试次数已用尽
  * 
  * @details
- *   WAIT_ASK_FREQ_PAIR 阶段在超时后最多重发 LISTEN_RESEND_1010_MAX_RETRY 次 1010。
+ *   握手总控超时后最多重发 LISTEN_RESEND_1010_MAX_RETRY 次 1010。
  *   为什么返回 bool：简化调用方的条件判断。
  */
 static bool _try_retry(void)
@@ -656,15 +661,18 @@ static void _run_quiet_observe(uint32_t now_tick)
 
     /* 步骤 4：槽点到期，配置发射机并进入回发阶段。
      * 先唤醒 DDS：_reset_to_sweep() / 上一轮收发会将其掉电，若此处不唤醒，
-     * 下一轮 1010 波形将发不出去（与 _run_wait_ask_freq_pair 重发路径的 sleep(false) 对应）。 */
+     * 下一轮 1010 波形将发不出去。
+     * 停解调：总控超时重发路径（WAIT_ASK → QUIET_OBSERVE）进来时解调器
+     * 可能仍在运行，发 1010 前必须停掉，否则发射期间解调器会采到自己的波形。 */
     bsw_adc_ringbuf_disable();
+    (void)bsw_bfsk_demod_stop();
 
     (void)bsw_ad9833_sleep(false);
     (void)bsw_ad9833_set_freq(BSW_AD9833_REG_0, s_ctx.hs_f0_hz);
     (void)bsw_ad9833_set_freq(BSW_AD9833_REG_1, s_ctx.hs_f1_hz);
     (void)bsw_ad9833_select(BSW_AD9833_REG_0);
 
-    _set_phase(LISTEN_PHASE_SELF_REPLY, now_tick);
+    _set_phase(LISTEN_PHASE_REPLY_1010, now_tick);
 }
 
 /**
@@ -679,10 +687,12 @@ static void _restart_rx_demod(uint32_t now_tick)
     proto_rx_init(bsw_node_id_get());
     (void)bsw_bfsk_demod_stop();
 
+    /* timeout_ms 传 8000：须 > 最坏转义帧长 5460（ASK 帧），否则静默模式下
+     * 正常帧未收完即被截断；常开模式下该参数惰性，仅存不用 */
     bsw_bfsk_demod_start(s_ctx.hs_f0_hz,
                          s_ctx.hs_f1_hz,
                          APP_BFSK_BIT_PERIOD_MS,
-                         LISTEN_DEMOD_RX_TIMEOUT_MS,
+                         8000U,
                          app_node_fsm_get_ctx()->hard_id,
                          now_tick);
 }
@@ -692,7 +702,7 @@ static void _restart_rx_demod(uint32_t now_tick)
  * @param now_tick 当前时刻（ms）
  *
  * @details
- *   回发时长 LISTEN_REPLY_DURATION_MS 到期后停发，并立即用同一对频点启动解调器
+ *   回发时长 LISTEN_REPLY_1010_MS 到期后停发，并立即用同一对频点启动解调器
  *   等待上级 ASK_FREQ_PAIR 确认，子阶段切到 LISTEN_PHASE_WAIT_ASK_FREQ_PAIR。
  *   本子阶段不产生主状态转移，因此无返回值。
  *
@@ -701,13 +711,16 @@ static void _restart_rx_demod(uint32_t now_tick)
 static void _run_self_reply(uint32_t now_tick)
 {
     /* 检查是否发送完成 */
-    if (_phase_elapsed(now_tick) >= LISTEN_REPLY_DURATION_MS)
+    if (_phase_elapsed(now_tick) >= LISTEN_REPLY_1010_MS)
     {
-        /* 发送完毕：停止发射，启动解调器监听 ASK_FREQ_PAIR，进入 WAIT_ASK_FREQ_PAIR */
+        /* 发送完毕：停止发射，启动解调器监听 ASK_FREQ_PAIR，进入 WAIT_ASK_FREQ_PAIR。
+         * 每次发完 1010 都重新锚定握手总控截止（14s 建链总预算）：首次与重发
+         * 各给独立预算，否则重发后 deadline 已过期，重发形同虚设。
+         * 本代码块每次 1010 发完只执行一次（随即切 WAIT_ASK），无条件赋值安全。 */
         (void)bsw_ad9833_sleep(true);
 
         _restart_rx_demod(now_tick);
-        s_ctx.wait_ask_freq_pair_deadline = now_tick + LISTEN_WAIT_ASK_FREQ_PAIR_TIMEOUT_MS;
+        s_ctx.handshake_total_deadline = now_tick + LISTEN_HANDSHAKE_TOTAL_TIMEOUT_MS;
 
         _set_phase(LISTEN_PHASE_WAIT_ASK_FREQ_PAIR, now_tick);
         return;
@@ -735,7 +748,8 @@ static void _run_self_reply(uint32_t now_tick)
  *   ① 发完 1010 后进入本阶段，等扫频方发回 ASK_FREQ_PAIR：
  *   1. 收 ASK_FREQ_PAIR → frame_handler 学上游地址并回传 FREQ_PAIR，本模块停解调
  *      等调制器发完（此时调制器进入 SENDING），子阶段切 SEND_FREQ_PAIR
- *   2. 收包窗口超时 → 重发 1010（回 SELF_REPLY）；重试用尽 → _reset_to_sweep() 放弃
+ *   2. 握手总控超时（发完 1010 起 14s）→ 回 QUIET_OBSERVE 走静默重发 1010；
+ *      重发用尽 → _reset_to_sweep() 放弃
  */
 static ScanListenEvent_t _run_wait_ask_freq_pair(uint32_t now_tick)
 {
@@ -768,7 +782,7 @@ static ScanListenEvent_t _run_wait_ask_freq_pair(uint32_t now_tick)
                 (void)bsw_bfsk_demod_stop();
                 s_ctx.send_freq_pair_tx_done_deadline = now_tick
                                                       + LISTEN_SEND_FREQ_PAIR_TX_DONE_MAX_MS;
-                _set_phase(LISTEN_PHASE_SEND_FREQ_PAIR, now_tick);
+                _set_phase(LISTEN_PHASE_SEND_ASK_FREQ_PAIR, now_tick);
             }
         }
         return SCAN_LISTEN_EVENT_NONE;
@@ -782,20 +796,16 @@ static ScanListenEvent_t _run_wait_ask_freq_pair(uint32_t now_tick)
         return SCAN_LISTEN_EVENT_NONE;
     }
 
-    /* ② 收包窗口超时（自最近一次窗口启动起算，跨静默重启累计）→ 重发 1010 重试或放弃 */
-    if ((int32_t)(now_tick - s_ctx.wait_ask_freq_pair_deadline) >= 0)
+    /* ② 握手总控超时（发完 1010 起 14s，跨解调重启累计）→ 重发 1010 或放弃 */
+    if ((int32_t)(now_tick - s_ctx.handshake_total_deadline) >= 0)
     {
         (void)bsw_bfsk_demod_stop();
 
         if (_try_retry())
         {
-            /* 重新发送 1010 握手波形 */
-            (void)bsw_ad9833_sleep(false);
-            (void)bsw_ad9833_set_freq(BSW_AD9833_REG_0, s_ctx.hs_f0_hz);
-            (void)bsw_ad9833_set_freq(BSW_AD9833_REG_1, s_ctx.hs_f1_hz);
-            (void)bsw_ad9833_select(BSW_AD9833_REG_0);
-
-            _set_phase(LISTEN_PHASE_SELF_REPLY, now_tick);
+            /* 回 QUIET_OBSERVE 走静默重发 1010：与首次路径完全一致（先监测
+             * 总线避让他人，再等自己的槽位发 1010），不做无静默的直接重发 */
+            _set_phase(LISTEN_PHASE_QUIET_OBSERVE, now_tick);
             return SCAN_LISTEN_EVENT_NONE;
         }
 
@@ -805,7 +815,7 @@ static ScanListenEvent_t _run_wait_ask_freq_pair(uint32_t now_tick)
     }
 
     /* 解调器采集已停（载波静默 DONE_OK / 缓冲满 DONE_ERR / 内部超时 DONE_TIMEOUT）
-     * 但窗口尚未截止 → 重启解调继续监听，窗口截止保持不变 */
+     * 但总控尚未截止 → 重启解调继续监听，总控截止保持不变 */
     bsw_bfsk_demod_state_t demod_state = bsw_bfsk_demod_get_state();
     if (demod_state != BSW_BFSK_DEMOD_RUNNING)
     {
@@ -833,6 +843,14 @@ static ScanListenEvent_t _run_send_freq_pair(uint32_t now_tick)
 
     if (tx_done || expired)
     {
+        /* 兜底到期而调制器未回 IDLE（如 mod_run 未接周期任务）：
+         * stop() = 立即关功放 + 清缓冲 + 状态强制回 IDLE，
+         * 避免发射残留干扰 LINKED 即将开启的解调器，
+         * 同时保证后续 mod_send() 的 IDLE 前置检查不被卡住 */
+        if (!tx_done)
+        {
+            (void)bsw_bfsk_mod_stop();
+        }
         return SCAN_LISTEN_EVENT_LINKED;
     }
     return SCAN_LISTEN_EVENT_NONE;

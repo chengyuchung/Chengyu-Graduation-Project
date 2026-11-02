@@ -5,11 +5,11 @@
  * @details
  * 功能：
  * - NODE_SCAN_LISTEN 主状态的完整业务封装（五阶段子状态机）
- * - LISTEN_PHASE_SWEEP           ：监听上级扫频、累积幅度表、850ms 会话到期决选频对
+ * - LISTEN_PHASE_SELECT_FREQ           ：监听上级扫频、累积幅度表、850ms 会话到期决选频对
  * - LISTEN_PHASE_QUIET_OBSERVE   ：静默观察，等待自己的时隙（监测总线避让他人）
- * - LISTEN_PHASE_SELF_REPLY      ：在决选频对上回发 1010 波形
+ * - LISTEN_PHASE_REPLY_1010      ：在决选频对上回发 1010 波形
  * - LISTEN_PHASE_WAIT_ASK_FREQ_PAIR：等待上级 ASK_FREQ_PAIR 确认，校验频对后回复
- * - LISTEN_PHASE_SEND_FREQ_PAIR  ：回传 FREQ_PAIR，等发完 → LINKED（三次握手无 WAIT_ACK）
+ * - LISTEN_PHASE_SEND_ASK_FREQ_PAIR  ：回传 FREQ_PAIR，等发完 → LINKED（三次握手无 WAIT_ACK）
  * 
  * 架构说明：
  * - 原 NODE_PRE_LINKED 主状态已折叠为本模块的子阶段
@@ -48,10 +48,20 @@ extern "C" {
 /* ============================================================================ */
 
 #define LISTEN_QUIET_OBSERVE_MAX_MS   (4000U) /* 静默观察最大时长（ms） */
-#define LISTEN_REPLY_DURATION_MS      (1000U) /* 回应发送时长（ms） */
-#define LISTEN_DEMOD_RX_TIMEOUT_MS    (6000U) /* 解调器单次收帧超时（ms），无完整帧则 DONE_TIMEOUT */
-#define LISTEN_WAIT_ASK_FREQ_PAIR_TIMEOUT_MS (8000U) /* ② 等上级 ASK_FREQ_PAIR 的收包窗口（ms） */
-#define LISTEN_RESEND_1010_MAX_RETRY  (1U)    /* ② 等 ASK_FREQ_PAIR 超时后重发 1010 的最大次数 */
+#define LISTEN_REPLY_1010_MS      (1000U) /* 回应发送时长（ms） */
+
+/**
+ * @brief 握手总控超时（ms）：每次发完 1010 波形起算的建链总预算
+ * @note  推导（与扫频方总窗口对齐）：本预算须与扫频方握手预算同值，
+ *        都取“扫频方 19s 总窗口扣掉发 1010 前已耗时”：
+ *        19s - 会话差值(850) - 槽间距(2800) - 1010 发送(1s) ≈ 14s。
+ *        到期未建链 → 回 QUIET_OBSERVE 重发 1010（走静默，与首次路径一致）；
+ *        重发用尽（LISTEN_RESEND_1010_MAX_RETRY）→ _reset_to_sweep() 放弃。
+ */
+#define LISTEN_HANDSHAKE_TOTAL_TIMEOUT_MS (14000U)
+
+/** @brief 握手总控超时后重发 1010 的最大次数（1 次重发 + 首次 = 共 2 次 1010） */
+#define LISTEN_RESEND_1010_MAX_RETRY  (1U)
 
 /**
  * @brief 回传 FREQ_PAIR 后，等调制器回到 IDLE 的兜底时限（ms）
@@ -69,11 +79,11 @@ extern "C" {
  *          三次握手精简后 WAIT_ACK 由 SEND_FREQ_PAIR 替代（回传频对、发完即 LINKED）
  */
 typedef enum {
-    LISTEN_PHASE_SWEEP = 0,           /*!< 监听上级扫频、累积幅度表、决选频对 */
+    LISTEN_PHASE_SELECT_FREQ = 0,           /*!< 监听上级扫频、累积幅度表、决选频对 */
     LISTEN_PHASE_QUIET_OBSERVE,       /*!< 静默观察，等待自己的时隙 */
-    LISTEN_PHASE_SELF_REPLY,          /*!< 回发频对 1010 波形 */
+    LISTEN_PHASE_REPLY_1010,          /*!< 回发频对 1010 波形 */
     LISTEN_PHASE_WAIT_ASK_FREQ_PAIR,  /*!< ② 等上级 ASK_FREQ_PAIR 频对校验帧 */
-    LISTEN_PHASE_SEND_FREQ_PAIR,      /*!< ③ 回传 FREQ_PAIR，等发完 → LINKED */
+    LISTEN_PHASE_SEND_ASK_FREQ_PAIR,      /*!< ③ 回传 FREQ_PAIR，等发完 → LINKED */
 } listen_phase_t;
 
 /* ============================================================================ */
@@ -160,9 +170,10 @@ typedef enum {
  *  SWEEP             : 首次命中起 850ms 会话到期后决选频对，成功则写入上行频点
  *                      与方向并转 QUIET_OBSERVE，失败则复位重新监听
  *  QUIET_OBSERVE     : 周期监测总线避让；时隙到期配置发射机转 SELF_REPLY
- *  SELF_REPLY        : 回发 1010 波形 LISTEN_REPLY_DURATION_MS 后启动解调器转
+ *  SELF_REPLY        : 回发 1010 波形 LISTEN_REPLY_1010_MS 后启动解调器转
  *                      WAIT_ASK_FREQ_PAIR
- *  WAIT_ASK_FREQ_PAIR: 校验频对回复 FREQ_PAIR 发完后转 SEND_FREQ_PAIR；超时重发 1010
+ *  WAIT_ASK_FREQ_PAIR: 校验频对回复 FREQ_PAIR 发完后转 SEND_FREQ_PAIR；
+ *                      总控超时（发完 1010 起 14s）回静默重发 1010，用尽放弃
  *  SEND_FREQ_PAIR   : 等 FREQ_PAIR 发完（调制器回 IDLE）→ LINKED
  */
 ScanListenEvent_t app_scan_listen_run(uint32_t now_tick);
