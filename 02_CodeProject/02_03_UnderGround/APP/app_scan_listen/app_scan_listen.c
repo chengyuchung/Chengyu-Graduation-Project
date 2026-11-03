@@ -773,7 +773,7 @@ static ScanListenEvent_t _run_wait_ask_freq_pair(uint32_t now_tick)
         {
             /* ASK_FREQ_PAIR：frame_handler 学上游地址并回传 FREQ_PAIR（调制器转 SENDING），
              * 阶段门禁在 frame_handler 内靠 WAIT_ASK_FREQ_PAIR 过滤，无关帧不会误推进。*/
-            (void)app_frame_handler_dispatch(&frame, now_tick);
+            (void)app_frame_handler_dispatch(&frame, now_tick, NULL);
 
             /* frame_handler 若回了 FREQ_PAIR，调制器已进入发送态：
              * 停解调、记录发完兜底时刻，切 SEND_FREQ_PAIR 等调制器回 IDLE。*/

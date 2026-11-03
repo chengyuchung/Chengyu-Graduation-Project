@@ -478,7 +478,7 @@ static ScanEvent_t _run_wait_freq_pair(uint32_t now_tick)
             /* 统一分派：frame_handler 在 NODE_SCAN + WAIT_FREQ_PAIR 收到 FREQ_PAIR
              * 时会写下级地址、落盘，并调 app_scan_on_freq_pair_accepted() 置起
              * link_ready（三次握手不再回 ACK）。 */
-            (void)app_frame_handler_dispatch(&frame, now_tick);
+            (void)app_frame_handler_dispatch(&frame, now_tick, NULL);
 
             /* FREQ_PAIR 已受理：停解调，直接上报 LINKED（无 ACK 需等发完） */
             if (s_ctx.link_ready)

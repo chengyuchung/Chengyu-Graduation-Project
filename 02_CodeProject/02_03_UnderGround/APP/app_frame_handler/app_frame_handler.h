@@ -1,40 +1,40 @@
 /**
  * @file    app_frame_handler.h
- * @brief   å¸§ä¸šåŠ¡å¤„ç†å±‚ - ç‹¬ç«‹å¤„ç†å„ç±»åè®®å¸§
+ * @brief   Ö¡ÒµÎñ´¦Àí²ã - ¶ÀÁ¢´¦Àí¸÷ÀàÐ­ÒéÖ¡
  *
- * å¤„ç†æµç¨‹ï¼ˆå•ä¸€èŒè´£ï¼‰ï¼š
- *   æŽ¥æ”¶å¸§ â†’ åˆ¤æ–­ç±»åž‹ â†’ æ‰§è¡Œä¸šåŠ¡é€»è¾‘ â†’ ç»„è£…å›žå¤å¸§ â†’ è°ƒåˆ¶å‘é€ â†’ è¿”å›žç»“æžœ
+ * ´¦ÀíÁ÷³Ì£¨µ¥Ò»Ö°Ôð£©£º
+ *   ½ÓÊÕÖ¡ ¡ú ÅÐ¶ÏÀàÐÍ ¡ú Ö´ÐÐÒµÎñÂß¼­ ¡ú ×é×°»Ø¸´Ö¡ ¡ú µ÷ÖÆ·¢ËÍ ¡ú ·µ»Ø½á¹û
  *
- * èŒè´£åˆ†å·¥ï¼š
- *   âœ“ æŽ¥æ”¶åè®®å±‚è§£æžå¥½çš„å¸§å¯¹è±¡ï¼ˆproto_frame_tï¼‰
- *   âœ“ æ ¹æ®å¸§ç±»åž‹åˆ†å‘åˆ°å¯¹åº”çš„å¤„ç†å‡½æ•°
- *   âœ“ å¤„ç†å…·ä½“ä¸šåŠ¡é€»è¾‘ï¼ˆç‰ˆæœ¬æŸ¥è¯¢ã€æ¸©åŽ‹æŸ¥è¯¢ã€æŽ§åˆ¶å‘½ä»¤ç­‰ï¼‰
- *   âœ“ æž„é€ æ‰€æœ‰å›žå¤å¸§
- *   âœ“ å†…éƒ¨è°ƒç”¨è°ƒåˆ¶å™¨å‘é€æ‰€æœ‰å›žå¤å¸§
- *   âœ“ è¿”å›žå¤„ç†ç»“æžœ
+ * Ö°Ôð·Ö¹¤£º
+ *   ? ½ÓÊÕÐ­Òé²ã½âÎöºÃµÄÖ¡¶ÔÏó£¨proto_frame_t£©
+ *   ? ¸ù¾ÝÖ¡ÀàÐÍ·Ö·¢µ½¶ÔÓ¦µÄ´¦Àíº¯Êý
+ *   ? ´¦Àí¾ßÌåÒµÎñÂß¼­£¨°æ±¾²éÑ¯¡¢ÎÂÑ¹²éÑ¯¡¢¿ØÖÆÃüÁîµÈ£©
+ *   ? ¹¹ÔìËùÓÐ»Ø¸´Ö¡
+ *   ? ÄÚ²¿µ÷ÓÃµ÷ÖÆÆ÷·¢ËÍËùÓÐ»Ø¸´Ö¡
+ *   ? ·µ»Ø´¦Àí½á¹û
  *
- * åˆ†å±‚å…³ç³»ï¼š
- *   app_node_fsmï¼ˆçŠ¶æ€æœºï¼‰
- *       â†“ è°ƒç”¨
- *   app_frame_handlerï¼ˆå¸§ä¸šåŠ¡å¤„ç†ï¼‰â† æœ¬æ¨¡å—
- *       â†“ ä½¿ç”¨
- *   bsw_protoï¼ˆåè®®å¸§æ‰“åŒ…/è§£åŒ…ï¼‰
- *   bsw_bfsk_modï¼ˆè°ƒåˆ¶å‘é€ï¼‰
+ * ·Ö²ã¹ØÏµ£º
+ *   app_node_fsm£¨×´Ì¬»ú£©
+ *       ¡ý µ÷ÓÃ
+ *   app_frame_handler£¨Ö¡ÒµÎñ´¦Àí£©¡û ±¾Ä£¿é
+ *       ¡ý Ê¹ÓÃ
+ *   bsw_proto£¨Ð­ÒéÖ¡´ò°ü/½â°ü£©
+ *   bsw_bfsk_mod£¨µ÷ÖÆ·¢ËÍ£©
  *
- * @dependency  bsw_proto.h        (å¸§ç»“æž„å®šä¹‰)
- *              bsw_version.h      (ç‰ˆæœ¬ä¿¡æ¯)
- *              bsw_node_id.h      (èŠ‚ç‚¹åœ°å€)
- *              bsw_bfsk_mod.h     (è°ƒåˆ¶å‘é€)
+ * @dependency  bsw_proto.h        (Ö¡½á¹¹¶¨Òå)
+ *              bsw_version.h      (°æ±¾ÐÅÏ¢)
+ *              bsw_node_id.h      (½ÚµãµØÖ·)
+ *              bsw_bfsk_mod.h     (µ÷ÖÆ·¢ËÍ)
  *
  * @usage
- *   // åˆå§‹åŒ–
+ *   // ³õÊ¼»¯
  *   app_frame_handler_init();
  *   
- *   // åœ¨ app_node_fsm ä¸­æŽ¥æ”¶åˆ°å¸§åŽè°ƒç”¨
- *   // æ­¤å‡½æ•°å†…éƒ¨å®Œæˆï¼šä¸šåŠ¡å¤„ç† â†’ ç»„è£…å›žå¤å¸§ â†’ å‘é€ â†’ è¿”å›ž
+ *   // ÔÚ app_node_fsm ÖÐ½ÓÊÕµ½Ö¡ºóµ÷ÓÃ
+ *   // ´Ëº¯ÊýÄÚ²¿Íê³É£ºÒµÎñ´¦Àí ¡ú ×é×°»Ø¸´Ö¡ ¡ú ·¢ËÍ ¡ú ·µ»Ø
  *   proto_frame_t frame;
  *   proto_rx_take_frame(&frame);
- *   frame_handler_ret_t ret = app_frame_handler_dispatch(&frame, now_tick);
+ *   frame_handler_ret_t ret = app_frame_handler_dispatch(&frame, now_tick, NULL);
  */
 
 #ifndef APP_FRAME_HANDLER_H
@@ -47,36 +47,53 @@ extern "C" {
 #include <stdint.h>
 #include "bsw_proto.h"
 
-/* ========== è¿”å›žç  ========== */
+/* ========== ·µ»ØÂë ========== */
 
 typedef enum {
-    FRAME_HANDLER_OK                = 0,   /* å¤„ç†æˆåŠŸ */
-    FRAME_HANDLER_ERR_ADDR_MISMATCH = -1,  /* åœ°å€ä¸åŒ¹é… */
-    FRAME_HANDLER_ERR_UNKNOWN_TYPE  = -2,  /* æœªçŸ¥å¸§ç±»åž‹ */
-    FRAME_HANDLER_ERR_SEND_FAIL     = -3,  /* å‘é€å¤±è´¥ */
-    FRAME_HANDLER_ERR_PARAM         = -4,  /* å‚æ•°é”™è¯¯ */
+    FRAME_HANDLER_OK                = 0,   /* ´¦Àí³É¹¦ */
+    FRAME_HANDLER_ERR_ADDR_MISMATCH = -1,  /* µØÖ·²»Æ¥Åä */
+    FRAME_HANDLER_ERR_UNKNOWN_TYPE  = -2,  /* Î´ÖªÖ¡ÀàÐÍ */
+    FRAME_HANDLER_ERR_SEND_FAIL     = -3,  /* ·¢ËÍÊ§°Ü */
+    FRAME_HANDLER_ERR_PARAM         = -4,  /* ²ÎÊý´íÎó */
 } frame_handler_ret_t;
 
-/* ========== å…¬å…± API ========== */
+/* ========== Â·ÓÉÐÅÏ¢ ========== */
 
 /**
- * @brief   åˆå§‹åŒ–å¸§å¤„ç†å™¨
- * @note    åœ¨ç³»ç»Ÿå¯åŠ¨æ—¶è°ƒç”¨
+ * @brief Ö¡Â·ÓÉÐÅÏ¢£¨¹© app_link ×öÊÂÎñ±êÖ¾ÓëÊÕ·¢·½ÏòÇÐ»»£©
+ * @details ÓÉ app_frame_handler_dispatch ÒÀ¾ÝÖ¡µØÖ·ÌîÐ´£º
+ *  - from_uplink£ºÀ´Ô´ÊÇ·ñÉÏÐÐ£¨src < local£©
+ *  - to_uplink  £º·¢ËÍÈ¥ÏòÊÇ·ñÉÏÐÐ£¨·¢³öÈ¥µÄÖ¡ dst < local£©
+ *  µØÖ·Ô½Ð¡Ô½¿¿¾®ÉÏ£¬¹Ê src/dst Ð¡ÓÚ±¾»úµØÖ· = ÉÏÐÐ£¨ÉÏ¼¶£©·½Ïò¡£
+ */
+typedef struct {
+    uint8_t from_uplink;  /*!< 1 = À´×ÔÉÏÐÐ£¨ÉÏ¼¶£©£¬0 = À´×ÔÏÂÐÐ£¨ÏÂ¼¶£© */
+    uint8_t to_uplink;    /*!< 1 = ·¢ÍùÉÏÐÐ£¨ÉÏ¼¶£©£¬0 = ·¢ÍùÏÂÐÐ£¨ÏÂ¼¶£© */
+    uint8_t forwarded;    /*!< 1 = ±¾Ö¡×öÁË¿ç²àÍ¸´«£¨¹© app_link ¾ö¶¨ MOD ºóÊÇ·ñÇÐ½ÓÊÕ·½Ïò£© */
+} frame_handler_route_t;
+
+/* ========== ¹«¹² API ========== */
+
+/**
+ * @brief   ³õÊ¼»¯Ö¡´¦ÀíÆ÷
+ * @note    ÔÚÏµÍ³Æô¶¯Ê±µ÷ÓÃ
  */
 void app_frame_handler_init(void);
 
 /**
- * @brief   åˆ†å‘å¸§åˆ°å¯¹åº”å¤„ç†å‡½æ•°
- * @param   frame     å¾…å¤„ç†çš„å¸§å¯¹è±¡
- * @param   now_tick  å½“å‰ç³»ç»Ÿæ—¶åˆ»ï¼ˆmsï¼‰
- * @return  å¤„ç†ç»“æžœ
- * @note    æ ¹æ® frame->type_info.type åˆ†å‘åˆ°å…·ä½“å¤„ç†å‡½æ•°
- * @note    ä¸ºä»€ä¹ˆæ—¶åˆ»ç”±è°ƒç”¨æ–¹ä¼ å…¥ï¼šå…¨å·¥ç¨‹ç»Ÿä¸€çº¦å®šæ—¶åŸºç”±æœ€å¤–å±‚æ³¨å…¥ï¼Œ
- *          è¿™æ · HAL_GetTick ä¸Ž FreeRTOS xTaskGetTickCount å¯ä»¥ä¸€å¤„åˆ‡æ¢ï¼Œ
- *          å¸§å¤„ç†å™¨å†…éƒ¨ä¸å¾—è‡ªè¡Œå–æ—¶åŸº
+ * @brief   ·Ö·¢Ö¡µ½¶ÔÓ¦´¦Àíº¯Êý
+ * @param   frame     ´ý´¦ÀíµÄÖ¡¶ÔÏó
+ * @param   now_tick  µ±Ç°ÏµÍ³Ê±¿Ì£¨ms£©
+ * @param   p_route   Êä³ö£ºÖ¡Â·ÓÉÐÅÏ¢£¨¿ÉÎª NULL£¬²»ÌîÔò²»¹ØÐÄÂ·ÓÉ£©
+ * @return  ´¦Àí½á¹û
+ * @note    ¸ù¾Ý frame->type_info.type ·Ö·¢µ½¾ßÌå´¦Àíº¯Êý
+ * @note    ÎªÊ²Ã´Ê±¿ÌÓÉµ÷ÓÃ·½´«Èë£ºÈ«¹¤³ÌÍ³Ò»Ô¼¶¨Ê±»ùÓÉ×îÍâ²ã×¢Èë£¬
+ *          ÕâÑù HAL_GetTick Óë FreeRTOS xTaskGetTickCount ¿ÉÒÔÒ»´¦ÇÐ»»£¬
+ *          Ö¡´¦ÀíÆ÷ÄÚ²¿²»µÃ×ÔÐÐÈ¡Ê±»ù
  */
 frame_handler_ret_t app_frame_handler_dispatch(const proto_frame_t *frame,
-                                              uint32_t now_tick);
+                                              uint32_t now_tick,
+                                              frame_handler_route_t *p_route);
 
 #ifdef __cplusplus
 }

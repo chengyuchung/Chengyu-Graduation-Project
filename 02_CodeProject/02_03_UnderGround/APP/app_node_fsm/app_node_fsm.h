@@ -280,6 +280,12 @@ const app_node_ctx_t *app_node_fsm_get_ctx(void);
 node_role_t app_node_fsm_get_role(void);
 
 /**
+ * @brief 判断节点是否为中继
+ * @return true = 中继节点（启用完整收/发方向翻转状态机），false = 端点节点
+ */
+bool app_node_fsm_is_relay(void);
+
+/**
  * @brief 判断节点是否有上级
  * @return true = 有上级，false = 无上级（井上节点）
  */
@@ -337,24 +343,11 @@ void app_node_fsm_flag_set_rx_dn(void);
 void app_node_fsm_flag_set_fwd_up(void);
 
 /**
- * @brief 清除上行接收标志
+ * @brief 一次性清除全部 4 个事务标志
+ * @details 上行转发标志置位且四标志全 1（一次完整事务闭环）后立即调用，
+ *          避免逐位清零造成中间态。
  */
-void app_node_fsm_flag_clear_rx_up(void);
-
-/**
- * @brief 清除下行转发标志
- */
-void app_node_fsm_flag_clear_fwd_dn(void);
-
-/**
- * @brief 清除下行接收标志
- */
-void app_node_fsm_flag_clear_rx_dn(void);
-
-/**
- * @brief 清除上行转发标志
- */
-void app_node_fsm_flag_clear_fwd_up(void);
+void app_node_fsm_flag_clear_all(void);
 
 // ============================================================================
 // 事件注入 API - 系统事件

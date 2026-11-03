@@ -1,21 +1,21 @@
 /**
  * @file    app_link.c
- * @brief   åº”ç”¨å±‚é“¾è·¯ç®¡ç†æ¨¡å—å®žçŽ°ï¼ˆLINKED çŠ¶æ€ï¼‰
+ * @brief   Ó¦ÓÃ²ãÁ´Â·¹ÜÀíÄ£¿éÊµÏÖ£¨LINKED ×´Ì¬£©
  *
  * @details
- * è´Ÿè´£ LINKED çŠ¶æ€çš„ç”Ÿå‘½å‘¨æœŸç®¡ç†ï¼Œå¹¶æŠŠä¸€å¸§æ•°æ®çš„å®Œæ•´å¤„ç†æ‹†æˆä¸‰é˜¶æ®µå­çŠ¶æ€æœºï¼š
- * - LINK_PHASE_DEMOD   ï¼šè§£è°ƒï¼ŒæŽ¥æ”¶ BFSK å¸§å¹¶è¿˜åŽŸæˆåè®®å¸§
- * - LINK_PHASE_PROCESS ï¼šå¤„ç†ï¼Œè¯†åˆ«å¸§ç±»åž‹ã€ä¸šåŠ¡é€»è¾‘å¤„ç†ï¼ˆå«è½¬å‘/å›žå¤ï¼‰
- * - LINK_PHASE_MOD     ï¼šè°ƒåˆ¶ï¼Œç­‰å‘å°„æœºå‘å®Œå›žå¤/è½¬å‘å¸§åŽï¼Œé‡å¯è§£è°ƒ
+ * ¸ºÔð LINKED ×´Ì¬µÄÉúÃüÖÜÆÚ¹ÜÀí£¬²¢°ÑÒ»Ö¡Êý¾ÝµÄÍêÕû´¦Àí²ð³ÉÈý½×¶Î×Ó×´Ì¬»ú£º
+ * - LINK_PHASE_DEMOD   £º½âµ÷£¬½ÓÊÕ BFSK Ö¡²¢»¹Ô­³ÉÐ­ÒéÖ¡
+ * - LINK_PHASE_PROCESS £º´¦Àí£¬Ê¶±ðÖ¡ÀàÐÍ¡¢ÒµÎñÂß¼­´¦Àí£¨º¬×ª·¢/»Ø¸´£©
+ * - LINK_PHASE_MOD     £ºµ÷ÖÆ£¬µÈ·¢Éä»ú·¢Íê»Ø¸´/×ª·¢Ö¡ºó£¬ÖØÆô½âµ÷
  *
- * å­é˜¶æ®µæŽ¨è¿›å…¨éƒ¨åœ¨æœ¬æ¨¡å—å†…éƒ¨å®Œæˆï¼Œå¯¹å¤–åªä¸ŠæŠ¥ LinkEvent_tï¼ˆä¸»çŠ¶æ€è½¬ç§»ï¼‰ã€‚
+ * ×Ó½×¶ÎÍÆ½øÈ«²¿ÔÚ±¾Ä£¿éÄÚ²¿Íê³É£¬¶ÔÍâÖ»ÉÏ±¨ LinkEvent_t£¨Ö÷×´Ì¬×ªÒÆ£©¡£
  */
 
 #include "app_link.h"
 #include <stdbool.h>
-#include "app_node_fsm.h"       /* èŠ‚ç‚¹ä¸Šä¸‹æ–‡ã€hard_idã€APP_BFSK_BIT_PERIOD_MS */
-#include "app_msg_freq.h"       /* é¢‘ç‚¹å”¯ä¸€æƒå¨æº */
-#include "app_frame_handler.h"  /* å¸§ä¸šåŠ¡å¤„ç†ï¼ˆLINKED æŽ¥æ”¶æµæ°´çº¿ï¼‰ */
+#include "app_node_fsm.h"       /* ½ÚµãÉÏÏÂÎÄ¡¢hard_id¡¢APP_BFSK_BIT_PERIOD_MS */
+#include "app_msg_freq.h"       /* ÆµµãÎ¨Ò»È¨ÍþÔ´ */
+#include "app_frame_handler.h"  /* Ö¡ÒµÎñ´¦Àí£¨LINKED ½ÓÊÕÁ÷Ë®Ïß£© */
 #include "bsw_adc_ringbuf.h"
 #include "mcal_timer.h"
 #include "bsw_proto.h"
@@ -24,62 +24,62 @@
 #include "bsw_led.h"
 
 /* ============================================================================ */
-/* å®å®šä¹‰                                                                        */
+/* ºê¶¨Òå                                                                        */
 /* ============================================================================ */
 
-/** LINKED çŠ¶æ€ä¸‹ BFSK è§£è°ƒè¶…æ—¶ï¼ˆmsï¼‰ï¼Œä¸Žè¿ç§»å‰ app_node_fsm.c ä¸­å–å€¼ä¸€è‡´ */
+/** LINKED ×´Ì¬ÏÂ BFSK ½âµ÷³¬Ê±£¨ms£©£¬ÓëÇ¨ÒÆÇ° app_node_fsm.c ÖÐÈ¡ÖµÒ»ÖÂ */
 #define APP_LINK_DEMOD_TIMEOUT_MS   (5000U)
 
 /**
- * @brief ä¸Šè¡Œé“¾è·¯é™é»˜è¶…æ—¶ï¼ˆmsï¼‰
- * @details å››ä¸ªäº‹åŠ¡æ ‡å¿—é•¿æ—¶é—´å…¨ä¸º 0 æ—¶ï¼Œåˆ¤å®šä¸Žä¸Šçº§é€šä¿¡æ–­è£‚å¹¶è½¬ SCAN_LISTENã€‚
- *          éœ€ç»“åˆä¸Šçº§å¿ƒè·³/æŸ¥è¯¢å‘¨æœŸæ•´å®šã€‚
+ * @brief ÉÏÐÐÁ´Â·¾²Ä¬³¬Ê±£¨ms£©
+ * @details ËÄ¸öÊÂÎñ±êÖ¾³¤Ê±¼äÈ«Îª 0 Ê±£¬ÅÐ¶¨ÓëÉÏ¼¶Í¨ÐÅ¶ÏÁÑ²¢×ª SCAN_LISTEN¡£
+ *          Ðè½áºÏÉÏ¼¶ÐÄÌø/²éÑ¯ÖÜÆÚÕû¶¨¡£
  */
 #define APP_LINK_UPLINK_LOST_TIMEOUT_MS  (30000U)
 
 /**
- * @brief è°ƒåˆ¶é˜¶æ®µ"å‘å°„æœºå‘å®Œå›žå¤/è½¬å‘å¸§"çš„æœ€å¤§ç­‰å¾…ï¼ˆmsï¼‰
- * @details æœ€åä¸€å¸§ 80 å­—èŠ‚ Ã— 8 bit Ã— 40ms = 25600msï¼Œå†åŠ é¢„çƒ­/å†·å´å„ 10msï¼Œ
- *          å–æ•´ 26000msã€‚
- *          ä¸ºä»€ä¹ˆéœ€è¦å…œåº•ï¼šè°ƒåˆ¶å™¨çŠ¶æ€æœºé  bsw_bfsk_mod_run() æŽ¨è¿›ï¼Œè‹¥å‘¨æœŸä»»åŠ¡
- *          å°šæœªæŽ¥çº¿ï¼Œget_state() æ°¸è¿œä¸ä¼šå›žåˆ° IDLEï¼Œæ²¡å…œåº•å°±ä¼šæŠŠ LINKED å¡æ­»ã€‚
+ * @brief µ÷ÖÆ½×¶Î"·¢Éä»ú·¢Íê»Ø¸´/×ª·¢Ö¡"µÄ×î´óµÈ´ý£¨ms£©
+ * @details ×î»µÒ»Ö¡ 80 ×Ö½Ú ¡Á 8 bit ¡Á 40ms = 25600ms£¬ÔÙ¼ÓÔ¤ÈÈ/ÀäÈ´¸÷ 10ms£¬
+ *          È¡Õû 26000ms¡£
+ *          ÎªÊ²Ã´ÐèÒª¶µµ×£ºµ÷ÖÆÆ÷×´Ì¬»ú¿¿ bsw_bfsk_mod_run() ÍÆ½ø£¬ÈôÖÜÆÚÈÎÎñ
+ *          ÉÐÎ´½ÓÏß£¬get_state() ÓÀÔ¶²»»á»Øµ½ IDLE£¬Ã»¶µµ×¾Í»á°Ñ LINKED ¿¨ËÀ¡£
  */
 #define LINK_MOD_TX_DONE_MAX_MS    (26000U)
 
 /* ============================================================================ */
-/* æ¨¡å—å†…éƒ¨çŠ¶æ€                                                                   */
+/* Ä£¿éÄÚ²¿×´Ì¬                                                                   */
 /* ============================================================================ */
 
-/** LINKED å­çŠ¶æ€æœºä¸Šä¸‹æ–‡ */
+/** LINKED ×Ó×´Ì¬»úÉÏÏÂÎÄ */
 typedef struct {
-    link_phase_t phase;              /* å½“å‰å­é˜¶æ®µï¼ˆè§£è°ƒ/å¤„ç†/è°ƒåˆ¶ï¼‰ */
-    uint32_t     phase_enter_tick;   /* è¿›å…¥å½“å‰å­é˜¶æ®µçš„æ—¶åˆ»ï¼ˆmsï¼‰ */
+    link_phase_t phase;              /* µ±Ç°×Ó½×¶Î£¨½âµ÷/´¦Àí/µ÷ÖÆ£© */
+    uint32_t     phase_enter_tick;   /* ½øÈëµ±Ç°×Ó½×¶ÎµÄÊ±¿Ì£¨ms£© */
 
-    uint16_t     rx_f0_hz;           /* æŽ¥æ”¶ï¼ˆè§£è°ƒï¼‰ä½Žé¢‘ç‚¹ç¼“å­˜ */
-    uint16_t     rx_f1_hz;           /* æŽ¥æ”¶ï¼ˆè§£è°ƒï¼‰é«˜é¢‘ç‚¹ç¼“å­˜ */
-    uint8_t      hard_id;            /* æœ¬æœºåœ°å€ç¼“å­˜ */
+    uint8_t      hard_id;            /* ±¾»úµØÖ·»º´æ */
+    uint8_t      pending_to_uplink;  /* ±¾Ö¡×ª·¢·½ÏòÊÇ·ñÉÏÐÐ£¨1=ÏòÉÏ/ÉÏ¼¶£¬0=ÏòÏÂ/ÏÂ¼¶£© */
+    uint8_t      pending_forwarded;  /* ±¾Ö¡ÊÇ·ñ×öÁË¿ç²àÍ¸´«£¨1=MOD ºóÇÐ½ÓÊÕ·½Ïòµ½¶Ô²à£© */
 
-    proto_frame_t pending_frame;        /* è§£è°ƒè¿˜åŽŸå‡ºçš„å¾…å¤„ç†å¸§ */
-    bool          pending_frame_valid;  /* å¾…å¤„ç†å¸§æ˜¯å¦æœ‰æ•ˆ */
+    proto_frame_t pending_frame;        /* ½âµ÷»¹Ô­³öµÄ´ý´¦ÀíÖ¡ */
+    bool          pending_frame_valid;  /* ´ý´¦ÀíÖ¡ÊÇ·ñÓÐÐ§ */
 
-    uint32_t     no_activity_since;  /* å››æ ‡å¿—å…¨é™é»˜èµ·å§‹æ—¶åˆ»ï¼ˆQUIET_NOT_STARTED=0 è¡¨ç¤ºæœªå¼€å§‹ï¼‰ */
-    uint32_t     mod_wait_deadline;  /* è°ƒåˆ¶é˜¶æ®µç­‰å¾…å‘å°„æœºå›ž IDLE çš„å…œåº• deadline */
+    uint32_t     no_activity_since;  /* ËÄ±êÖ¾È«¾²Ä¬ÆðÊ¼Ê±¿Ì£¨QUIET_NOT_STARTED=0 ±íÊ¾Î´¿ªÊ¼£© */
+    uint32_t     mod_wait_deadline;  /* µ÷ÖÆ½×¶ÎµÈ´ý·¢Éä»ú»Ø IDLE µÄ¶µµ× deadline */
 } link_ctx_t;
 
 static link_ctx_t s_ctx;
 
 /* ============================================================================ */
-/* å­é˜¶æ®µæŽ¨è¿›è¾…åŠ©                                                                 */
+/* ×Ó½×¶ÎÍÆ½ø¸¨Öú                                                                 */
 /* ============================================================================ */
 
 /**
- * @brief åˆ‡æ¢å­é˜¶æ®µå¹¶è®°å½•è¿›å…¥æ—¶åˆ»
- * @param phase ç›®æ ‡å­é˜¶æ®µ
- * @param now_tick å½“å‰æ—¶åˆ»ï¼ˆmsï¼‰
+ * @brief ÇÐ»»×Ó½×¶Î²¢¼ÇÂ¼½øÈëÊ±¿Ì
+ * @param phase Ä¿±ê×Ó½×¶Î
+ * @param now_tick µ±Ç°Ê±¿Ì£¨ms£©
  *
- * @details è¿›å…¥ LINK_PHASE_MOD æ—¶è®¾ç½®è°ƒåˆ¶ç­‰å¾… deadlineï¼š
- *          LINKED è§£è°ƒä¼šç«‹å³æ“ä½œ AD9833ï¼Œè‹¥åŠŸæ”¾è¿˜åœ¨å‘å¸§ï¼Œä¸¤è¾¹æŠ¢åŒä¸€é¢— DDSï¼Œ
- *          ä¸‹ä¸€å¸§å¿…ç„¶æŸåï¼Œæ•…å¿…é¡»ç­‰å‘å°„æœºå‘å®Œå›žåˆ° IDLEã€‚
+ * @details ½øÈë LINK_PHASE_MOD Ê±ÉèÖÃµ÷ÖÆµÈ´ý deadline£º
+ *          LINKED ½âµ÷»áÁ¢¼´²Ù×÷ AD9833£¬Èô¹¦·Å»¹ÔÚ·¢Ö¡£¬Á½±ßÇÀÍ¬Ò»¿Å DDS£¬
+ *          ÏÂÒ»Ö¡±ØÈ»Ëð»µ£¬¹Ê±ØÐëµÈ·¢Éä»ú·¢Íê»Øµ½ IDLE¡£
  */
 static void _set_phase(link_phase_t phase, uint32_t now_tick)
 {
@@ -93,39 +93,54 @@ static void _set_phase(link_phase_t phase, uint32_t now_tick)
 }
 
 /**
- * @brief ç”¨ç¼“å­˜çš„é¢‘å¯¹ä¸Žæœ¬æœºåœ°å€é‡å¯ä¸€æ¬¡è§£è°ƒç›‘å¬
- * @param now_tick å½“å‰æ—¶åˆ»ï¼ˆmsï¼‰
+ * @brief ÓÃµ±Ç°½ÓÊÕ·½ÏòÆµ¶ÔÓë±¾»úµØÖ·ÖØÆôÒ»´Î½âµ÷¼àÌý
+ * @param now_tick µ±Ç°Ê±¿Ì£¨ms£©
  *
- * @note åŒæ—¶å¤ä½åè®®å±‚ï¼ˆä¸¢å¼ƒæ®‹ç•™åŠå¸§ï¼‰ä¸Žè§£è°ƒå™¨ï¼ˆstop æ— æ¡ä»¶å›ž IDLEï¼Œ
- *       å…¼å®¹ DONE/RUNNING å„æ€ï¼‰ï¼Œä¿è¯ä»Žä»»æ„çŠ¶æ€éƒ½èƒ½å®‰å…¨é‡å¯ã€‚
+ * @note Æµ¶ÔÊµÊ±´Ó app_msg_freq_rx_pair() È¡£¬ËæÊÕ·½ÏòÇÐ»»¼´Ê±ÉúÐ§£¬
+ *       ²»ÔÙÊ¹ÓÃ½ø³¡Ê±¹Ì»¯µÄÆµ¶Ô¸±±¾£¨ÄÇÊÇ·½ÏòÇÐ»»²»ÉúÐ§µÄ¸ùÒò£©¡£
+ * @note Í¬Ê±¸´Î»Ð­Òé²ã£¨¶ªÆú²ÐÁô°ëÖ¡£©Óë½âµ÷Æ÷£¨stop ÎÞÌõ¼þ»Ø IDLE£¬
+ *       ¼æÈÝ DONE/RUNNING ¸÷Ì¬£©£¬±£Ö¤´ÓÈÎÒâ×´Ì¬¶¼ÄÜ°²È«ÖØÆô¡£
  */
 static void _restart_demod(uint32_t now_tick)
 {
     proto_rx_init(s_ctx.hard_id);
     (void)bsw_bfsk_demod_stop();
 
-    (void)bsw_bfsk_demod_start(s_ctx.rx_f0_hz,
-                               s_ctx.rx_f1_hz,
+    const app_freq_pair_t *p_rx = app_msg_freq_rx_pair();
+    (void)bsw_bfsk_demod_start(p_rx->f0_hz,
+                               p_rx->f1_hz,
                                APP_BFSK_BIT_PERIOD_MS,
                                APP_LINK_DEMOD_TIMEOUT_MS,
                                s_ctx.hard_id,
                                now_tick);
 }
 
+/**
+ * @brief Éè¶¨¹¤×÷Ì¬ÊÕ/·¢·½Ïò£¨rx/tx Í¬²à£©
+ * @param dir Ä¿±ê·½Ïò
+ * @details ¿ç²àÍ¸´«Ê±£¬·¢ËÍ·½ÏòÔÚ app_frame_handler ·¢ËÍÇ°ÒÑµ¥¶ÀÇÐµ½¶Ô²à£»
+ *          ±¾º¯ÊýÓÃÓÚ×ª·¢Íê³Éºó°Ñ½ÓÊÕ·½ÏòÇÐµ½¶Ô²à£¬µÈ´ý¶Ô¶Ë»Ø·¢µÄ ACK¡£
+ */
+static void _set_link_dir(app_freq_dir_t dir)
+{
+    app_msg_freq_set_rx_dir(dir);
+    app_msg_freq_set_tx_dir(dir);
+}
+
 /* ============================================================================ */
-/* å­é˜¶æ®µè¿è¡Œé€»è¾‘                                                                 */
+/* ×Ó½×¶ÎÔËÐÐÂß¼­                                                                 */
 /* ============================================================================ */
 
 /**
- * @brief DEMOD å­é˜¶æ®µï¼šæµå¼å– bit å–‚åè®®å±‚ â†’ åè®®å±‚åˆ¤å¸§æ”¶é½ â†’ è½¬ PROCESS
- * @param now_tick å½“å‰æ—¶åˆ»ï¼ˆmsï¼‰
+ * @brief DEMOD ×Ó½×¶Î£ºÁ÷Ê½È¡ bit Î¹Ð­Òé²ã ¡ú Ð­Òé²ãÅÐÖ¡ÊÕÆë ¡ú ×ª PROCESS
+ * @param now_tick µ±Ç°Ê±¿Ì£¨ms£©
  */
 static void _run_demod(uint32_t now_tick)
 {
-    /* é©±åŠ¨è§£è°ƒå™¨ï¼šæŽ¨è¿›è½½æ³¢é™é»˜é‡‡é›†ç»“æŸ(DONE_OK)/è¶…æ—¶(DONE_TIMEOUT)åˆ¤å®š */
+    /* Çý¶¯½âµ÷Æ÷£ºÍÆ½øÔØ²¨¾²Ä¬²É¼¯½áÊø(DONE_OK)/³¬Ê±(DONE_TIMEOUT)ÅÐ¶¨ */
     bsw_bfsk_demod_run(now_tick);
 
-    /* æµå¼å–èµ°æ–°å¢žçš„å®Œæ•´å­—èŠ‚ bitï¼Œå–‚ç»™åè®®å±‚ï¼›å¸§æ”¶é½ç”± proto ç”¨ HEAD/TAIL åˆ¤å®š */
+    /* Á÷Ê½È¡×ßÐÂÔöµÄÍêÕû×Ö½Ú bit£¬Î¹¸øÐ­Òé²ã£»Ö¡ÊÕÆëÓÉ proto ÓÃ HEAD/TAIL ÅÐ¶¨ */
     uint8_t bits[BSW_BFSK_DEMOD_BIT_BUF_SIZE];
     uint16_t n_bits = 0;
     if ((bsw_bfsk_demod_drain_bits(bits, sizeof(bits), &n_bits) == BSW_BFSK_DEMOD_OK)
@@ -134,7 +149,7 @@ static void _run_demod(uint32_t now_tick)
         (void)proto_rx_feed_bits(bits, n_bits);
     }
 
-    /* åè®®å±‚å¸§æ”¶é½ â†’ åœè§£è°ƒï¼Œå–å¸§ï¼Œè½¬ PROCESS */
+    /* Ð­Òé²ãÖ¡ÊÕÆë ¡ú Í£½âµ÷£¬È¡Ö¡£¬×ª PROCESS */
     if (proto_rx_get_state() == PROTO_RX_DONE)
     {
         (void)bsw_bfsk_demod_stop();
@@ -149,7 +164,7 @@ static void _run_demod(uint32_t now_tick)
         return;
     }
 
-    /* åè®®å±‚è§£æžå‡ºé”™ï¼ˆCRC ç­‰ï¼‰â†’ è®°å½•é”™è¯¯ç å¹¶é‡å¯è§£è°ƒç­‰ä¸‹ä¸€å¸§ */
+    /* Ð­Òé²ã½âÎö³ö´í£¨CRC µÈ£©¡ú ¼ÇÂ¼´íÎóÂë²¢ÖØÆô½âµ÷µÈÏÂÒ»Ö¡ */
     if (proto_rx_get_state() == PROTO_RX_ERROR)
     {
         (void)proto_rx_get_last_error();
@@ -157,7 +172,7 @@ static void _run_demod(uint32_t now_tick)
         return;
     }
 
-    /* è§£è°ƒä¼šè¯å·²ç»“æŸï¼ˆé™é»˜/è¶…æ—¶/é”™è¯¯ï¼‰ï¼Œä½†å¸§ä»æœªå‡‘é½ â†’ ä¸¢å¼ƒåŠå¸§ï¼Œé‡å¯ç­‰ä¸‹ä¸€å¸§ */
+    /* ½âµ÷»á»°ÒÑ½áÊø£¨¾²Ä¬/³¬Ê±/´íÎó£©£¬µ«Ö¡ÈÔÎ´´ÕÆë ¡ú ¶ªÆú°ëÖ¡£¬ÖØÆôµÈÏÂÒ»Ö¡ */
     bsw_bfsk_demod_state_t demod_state = bsw_bfsk_demod_get_state();
     if ((demod_state == BSW_BFSK_DEMOD_DONE_OK)
         || (demod_state == BSW_BFSK_DEMOD_DONE_TIMEOUT)
@@ -167,35 +182,98 @@ static void _run_demod(uint32_t now_tick)
         return;
     }
 
-    /* å…¶ä½™æƒ…å†µï¼šç»§ç»­æŽ¥æ”¶ */
+    /* ÆäÓàÇé¿ö£º¼ÌÐø½ÓÊÕ */
 }
 
 /**
- * @brief PROCESS å­é˜¶æ®µï¼šå¸§ä¸šåŠ¡å¤„ç† + ç½®ä¸Šè¡ŒæŽ¥æ”¶æ ‡å¿— â†’ è½¬ MOD
- * @param now_tick å½“å‰æ—¶åˆ»ï¼ˆmsï¼‰
+ * @brief PROCESS ×Ó½×¶Î£ºÖ¡ÒµÎñ´¦Àí + ÖÃ±êÖ¾£¨½ÓÊÕ/×ª·¢£© ¡ú ×ª MOD
+ * @param now_tick µ±Ç°Ê±¿Ì£¨ms£©
+ *
+ * @details ±êÖ¾Î»ÓïÒå£¨¹¤×÷Ì¬£©£º
+ *  - ÒµÎñÖ¡£º°´À´Ô´·½ÏòÖÃ rx_up / rx_dn£¨¡°ÊÕµ½²¢»Ø ACK¡±¼´ÖÃ£©
+ *  - ACK Ö¡£º°´À´Ô´·½ÏòÖÃ fwd_up / fwd_dn£¨¡°×ª·¢ºóÊÕµ½¶Ô¶Ë ACK¡±¼´ÖÃ£©£¬²»ÖÃ½ÓÊÕÎ»
+ *  - fwd_up ÖÃÎ»ÇÒËÄ±êÖ¾È« 1 ¡ú Á¢¼´ clear_all£¨ÊÂÎñ±Õ»·£©
  */
 static void _run_process(uint32_t now_tick)
 {
     if (!s_ctx.pending_frame_valid)
     {
-        /* å¼‚å¸¸è·¯å¾„ï¼šæ— å¾…å¤„ç†å¸§ï¼Œç›´æŽ¥å›žåˆ°è§£è°ƒ */
+        /* Òì³£Â·¾¶£ºÎÞ´ý´¦ÀíÖ¡£¬Ö±½Ó»Øµ½½âµ÷ */
         _set_phase(LINK_PHASE_DEMOD, now_tick);
         return;
     }
 
-    /* å¸§ä¸šåŠ¡å¤„ç†ï¼šè¯†åˆ«å¸§ç±»åž‹ â†’ ä¸šåŠ¡é€»è¾‘ â†’ ç»„è£…å›žå¤/è½¬å‘å¸§ â†’ è°ƒåˆ¶å‘é€ */
-    (void)app_frame_handler_dispatch(&s_ctx.pending_frame, now_tick);
+    /* ÅÐ¶¨±¾Ö¡Àà±ð£¨¹¤×÷Ì¬ÈýÀà»î¶¯£©£º
+     * - ÒµÎñÖ¡(QUERY/CONTROL/ALARM)£ºÖÃ½ÓÊÕ±êÖ¾ rx_up/rx_dn
+     * - ACK£ºÖÃ×ª·¢³É¹¦±êÖ¾ fwd_up/fwd_dn
+     * - ÆäËû(NACK/ÎÕÊÖÖ¡)£º²»ÖÃÊÂÎñ±êÖ¾£¬½»¸ø·¢ËÍ»º³åµÄÖØ´«/³¬Ê±½áËã */
+    uint8_t type = s_ctx.pending_frame.type_info.type;
+    bool is_business = (type == PROTO_TYPE_QUERY)
+                    || (type == PROTO_TYPE_CONTROL)
+                    || (type == PROTO_TYPE_ALARM);
+    bool is_ack = (type == PROTO_TYPE_ASK)
+               && (s_ctx.pending_frame.type_info.msg_num == PROTO_ASK_ACK);
 
-    /* é“¾è·¯æ´»è·ƒæ ‡è®°ï¼ˆä¿æŒåŽŸæœ‰è¯­ä¹‰ï¼‰ */
-    app_node_fsm_flag_set_rx_up();
+    /* Ö¡ÒµÎñ´¦Àí£ºÖÐ¼ÌÒµÎñÖ¡ÔÚ´Ë¡°»Ø ACK + ¿ç²àÍ¸´«¡±£¬ACK Ö¡ÔÚ´Ë½áËã·¢ËÍ»º³å£»
+     * Í¬Ê±ÉÏ±¨Â·ÓÉÐÅÏ¢£¨from_uplink / to_uplink / forwarded£©¹©±¾Ä£¿éÇÐ·½ÏòÓëÖÃ±êÖ¾ */
+    frame_handler_route_t route = { 0U, 0U, 0U };
+    (void)app_frame_handler_dispatch(&s_ctx.pending_frame, now_tick, &route);
+
+    /* ¼ÇÂ¼×ª·¢È¥ÏòÓëÊÇ·ñ×ª·¢£¬¹© MOD ½×¶Î¾Ý´ËÇÐ»»½ÓÊÕ·½Ïò */
+    s_ctx.pending_to_uplink = route.to_uplink;
+    s_ctx.pending_forwarded = route.forwarded;
+
+    if (is_ack)
+    {
+        /* ÊÕµ½¶Ô¶Ë ACK£º½öÖÃ×ª·¢³É¹¦±êÖ¾£¨fwd_up/fwd_dn£©£¬²»ÖÃ½ÓÊÕ±êÖ¾ */
+        if (app_node_fsm_is_relay())
+        {
+            if (route.from_uplink)
+            {
+                app_node_fsm_flag_set_fwd_up();
+            }
+            else
+            {
+                app_node_fsm_flag_set_fwd_dn();
+            }
+
+            /* ÊÂÎñ±Õ»·£ºfwd_up ÖÃÎ»ÇÒËÄ±êÖ¾È« 1 ¡ú Ò»´ÎÐÔÇå 0 È«²¿£¬»Ø¿ÕÏÐÉÏÐÐ¼àÌý */
+            const node_xact_flags_t *f = &app_node_fsm_get_ctx()->flags;
+            if ((f->flag_rx_up_ok  == FLAG_SET)
+             && (f->flag_fwd_dn_ok == FLAG_SET)
+             && (f->flag_rx_dn_ok  == FLAG_SET)
+             && (f->flag_fwd_up_ok == FLAG_SET))
+            {
+                app_node_fsm_flag_clear_all();
+            }
+        }
+    }
+    else if (is_business)
+    {
+        /* ÒµÎñÖ¡£º°´À´Ô´·½ÏòÖÃ½ÓÊÕ±êÖ¾£¨rx_up / rx_dn£© */
+        if (route.from_uplink)
+        {
+            app_node_fsm_flag_set_rx_up();
+        }
+        else
+        {
+            app_node_fsm_flag_set_rx_dn();
+        }
+    }
+    /* ÆäËû£¨NACK/ÎÕÊÖÖ¡£©£º²»ÖÃÈÎºÎÊÂÎñ±êÖ¾£¬½»¸ø·¢ËÍ»º³åÖØ´«/³¬Ê±½áËã */
 
     s_ctx.pending_frame_valid = false;
     _set_phase(LINK_PHASE_MOD, now_tick);
 }
 
 /**
- * @brief MOD å­é˜¶æ®µï¼šç­‰å‘å°„æœºå‘å®Œå›žå¤/è½¬å‘å¸§ â†’ é‡å¯è§£è°ƒ â†’ è½¬ DEMOD
- * @param now_tick å½“å‰æ—¶åˆ»ï¼ˆmsï¼‰
+ * @brief MOD ×Ó½×¶Î£ºµÈ·¢Éä»ú·¢Íê»Ø¸´/×ª·¢Ö¡ ¡ú ×ª·¢Íê³ÉºóÇÐ½ÓÊÕ·½Ïò ¡ú ÖØÆô½âµ÷
+ * @param now_tick µ±Ç°Ê±¿Ì£¨ms£©
+ *
+ * @details ·½ÏòÇÐ»»ÓÉ¡°×ª·¢¶¯×÷¡±Çý¶¯£¬¶ø·Ç fwd ±êÖ¾ÍÆµ¼£¨¾É¹«Ê½ÔÚ ACK È·ÈÏ
+ *          ÏÂ´æÔÚÊ±ÐòËÀËø£ºÒªÖÃ fwd_dn µÃÏÈÊÕÏÂ¼¶ ACK£¬ÊÕ ACK ÓÖµÃÏÈÇÐ rx µ½ÏÂÐÐ£©£º
+ *  - ±¾Ö¡×öÁË¿ç²àÍ¸´«£¨pending_forwarded£©¡ú ·¢Éä»ú·¢Íêºó°Ñ rx ÇÐµ½¶Ô²à£¬µÈ¶Ô¶Ë ACK
+ *  - ±¾Ö¡ÊÇ ACK / ¶ËµãµÄÊý¾Ý»Ø°ü ¡ú ²»ÇÐ·½Ïò£¬Í£ÔÚµ±Ç°²à¼ÌÐøÌý
  */
 static void _run_mod(uint32_t now_tick)
 {
@@ -204,20 +282,29 @@ static void _run_mod(uint32_t now_tick)
 
     if (tx_done || expired)
     {
-        /* å…œåº•åˆ°æœŸè€Œå‘å°„æœºæœªå›ž IDLEï¼šstop() = ç«‹å³å…³åŠŸæ”¾ + æ¸…ç¼“å†² +
-         * çŠ¶æ€å¼ºåˆ¶å›ž IDLEï¼Œé¿å…åŠŸæ”¾æ®‹ç•™è¾“å‡ºæ±¡æŸ“å³å°†é‡å¯çš„è§£è°ƒï¼Œ
-         * åŒæ—¶ä¿è¯åŽç»­å›žå¤/è½¬å‘å¸§çš„ mod_send() ä¸è¢« ERR_STATE æ‹’ç» */
+        /* ¶µµ×µ½ÆÚ¶ø·¢Éä»úÎ´»Ø IDLE£ºstop() = Á¢¼´¹Ø¹¦·Å + Çå»º³å +
+         * ×´Ì¬Ç¿ÖÆ»Ø IDLE£¬±ÜÃâ¹¦·Å²ÐÁôÊä³öÎÛÈ¾¼´½«ÖØÆôµÄ½âµ÷£¬
+         * Í¬Ê±±£Ö¤ºóÐø»Ø¸´/×ª·¢Ö¡µÄ mod_send() ²»±» ERR_STATE ¾Ü¾ø */
         if (!tx_done)
         {
             (void)bsw_bfsk_mod_stop();
         }
+
+        /* ½öÖÐ¼ÌÇÒ±¾Ö¡×öÁË¿ç²àÍ¸´«Ê±²ÅÇÐ½ÓÊÕ·½Ïò£»¶Ëµã½Úµãºãµ¥²à£¨¾®ÉÏ=ÏÂÐÐ¡¢
+         * ¾®ÏÂ=ÉÏÐÐ£©²»ÇÐ·½Ïò£¬ACK Ö¡£¨ÎÞ×ª·¢£©Ò²²»ÇÐ·½Ïò */
+        if (app_node_fsm_is_relay() && (s_ctx.pending_forwarded != 0U))
+        {
+            _set_link_dir(s_ctx.pending_to_uplink ? APP_FREQ_DIR_UPLINK
+                                                  : APP_FREQ_DIR_DOWNLINK);
+        }
+
         _restart_demod(now_tick);
         _set_phase(LINK_PHASE_DEMOD, now_tick);
     }
 }
 
 /* ============================================================================ */
-/* å…¬å¼€ API å®žçŽ°                                                                 */
+/* ¹«¿ª API ÊµÏÖ                                                                 */
 /* ============================================================================ */
 
 link_phase_t app_link_get_phase(void)
@@ -229,28 +316,38 @@ void app_link_enter(uint32_t now_tick)
 {
     const app_node_ctx_t *p_ctx = app_node_fsm_get_ctx();
 
-    /* å¤ä½å­çŠ¶æ€æœºä¸Šä¸‹æ–‡ï¼šé™é»˜è®¡æ—¶ã€å¾…å¤„ç†å¸§ã€æœ¬æœºåœ°å€ï¼Œå¹¶å›žåˆ°è§£è°ƒå­é˜¶æ®µ */
+    /* ¸´Î»×Ó×´Ì¬»úÉÏÏÂÎÄ£º¾²Ä¬¼ÆÊ±¡¢´ý´¦ÀíÖ¡¡¢±¾»úµØÖ·£¬²¢»Øµ½½âµ÷×Ó½×¶Î */
     s_ctx.no_activity_since   = QUIET_NOT_STARTED;
     s_ctx.pending_frame_valid = false;
+    s_ctx.pending_to_uplink   = 0U;
+    s_ctx.pending_forwarded   = 0U;
     s_ctx.hard_id             = p_ctx->hard_id;
     _set_phase(LINK_PHASE_DEMOD, now_tick);
 
     bsw_adc_ringbuf_disable();
     mcal_timer_ic_start(MCAL_TIMER_TIM1);
 
-    /* é€‰æ‹©æ´»åŠ¨é“¾è·¯é¢‘ç‚¹ï¼šç›´æŽ¥å– app_msg_freq æƒå¨æºï¼Œä¸å†ç»çŠ¶æ€æœºå‰¯æœ¬ */
-    const app_freq_pair_t *p_rx_freq = app_msg_freq_rx_pair();
+    /* °´½ÇÉ«¹Ì»¯³õÊ¼ÊÕ/·¢·½Ïò£º¶Ëµãºãµ¥²à£¬ÖÐ¼Ì´ÓÉÏÐÐ¿ªÊ¼Ìý */
+    switch (app_node_fsm_get_role())
+    {
+    case NODE_ROLE_UNDERGROUND:
+        _set_link_dir(APP_FREQ_DIR_UPLINK);
+        break;
+    case NODE_ROLE_SURFACE:
+        _set_link_dir(APP_FREQ_DIR_DOWNLINK);
+        break;
+    case NODE_ROLE_RELAY:
+    default:
+        _set_link_dir(APP_FREQ_DIR_UPLINK);
+        break;
+    }
 
-    /* é¢‘ç‚¹æœ‰æ•ˆæ€§æ ¡éªŒï¼šæ— æ•ˆæ—¶ä¸å¯åŠ¨è§£è°ƒå™¨ï¼Œäº¤ç”± app_link_run() ä¸ŠæŠ¥
-     * LINK_EVENT_NEED_LISTENï¼Œæ¸…é¢‘ç‚¹ä¸Žè½¬ SCAN_LISTEN ç”±çŠ¶æ€æœºç»Ÿä¸€æ‰§è¡Œ */
-    if (!app_msg_freq_is_locked(p_rx_freq))
+    /* ÆµµãÓÐÐ§ÐÔÐ£Ñé£ºÎÞÐ§Ê±²»Æô¶¯½âµ÷Æ÷£¬½»ÓÉ app_link_run() ÉÏ±¨
+     * LINK_EVENT_NEED_LISTEN£¬ÇåÆµµãÓë×ª SCAN_LISTEN ÓÉ×´Ì¬»úÍ³Ò»Ö´ÐÐ */
+    if (!app_msg_freq_is_locked(app_msg_freq_rx_pair()))
     {
         return;
     }
-
-    /* ç¼“å­˜æŽ¥æ”¶é¢‘å¯¹å¹¶å¯åŠ¨è§£è°ƒå™¨ */
-    s_ctx.rx_f0_hz = p_rx_freq->f0_hz;
-    s_ctx.rx_f1_hz = p_rx_freq->f1_hz;
 
     _restart_demod(now_tick);
 
@@ -259,34 +356,34 @@ void app_link_enter(uint32_t now_tick)
 
 void app_link_init(void)
 {
-    /* é¢„ç•™ï¼šåŽç»­å¯æ·»åŠ é“¾è·¯åˆå§‹åŒ–é€»è¾‘ */
+    /* Ô¤Áô£ººóÐø¿ÉÌí¼ÓÁ´Â·³õÊ¼»¯Âß¼­ */
 }
 
 /* ============================================================================ */
-/* LINKED çŠ¶æ€è¿è¡Œé€»è¾‘                                                            */
+/* LINKED ×´Ì¬ÔËÐÐÂß¼­                                                            */
 /* ============================================================================ */
 
 /**
- * @brief LINKED çŠ¶æ€ä¸‹çš„ä¸Šè¡Œæ–­é“¾æ£€æµ‹
- * @param now_tick å½“å‰æ—¶åˆ»ï¼ˆmsï¼‰
- * @return é“¾è·¯äº‹ä»¶ï¼ˆLINK_EVENT_NEED_LISTEN = éœ€è½¬ SCAN_LISTENï¼‰
+ * @brief LINKED ×´Ì¬ÏÂµÄÉÏÐÐ¶ÏÁ´¼ì²â
+ * @param now_tick µ±Ç°Ê±¿Ì£¨ms£©
+ * @return Á´Â·ÊÂ¼þ£¨LINK_EVENT_NEED_LISTEN = Ðè×ª SCAN_LISTEN£©
  *
  * @details
- *  ã€ä¸­å¿ƒåŒ–æ‰«é¢‘æŽ§åˆ¶ã€‘èŠ‚ç‚¹ä¸ä¸»åŠ¨è¿›å…¥ SCANï¼ˆæ‰«é¢‘ï¼‰ï¼Œä½†å¯ä¸»åŠ¨è¿›å…¥ SCAN_LISTENï¼š
- *  - åœºæ™¯ Aï¼šå››ä¸ªäº‹åŠ¡æ ‡å¿—é•¿æ—¶é—´å…¨ä¸º 0ï¼ˆæ—¢æœªæ”¶åˆ°å‘½ä»¤/æ•°æ®ï¼Œä¹Ÿæœªå‘ç”Ÿè½¬å‘ï¼‰
- *             â†’ ä¸Žä¸Šçº§é€šä¿¡ç–‘ä¼¼æ–­è£‚ï¼Œè½¬ SCAN_LISTEN ç­‰å¾…ä¸Šçº§é‡æ–°æ‰«é¢‘
- *  - åœºæ™¯ Bï¼šå…¶ä½™æ ‡å¿—å…¨ä¸º 1ã€ä»…å‘ä¸Šè½¬å‘å¤±è´¥
- *             â†’ ä¸‹çº§é€šä¿¡æ­£å¸¸ä½†æ— æ³•ä¸Šè¾¾ä¸Šçº§ï¼Œä¸Žä¸Šçº§é“¾è·¯æ–­è£‚ï¼Œè½¬ SCAN_LISTEN
- *  - åœºæ™¯ Cï¼šæŽ¥æ”¶æ–¹å‘é¢‘ç‚¹æ— æ•ˆï¼ˆè¿›åœºæœªé”å®š / è¿è¡Œä¸­è¢«ä½œåºŸï¼‰ï¼Œä¸”æœ‰ä¸Šçº§ä¸”
- *             ä¸Šè¡Œé¢‘ç‚¹ä¹Ÿæ— æ•ˆ â†’ ä¸Žä¸Šçº§æ–­é“¾ï¼Œè½¬ SCAN_LISTEN
+ *  ¡¾ÖÐÐÄ»¯É¨Æµ¿ØÖÆ¡¿½Úµã²»Ö÷¶¯½øÈë SCAN£¨É¨Æµ£©£¬µ«¿ÉÖ÷¶¯½øÈë SCAN_LISTEN£º
+ *  - ³¡¾° A£ºËÄ¸öÊÂÎñ±êÖ¾³¤Ê±¼äÈ«Îª 0£¨¼ÈÎ´ÊÕµ½ÃüÁî/Êý¾Ý£¬Ò²Î´·¢Éú×ª·¢£©
+ *             ¡ú ÓëÉÏ¼¶Í¨ÐÅÒÉËÆ¶ÏÁÑ£¬×ª SCAN_LISTEN µÈ´ýÉÏ¼¶ÖØÐÂÉ¨Æµ
+ *  - ³¡¾° B£ºÆäÓà±êÖ¾È«Îª 1¡¢½öÏòÉÏ×ª·¢Ê§°Ü
+ *             ¡ú ÏÂ¼¶Í¨ÐÅÕý³£µ«ÎÞ·¨ÉÏ´ïÉÏ¼¶£¬ÓëÉÏ¼¶Á´Â·¶ÏÁÑ£¬×ª SCAN_LISTEN
+ *  - ³¡¾° C£º½ÓÊÕ·½ÏòÆµµãÎÞÐ§£¨½ø³¡Î´Ëø¶¨ / ÔËÐÐÖÐ±»×÷·Ï£©£¬ÇÒÓÐÉÏ¼¶ÇÒ
+ *             ÉÏÐÐÆµµãÒ²ÎÞÐ§ ¡ú ÓëÉÏ¼¶¶ÏÁ´£¬×ª SCAN_LISTEN
  */
 static LinkEvent_t _detect_link_failure(uint32_t now_tick)
 {
     const node_xact_flags_t *f = &app_node_fsm_get_ctx()->flags;
 
-    /* åœºæ™¯ Cï¼šæŽ¥æ”¶æ–¹å‘é¢‘ç‚¹æ— æ•ˆï¼ˆè¿›åœºæœªé”å®š / è¿è¡Œä¸­è¢«ä½œåºŸï¼‰
-     * ä»…å¯¹æœ‰ä¸Šçº§ä¸”ä¸Šè¡Œé¢‘ç‚¹ä¹Ÿæ— æ•ˆçš„èŠ‚ç‚¹ç”Ÿæ•ˆ â†’ ä¸Žä¸Šçº§æ–­é“¾ï¼Œå›ž SCAN_LISTENã€‚
-     * äº•ä¸ŠèŠ‚ç‚¹ï¼ˆæ— ä¸Šçº§ï¼‰ä¿æŒ LINKED ç­‰ä¸Šä½æœºå‘½ä»¤ï¼Œä¸åœ¨æ­¤ä¸ŠæŠ¥ã€‚ */
+    /* ³¡¾° C£º½ÓÊÕ·½ÏòÆµµãÎÞÐ§£¨½ø³¡Î´Ëø¶¨ / ÔËÐÐÖÐ±»×÷·Ï£©
+     * ½ö¶ÔÓÐÉÏ¼¶ÇÒÉÏÐÐÆµµãÒ²ÎÞÐ§µÄ½ÚµãÉúÐ§ ¡ú ÓëÉÏ¼¶¶ÏÁ´£¬»Ø SCAN_LISTEN¡£
+     * ¾®ÉÏ½Úµã£¨ÎÞÉÏ¼¶£©±£³Ö LINKED µÈÉÏÎ»»úÃüÁî£¬²»ÔÚ´ËÉÏ±¨¡£ */
     if (!app_msg_freq_is_locked(app_msg_freq_rx_pair()))
     {
         if (app_node_fsm_has_uplink()
@@ -301,7 +398,7 @@ static LinkEvent_t _detect_link_failure(uint32_t now_tick)
                   && (f->flag_rx_dn_ok  == 0)
                   && (f->flag_fwd_up_ok == 0);
 
-    /* åœºæ™¯ Aï¼šå…¨é™é»˜ï¼Œè®¡æ—¶è¶…æ—¶åˆ™åˆ¤å®šä¸Šè¡Œæ–­è£‚ */
+    /* ³¡¾° A£ºÈ«¾²Ä¬£¬¼ÆÊ±³¬Ê±ÔòÅÐ¶¨ÉÏÐÐ¶ÏÁÑ */
     if (all_clear)
     {
         if (s_ctx.no_activity_since == QUIET_NOT_STARTED)
@@ -315,10 +412,10 @@ static LinkEvent_t _detect_link_failure(uint32_t now_tick)
         return LINK_EVENT_NONE;
     }
 
-    /* æœ‰æ´»åŠ¨åˆ™é‡ç½®é™é»˜è®¡æ—¶ */
+    /* ÓÐ»î¶¯ÔòÖØÖÃ¾²Ä¬¼ÆÊ± */
     s_ctx.no_activity_since = QUIET_NOT_STARTED;
 
-    /* åœºæ™¯ Bï¼šä»…å‘ä¸Šè½¬å‘å¤±è´¥ï¼ˆæ­¤æ—¶å…¶ä½™ä¸‰é¡¹å‡ä¸º 1ï¼‰ï¼Œä»…å¯¹å­˜åœ¨ä¸Šçº§çš„èŠ‚ç‚¹æœ‰æ•ˆ */
+    /* ³¡¾° B£º½öÏòÉÏ×ª·¢Ê§°Ü£¨´ËÊ±ÆäÓàÈýÏî¾ùÎª 1£©£¬½ö¶Ô´æÔÚÉÏ¼¶µÄ½ÚµãÓÐÐ§ */
     if ((f->flag_rx_up_ok  == FLAG_SET)
         && (f->flag_fwd_dn_ok == FLAG_SET)
         && (f->flag_rx_dn_ok  == FLAG_SET)
@@ -333,7 +430,7 @@ static LinkEvent_t _detect_link_failure(uint32_t now_tick)
 
 LinkEvent_t app_link_run(uint32_t now_tick)
 {
-    /* æŒ‰å­é˜¶æ®µåˆ†æ´¾ï¼ˆè§£è°ƒ â†’ å¤„ç† â†’ è°ƒåˆ¶ æµæ°´çº¿ï¼‰ */
+    /* °´×Ó½×¶Î·ÖÅÉ£¨½âµ÷ ¡ú ´¦Àí ¡ú µ÷ÖÆ Á÷Ë®Ïß£© */
     switch (s_ctx.phase)
     {
     case LINK_PHASE_DEMOD:
@@ -352,6 +449,6 @@ LinkEvent_t app_link_run(uint32_t now_tick)
         break;
     }
 
-    /* è·¨å­é˜¶æ®µæ‰§è¡Œä¸Šè¡Œæ–­é“¾æ£€æµ‹ï¼ˆå¯èƒ½è§¦å‘è½¬ SCAN_LISTENï¼‰ */
+    /* ¿ç×Ó½×¶ÎÖ´ÐÐÉÏÐÐ¶ÏÁ´¼ì²â£¨¿ÉÄÜ´¥·¢×ª SCAN_LISTEN£© */
     return _detect_link_failure(now_tick);
 }

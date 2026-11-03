@@ -241,6 +241,7 @@ static frame_handler_ret_t _handle_alarm_link_fail(const proto_frame_t *frame,
 /* 通用辅助函数 */
 static bool _is_ack_frame(const proto_frame_t *p_frame);
 static bool _is_handshake_reply_frame(const proto_frame_t *p_frame);
+static bool _is_forwardable_frame(const proto_frame_t *p_frame);
 static frame_handler_ret_t _send_frames(const proto_frame_t *p_frames, uint8_t count);
 static void _make_ack_frame(const proto_frame_t *req_frame, proto_frame_t *p_ack_frame);
 static void _make_nack_frame(const proto_frame_t *req_frame,
@@ -334,11 +335,21 @@ void app_frame_handler_init(void)
 }
 
 frame_handler_ret_t app_frame_handler_dispatch(const proto_frame_t *frame,
-                                              uint32_t now_tick)
+                                              uint32_t now_tick,
+                                              frame_handler_route_t *p_route)
 {
     if (frame == NULL)
     {
         return FRAME_HANDLER_ERR_PARAM;
+    }
+
+    /* 路由信息默认清零；仅当调用方传入非 NULL 时才填充，
+     * 避免 app_scan / app_scan_listen 等不关心路由的调用点误读 */
+    if (p_route != NULL)
+    {
+        p_route->from_uplink = 0U;
+        p_route->to_uplink   = 0U;
+        p_route->forwarded   = 0U;
     }
 
     /* 记录本次分发时刻，供各处理函数读取 */
@@ -365,7 +376,56 @@ frame_handler_ret_t app_frame_handler_dispatch(const proto_frame_t *frame,
     {
         return FRAME_HANDLER_ERR_ADDR_MISMATCH;
     }
+
+    /* 过滤通过：记录来源方向（地址越小越靠井上） */
+    if (p_route != NULL)
+    {
+        p_route->from_uplink = (frame->addr.src < local_addr) ? 1U : 0U;
+    }
     
+    /* 中继跨侧透传分支：仅中继、且为业务帧（QUERY/CONTROL/ALARM）时走此路径，
+     * 只做“回 ACK 给来源 + 转发到对侧”，不生成本机业务数据回包。
+     * 端点节点（井上/井下）不进入此分支，继续走下方原有业务处理。 */
+    if (app_node_fsm_is_relay() && _is_forwardable_frame(frame))
+    {
+        bool from_up = (frame->addr.src < local_addr);
+
+        /* ① 回 ACK 给来源：把发送方向切到来源侧，发完即走（不等待二次确认） */
+        proto_frame_t ack_frame;
+        _make_ack_frame(frame, &ack_frame);
+        app_msg_freq_set_tx_dir(from_up ? APP_FREQ_DIR_UPLINK : APP_FREQ_DIR_DOWNLINK);
+        if (app_msg_send_ack(&ack_frame) != MSG_SEND_OK)
+        {
+            return FRAME_HANDLER_ERR_SEND_FAIL;
+        }
+
+        /* ② 转发到对侧邻居：dst=对侧地址、src=本机，把发送方向切到对侧，
+         *    走等待 ACK 通道（app_msg_send_frame），对端 ACK 由 app_link 置 fwd 标志 */
+        bool has_peer = from_up ? bsw_node_id_has_downstream() : bsw_node_id_has_upstream();
+        if (has_peer)
+        {
+            proto_frame_t fwd_frame = *frame;
+
+            fwd_frame.addr.dst = from_up ? bsw_node_id_get_downstream()
+                                         : bsw_node_id_get_upstream();
+            fwd_frame.addr.src = local_addr;
+
+            app_msg_freq_set_tx_dir(from_up ? APP_FREQ_DIR_DOWNLINK : APP_FREQ_DIR_UPLINK);
+            if (app_msg_send_frame(&fwd_frame) != MSG_SEND_OK)
+            {
+                return FRAME_HANDLER_ERR_SEND_FAIL;
+            }
+
+            if (p_route != NULL)
+            {
+                p_route->to_uplink = from_up ? 0U : 1U;  /* 转发侧（与来源相反） */
+                p_route->forwarded = 1U;
+            }
+        }
+
+        return FRAME_HANDLER_OK;
+    }
+
     /* 准备回复帧缓冲区 */
     proto_frame_t reply_buf[APP_FRAME_HANDLER_MAX_REPLY_FRAMES];
     uint8_t reply_count = 0;
@@ -398,6 +458,12 @@ frame_handler_ret_t app_frame_handler_dispatch(const proto_frame_t *frame,
     if (ret == FRAME_HANDLER_OK && reply_count > 0)
     {
         ret = _send_frames(reply_buf, reply_count);
+
+        /* 发送后记录去向方向（按实际发出去的帧 dst 判定） */
+        if (p_route != NULL)
+        {
+            p_route->to_uplink = (reply_buf[0].addr.dst < local_addr) ? 1U : 0U;
+        }
     }
     
     return ret;
@@ -1310,6 +1376,29 @@ static bool _is_handshake_reply_frame(const proto_frame_t *p_frame)
 
     return (p_frame->type_info.type == PROTO_TYPE_ASK)
            && (p_frame->type_info.msg_num == PROTO_ASK_FREQ_PAIR);
+}
+
+/**
+ * @brief 判断是否为可跨侧透传的业务帧
+ * @param p_frame 待判断的帧
+ * @return true = 业务帧（QUERY/CONTROL/ALARM），false = 其他（ASK 握手/确认、保留）
+ *
+ * @details
+ * 为什么只有这三种会被中继透传：
+ * 这三个 TYPE 是"端到端业务"，中继只负责把它从一侧搬运到另一侧；
+ * ASK 属握手/确认（ACK/NACK/FREQ_PAIR/HEARTBEAT/ALIVE），是逐跳或在建链期
+ * 使用的，不参与工作态跨侧透传——否则会把 ACK 的确认关系串位。
+ */
+static bool _is_forwardable_frame(const proto_frame_t *p_frame)
+{
+    if (p_frame == NULL)
+    {
+        return false;
+    }
+
+    return (p_frame->type_info.type == PROTO_TYPE_QUERY)
+        || (p_frame->type_info.type == PROTO_TYPE_CONTROL)
+        || (p_frame->type_info.type == PROTO_TYPE_ALARM);
 }
 
 /**
