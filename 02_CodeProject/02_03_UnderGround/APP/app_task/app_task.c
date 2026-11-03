@@ -1,18 +1,18 @@
 /**
  * @file    app_task.c
- * @brief   APP å±‚ FreeRTOS ä»»åŠ¡ç»Ÿä¸€ç®¡ç†å®ç°ï¼ˆCMSIS-RTOS v1 é£æ ¼ï¼‰
+ * @brief   APP ²ã FreeRTOS ÈÎÎñÍ³Ò»¹ÜÀíÊµÏÖ£¨CMSIS-RTOS v1 ·ç¸ñ£©
  *
- * CMSIS-RTOS v1 vs v2 å…³é”®å·®å¼‚ï¼ˆæœ¬é¡¹ç›®ç”¨çš„æ˜¯ v1ï¼‰ï¼š
- *   - å¥æŸ„ç±»å‹  : osThreadId        ï¼ˆé osThreadId_tï¼‰
- *   - å…¥å£å‡½æ•°  : void (*)(void const *)  ï¼ˆé void (*)(void *)ï¼‰
- *   - åˆ›å»ºå‡½æ•°  : osThreadCreate(def, arg)  ï¼ˆé osThreadNewï¼‰
- *   - å®šä¹‰å®    : osThreadDef(name, thread, prio, instances, stacksz)
- *                 é…åˆ osThread(name) å–åœ°å€
+ * CMSIS-RTOS v1 vs v2 ¹Ø¼ü²îÒì£¨±¾ÏîÄ¿ÓÃµÄÊÇ v1£©£º
+ *   - ¾ä±úÀàĞÍ  : osThreadId        £¨·Ç osThreadId_t£©
+ *   - Èë¿Úº¯Êı  : void (*)(void const *)  £¨·Ç void (*)(void *)£©
+ *   - ´´½¨º¯Êı  : osThreadCreate(def, arg)  £¨·Ç osThreadNew£©
+ *   - ¶¨Òåºê    : osThreadDef(name, thread, prio, instances, stacksz)
+ *                 ÅäºÏ osThread(name) È¡µØÖ·
  *
- * åŠ ä»»åŠ¡æ—¶æ”¹ä¸‰å¤„ï¼š
- *   1. åŠ å¥æŸ„å˜é‡
- *   2. åŠ  entry_xxx() ä»»åŠ¡å…¥å£
- *   3. åœ¨ s_task_table[] è¿½åŠ ä¸€è¡Œ
+ * ¼ÓÈÎÎñÊ±¸ÄÈı´¦£º
+ *   1. ¼Ó¾ä±ú±äÁ¿
+ *   2. ¼Ó entry_xxx() ÈÎÎñÈë¿Ú
+ *   3. ÔÚ s_task_table[] ×·¼ÓÒ»ĞĞ
  */
 
 #include "app_task.h"
@@ -22,38 +22,68 @@
 
 #include "bsw_log.h"
 #include "app_sensor.h"
+#include "bsw_bfsk_mod.h"
+#include "app_msg_send.h"
+#include "app_node_fsm.h"
+#include "app_console.h"
 
-/* ========== ä»»åŠ¡å¥æŸ„ï¼ˆé›†ä¸­ç®¡ç†ï¼‰ ========== */
+/* ========== ÈÎÎñ¾ä±ú£¨¼¯ÖĞ¹ÜÀí£© ========== */
 
 static osThreadId h_task_sensor = NULL;
-/* TODO: åŠ ä»»åŠ¡æ—¶åœ¨è¿™é‡Œè¿½åŠ å¥æŸ„ï¼š
+static osThreadId h_task_com = NULL;
+/* TODO: ¼ÓÈÎÎñÊ±ÔÚÕâÀï×·¼Ó¾ä±ú£º
  *  static osThreadId h_task_link = NULL;
  *  static osThreadId h_task_tx   = NULL;
  */
 
-/* ========== ä»»åŠ¡å…¥å£å‡½æ•° ==========
+/* ========== ÈÎÎñÈë¿Úº¯Êı ==========
  *
- * v1 ä»»åŠ¡ç­¾åå¿…é¡»æ˜¯ void (*)(void const *)ï¼Œä¸æ˜¯ void (*)(void *)
- * å³ä½¿æˆ‘ä»¬ä¸ç”¨å‚æ•°ï¼Œä¹Ÿå¿…é¡»å†™ void const *ã€‚
+ * v1 ÈÎÎñÇ©Ãû±ØĞëÊÇ void (*)(void const *)£¬²»ÊÇ void (*)(void *)
+ * ¼´Ê¹ÎÒÃÇ²»ÓÃ²ÎÊı£¬Ò²±ØĞëĞ´ void const *¡£
  *
- * ä»»åŠ¡å®ä½“ä¿æŒæç®€ï¼š
- *   - å‘¨æœŸæ€§è°ƒä¸šåŠ¡æ¨¡å—çš„ *_task(now)
- *   - osDelay() è®©å‡º CPU
- * å¤æ‚ä¸šåŠ¡é€»è¾‘äº¤ç»™ä¸šåŠ¡æ¨¡å—ï¼Œä»»åŠ¡å±‚åªåšè°ƒåº¦ã€‚
+ * ÈÎÎñÊµÌå±£³Ö¼«¼ò£º
+ *   - ÖÜÆÚĞÔµ÷ÒµÎñÄ£¿éµÄ *_task(now)
+ *   - osDelay() ÈÃ³ö CPU
+ * ¸´ÔÓÒµÎñÂß¼­½»¸øÒµÎñÄ£¿é£¬ÈÎÎñ²ãÖ»×öµ÷¶È¡£
  */
 
 static void entry_sensor(void const *arg)
 {
     (void)arg;
     for (;;) {
-        /* ä½¿ç”¨ FreeRTOS API è·å–æ—¶é—´æˆ³ï¼Œé¿å… HAL_GetTick() */
+        /* Ê¹ÓÃ FreeRTOS API »ñÈ¡Ê±¼ä´Á£¬±ÜÃâ HAL_GetTick() */
         uint32_t now = xTaskGetTickCount();
         app_sensor_task(now);
         osDelay(APP_TASK_SENSOR_TICK_MS);
     }
 }
 
-/* TODO: åŠ ä»»åŠ¡æ—¶åœ¨è¿™é‡Œè¿½åŠ å…¥å£å‡½æ•°ï¼Œä¾‹å¦‚ï¼š
+static void entry_com(void const *arg)
+{
+    (void)arg;
+    for (;;) {
+        uint32_t now = xTaskGetTickCount();
+
+        /* 1. ÍÆ½øµ÷ÖÆÆ÷×´Ì¬»ú£¨WARMUP ¡ú SENDING ¡ú COOLDOWN ¡ú IDLE£© */
+        bsw_bfsk_mod_run(now);
+
+        /* 2. ´®¿ÚÃüÁî¿ØÖÆÌ¨£ºÈ¡×Ö½ÚÀÛ»ı³ÉĞĞ£¬¾®ÉÏ½Úµã½âÎö²¢´¥·¢ÏÂĞĞ²éÑ¯ */
+        app_console_run(now);
+
+        /* 3. µ÷ÖÆÆ÷»Ø IDLE ºóÖğÖ¡·¢³öÔİ´æÖ¡£¨µ¥Ö¡´®ĞĞ£© */
+        app_msg_send_pump(now);
+
+        /* 4. ·¢ËÍ»º³å³¬Ê±ÖØ´«½áËã */
+        app_msg_send_tick(now);
+
+        /* 5. Çı¶¯½ÚµãÖ÷×´Ì¬»ú£¨º¬ app_link ½âµ÷Á÷Ë®Ïß£© */
+        app_node_fsm_run(now);
+
+        osDelay(APP_TASK_COM_TICK_MS);
+    }
+}
+
+/* TODO: ¼ÓÈÎÎñÊ±ÔÚÕâÀï×·¼ÓÈë¿Úº¯Êı£¬ÀıÈç£º
  *
  *  static void entry_link(void const *arg)
  *  {
@@ -65,29 +95,32 @@ static void entry_sensor(void const *arg)
  *  }
  */
 
-/* ========== ä»»åŠ¡å®šä¹‰ï¼ˆv1 å®ï¼‰ ==========
+/* ========== ÈÎÎñ¶¨Òå£¨v1 ºê£© ==========
  *
  * osThreadDef(name, thread_func, priority, instances, stack_bytes)
- *   - ç”Ÿæˆ const osThreadDef_t os_thread_def_<name>
- *   - ç¬¬ä¸€ä¸ªåå­—ä¼šå‡ºç°åœ¨ RTOS è°ƒè¯•å™¨ / ä»»åŠ¡åæŸ¥è¯¢é‡Œ
- *   - stacksize å•ä½æ˜¯ BYTESï¼Œä¸æ˜¯ words
+ *   - Éú³É const osThreadDef_t os_thread_def_<name>
+ *   - µÚÒ»¸öÃû×Ö»á³öÏÖÔÚ RTOS µ÷ÊÔÆ÷ / ÈÎÎñÃû²éÑ¯Àï
+ *   - stacksize µ¥Î»ÊÇ BYTES£¬²»ÊÇ words
  *
- * å®ä¼šå±•å¼€æˆ "const" å˜é‡ï¼ˆé staticï¼‰ï¼Œæ‰€ä»¥åå­—å¿…é¡»åœ¨æœ¬ç¼–è¯‘å•å…ƒå†…å”¯ä¸€ã€‚
+ * ºê»áÕ¹¿ª³É "const" ±äÁ¿£¨·Ç static£©£¬ËùÒÔÃû×Ö±ØĞëÔÚ±¾±àÒëµ¥ÔªÄÚÎ¨Ò»¡£
  */
 
 osThreadDef(Sensor, entry_sensor,
              APP_TASK_SENSOR_PRIORITY, 1, APP_TASK_SENSOR_STACK_BYTES);
 
-/* TODO: åŠ ä»»åŠ¡æ—¶åœ¨è¿™é‡Œè¿½åŠ ï¼Œä¾‹å¦‚ï¼š
+osThreadDef(Com, entry_com,
+             APP_TASK_COM_PRIORITY, 1, APP_TASK_COM_STACK_BYTES);
+
+/* TODO: ¼ÓÈÎÎñÊ±ÔÚÕâÀï×·¼Ó£¬ÀıÈç£º
  *  osThreadDef(Link, entry_link, osPriorityNormal, 1, 512);
  */
 
-/* ========== ä»»åŠ¡æ³¨å†Œè¡¨ ==========
+/* ========== ÈÎÎñ×¢²á±í ==========
  *
- * æ¯åŠ ä¸€ä¸ªä»»åŠ¡åªè¿½åŠ ä¸€è¡Œã€‚
- *   name   - æ—¥å¿—/è°ƒè¯•ç”¨
- *   def    - osThread(NAME) å–å¾—å®ç”Ÿæˆçš„æè¿°ç¬¦åœ°å€
- *   handle - åˆ›å»ºåå†™å…¥å¥æŸ„
+ * Ã¿¼ÓÒ»¸öÈÎÎñÖ»×·¼ÓÒ»ĞĞ¡£
+ *   name   - ÈÕÖ¾/µ÷ÊÔÓÃ
+ *   def    - osThread(NAME) È¡µÃºêÉú³ÉµÄÃèÊö·ûµØÖ·
+ *   handle - ´´½¨ºóĞ´Èë¾ä±ú
  */
 
 typedef struct {
@@ -98,14 +131,10 @@ typedef struct {
 
 static const task_desc_t s_task_table[] = {
     { "Sensor", osThread(Sensor), &h_task_sensor },
-
-    /* TODO: åç»­æ·»åŠ æ–°ä»»åŠ¡ç›´æ¥åœ¨è¿™é‡Œè¿½åŠ ï¼š
-     *  { "Link",   osThread(Link),   &h_task_link   },
-     *  { "Tx",     osThread(Tx),     &h_task_tx     },
-     */
+    { "Com",    osThread(Com),    &h_task_com    },
 };
 
-/* ========== å¯¹å¤–æ¥å£ ========== */
+/* ========== ¶ÔÍâ½Ó¿Ú ========== */
 
 void app_task_create_all(void)
 {

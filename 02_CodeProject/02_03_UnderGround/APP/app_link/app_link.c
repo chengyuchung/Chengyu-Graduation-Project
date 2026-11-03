@@ -16,9 +16,11 @@
 #include "app_node_fsm.h"       /* 节点上下文、hard_id、APP_BFSK_BIT_PERIOD_MS */
 #include "app_msg_freq.h"       /* 频点唯一权威源 */
 #include "app_frame_handler.h"  /* 帧业务处理（LINKED 接收流水线） */
+#include "app_msg_send.h"       /* 发送缓冲 pending 判定与 flush */
 #include "bsw_adc_ringbuf.h"
 #include "mcal_timer.h"
 #include "bsw_proto.h"
+#include "bsw_log.h"
 #include "bsw_bfsk_demod.h"
 #include "bsw_bfsk_mod.h"
 #include "bsw_led.h"
@@ -46,6 +48,22 @@
  */
 #define LINK_MOD_TX_DONE_MAX_MS    (26000U)
 
+/**
+ * @brief 井上主动查询等待数据回复的超时（ms）
+ * @details 覆盖 ACK 重传放弃（3×5s=15s）+ 上行数据转发余量；到点未回则解锁重发。
+ *          井上是半双工总线的一端：命令发出后，在完整数据回复（QUERY带载荷/ALARM）
+ *          回到井上前，禁止再发起新发送，避免干扰中继正在转发的上行回复。
+ */
+#define APP_LINK_QUERY_ANSWER_TIMEOUT_MS  (20000U)
+
+/**
+ * @brief 发命令前总线能量检测的采样窗口（ms）
+ * @details 临时开 ADC 采样，等待超过一个完整分析窗口（400 点 × 100μs = 40ms）
+ *          后测量，确保窗口内全是真实采样（enable() 会先 memset 缓冲，
+ *          窗口不足会混入残留 0 拉低能量，误判为静默）。
+ */
+#define APP_LINK_TX_GUARD_WINDOW_MS  (50U)
+
 /* ============================================================================ */
 /* 模块内部状态                                                                   */
 /* ============================================================================ */
@@ -64,6 +82,9 @@ typedef struct {
 
     uint32_t     no_activity_since;  /* 四标志全静默起始时刻（QUIET_NOT_STARTED=0 表示未开始） */
     uint32_t     mod_wait_deadline;  /* 调制阶段等待发射机回 IDLE 的兜底 deadline */
+
+    bool          ax_query_wait;      /* 井上主动查询后置位：命令已发、数据回复未回，禁再发 */
+    uint32_t      ax_answer_deadline; /* 等待数据回复的兜底 deadline */
 } link_ctx_t;
 
 static link_ctx_t s_ctx;
@@ -223,6 +244,14 @@ static void _run_process(uint32_t now_tick)
     s_ctx.pending_to_uplink = route.to_uplink;
     s_ctx.pending_forwarded = route.forwarded;
 
+    /* 井上端点消费到业务回复（QUERY带载荷 / ALARM）：解除“命令在途”，允许再次发起 */
+    if ((app_node_fsm_get_role() == NODE_ROLE_SURFACE)
+        && (((type == PROTO_TYPE_QUERY) && (s_ctx.pending_frame.payload_len > 0U))
+            || (type == PROTO_TYPE_ALARM)))
+    {
+        s_ctx.ax_query_wait = false;
+    }
+
     if (is_ack)
     {
         /* 收到对端 ACK：仅置转发成功标志（fwd_up/fwd_dn），不置接收标志 */
@@ -277,7 +306,8 @@ static void _run_process(uint32_t now_tick)
  */
 static void _run_mod(uint32_t now_tick)
 {
-    bool tx_done = (bsw_bfsk_mod_get_state() == BSW_BFSK_MOD_IDLE);
+    bool mod_idle = (bsw_bfsk_mod_get_state() == BSW_BFSK_MOD_IDLE);
+    bool tx_done = mod_idle && !app_msg_send_has_pending();
     bool expired = ((int32_t)(now_tick - s_ctx.mod_wait_deadline) >= 0);
 
     if (tx_done || expired)
@@ -285,9 +315,16 @@ static void _run_mod(uint32_t now_tick)
         /* 兜底到期而发射机未回 IDLE：stop() = 立即关功放 + 清缓冲 +
          * 状态强制回 IDLE，避免功放残留输出污染即将重启的解调，
          * 同时保证后续回复/转发帧的 mod_send() 不被 ERR_STATE 拒绝 */
-        if (!tx_done)
+        if (!mod_idle)
         {
             (void)bsw_bfsk_mod_stop();
+        }
+
+        /* 兜底到期仍有暂存帧未发出（频点未锁定 / 调制器卡死）：丢弃残留，
+         * 避免被 pump 在重启解调后误发到错误方向 */
+        if (app_msg_send_has_pending())
+        {
+            app_msg_send_flush();
         }
 
         /* 仅中继且本帧做了跨侧透传时才切接收方向；端点节点恒单侧（井上=下行、
@@ -303,6 +340,36 @@ static void _run_mod(uint32_t now_tick)
     }
 }
 
+static void _run_tx_guard(uint32_t now_tick)
+{
+    /* 等待能量检测采样窗口采满（APP_LINK_TX_GUARD_WINDOW_MS > 40ms 一个完整窗口） */
+    if ((uint32_t)(now_tick - s_ctx.phase_enter_tick) < APP_LINK_TX_GUARD_WINDOW_MS)
+    {
+        return;
+    }
+
+    /* 窗口已满：关闭 ADC 采样（数据定格），再读取总线能量 */
+    bsw_adc_ringbuf_disable();
+
+    uint32_t rms_sq = bsw_adc_ringbuf_calc_rms_sq();
+    if (rms_sq > BSW_ADC_RINGBUF_SIGNAL_THRESHOLD)
+    {
+        /* 总线忙（他人在应答 / 中继正在转发）：放弃本次发送，丢弃暂存帧，
+         * 重启解调回到空闲接收，命令作废 */
+        bsw_log("[LINK] TX guard: bus busy (rms_sq=%lu), query dropped\r\n",
+                (unsigned long)rms_sq);
+        app_msg_send_flush();
+        s_ctx.ax_query_wait = false;
+        _restart_demod(now_tick);
+        _set_phase(LINK_PHASE_DEMOD, now_tick);
+        return;
+    }
+
+    /* 总线静默：固定下行发送方向，切到调制阶段 pump 发出 */
+    app_msg_freq_set_tx_dir(APP_FREQ_DIR_DOWNLINK);
+    _set_phase(LINK_PHASE_MOD, now_tick);
+}
+
 /* ============================================================================ */
 /* 公开 API 实现                                                                 */
 /* ============================================================================ */
@@ -310,6 +377,66 @@ static void _run_mod(uint32_t now_tick)
 link_phase_t app_link_get_phase(void)
 {
     return s_ctx.phase;
+}
+
+bool app_link_request_tx(const proto_frame_t *frame, uint32_t now_tick)
+{
+    if (frame == NULL)
+    {
+        return false;
+    }
+
+    /* 仅井上节点主动发起下行查询/控制（无上级、有上位机串口命令源） */
+    if (app_node_fsm_get_role() != NODE_ROLE_SURFACE)
+    {
+        return false;
+    }
+
+    if (app_node_fsm_get_state() != NODE_LINKED)
+    {
+        return false;
+    }
+
+    /* 只在解调空闲子阶段接纳新下行帧；解调中/发帧中拒收（单帧串行） */
+    if (s_ctx.phase != LINK_PHASE_DEMOD)
+    {
+        return false;
+    }
+
+    /* 上一命令的数据回复尚未回到井上：不碰总线（半双工，避免干扰中继正在
+     * 转发的上行回复） */
+    if (s_ctx.ax_query_wait)
+    {
+        return false;
+    }
+
+    /* 先暂存（仅打包，不触碰解调/调制器）：失败（busy/参数错）直接拒绝，
+     * 避免“先停解调再返回”导致井上节点解调无从恢复、链路静默死锁 */
+    if (app_msg_send_frame(frame) != MSG_SEND_OK)
+    {
+        return false;
+    }
+
+    /* 暂存成功后才停解调释放 DDS，为发前能量检测与后续发送做准备 */
+    (void)bsw_bfsk_demod_stop();
+
+    /* 临时开 ADC 采样：进入发前能量检测子阶段（确认总线静默才发送） */
+    if (bsw_adc_ringbuf_enable() != BSW_ADC_RINGBUF_OK)
+    {
+        /* ADC 不可用（异常）：保守放弃本次发送，丢弃暂存帧并恢复接收 */
+        app_msg_send_flush();
+        _restart_demod(now_tick);
+        _set_phase(LINK_PHASE_DEMOD, now_tick);
+        return false;
+    }
+
+    /* 记录命令在途：数据回复回到井上前禁止再发起新发送 */
+    s_ctx.ax_query_wait      = true;
+    s_ctx.ax_answer_deadline = now_tick + APP_LINK_QUERY_ANSWER_TIMEOUT_MS;
+
+    /* 进入发前检测：窗口采满后测能量，静默则切 MOD 发出 */
+    _set_phase(LINK_PHASE_TX_GUARD, now_tick);
+    return true;
 }
 
 void app_link_enter(uint32_t now_tick)
@@ -322,6 +449,8 @@ void app_link_enter(uint32_t now_tick)
     s_ctx.pending_to_uplink   = 0U;
     s_ctx.pending_forwarded   = 0U;
     s_ctx.hard_id             = p_ctx->hard_id;
+    s_ctx.ax_query_wait       = false;
+    s_ctx.ax_answer_deadline  = 0U;
     _set_phase(LINK_PHASE_DEMOD, now_tick);
 
     bsw_adc_ringbuf_disable();
@@ -430,6 +559,13 @@ static LinkEvent_t _detect_link_failure(uint32_t now_tick)
 
 LinkEvent_t app_link_run(uint32_t now_tick)
 {
+    /* 井上命令在途超时兜底：数据回复迟迟未回则解锁，允许再次发起 */
+    if (s_ctx.ax_query_wait
+        && ((int32_t)(now_tick - s_ctx.ax_answer_deadline) >= 0))
+    {
+        s_ctx.ax_query_wait = false;
+    }
+
     /* 按子阶段分派（解调 → 处理 → 调制 流水线） */
     switch (s_ctx.phase)
     {
@@ -443,6 +579,10 @@ LinkEvent_t app_link_run(uint32_t now_tick)
 
     case LINK_PHASE_MOD:
         _run_mod(now_tick);
+        break;
+
+    case LINK_PHASE_TX_GUARD:
+        _run_tx_guard(now_tick);
         break;
 
     default:

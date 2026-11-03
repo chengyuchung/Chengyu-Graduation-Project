@@ -1,0 +1,203 @@
+{
+  "schema_version": 1,
+  "diagram_type": "sequence",
+  "meta": {
+    "title": "BFSK 井下节点三次握手建链时序",
+    "subtitle": "扫频发起 → 1010 信标确认 → ASK/FREQ_PAIR 两次帧交换 → LINKED（无 ACK）",
+    "locale": "zh-CN",
+    "output": "06_Paper/graph/handshake-sequence.html",
+    "viewBox": [
+      1080,
+      690
+    ],
+    "column_fit": "spread",
+    "animation": "trace",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "git@github.com:chengyuchung/BFSK_Demodulation.git",
+      "provider": "github",
+      "link_mode": "local-only",
+      "revision": "19766aaabf6ae9e8fabf72a068c5d3e04b250b05"
+    },
+    "legend": {
+      "mode": "auto",
+      "entries": {
+        "default": {
+          "label": "空中波形"
+        },
+        "emphasis": {
+          "label": "握手帧交换"
+        },
+        "return": {
+          "label": "建链完成"
+        },
+        "dashed": {
+          "label": "失败回退（1010 重同步）"
+        }
+      }
+    }
+  },
+  "participants": [
+    {
+      "id": "listener",
+      "type": "backend",
+      "label": "监听方（下级节点）",
+      "sublabel": "NODE_SCAN_LISTEN · app_scan_listen",
+      "sources": [
+        {
+          "path": "02_CodeProject/02_03_UnderGround/APP/app_scan_listen/app_scan_listen.c",
+          "label": "监听方状态机"
+        }
+      ]
+    },
+    {
+      "id": "scanner",
+      "type": "frontend",
+      "label": "扫频方（上级节点）",
+      "sublabel": "NODE_SCAN · app_scan",
+      "sources": [
+        {
+          "path": "02_CodeProject/02_03_UnderGround/APP/app_scan/app_scan.c",
+          "label": "扫频方状态机"
+        }
+      ]
+    }
+  ],
+  "segments": [
+    {
+      "from": 150,
+      "to": 232,
+      "label": "① 扫频与频对决选（850ms 会话）"
+    },
+    {
+      "from": 240,
+      "to": 352,
+      "label": "② 1010 信标与 ASK 确认"
+    },
+    {
+      "from": 360,
+      "to": 560,
+      "label": "③ FREQ_PAIR 回传与建链"
+    }
+  ],
+  "messages": [
+    {
+      "id": "sweep",
+      "from": "scanner",
+      "to": "listener",
+      "y": 175,
+      "label": "逐点发送 19 个扫频频点（40ms/点）",
+      "variant": "default",
+      "note": "监听方累积幅度表，850ms 会话到期决选上行频对（f0/f1）"
+    },
+    {
+      "id": "beacon",
+      "from": "listener",
+      "to": "scanner",
+      "y": 268,
+      "label": "回发 1010 波形（1000ms）",
+      "variant": "emphasis",
+      "note": "先经 QUIET_OBSERVE 等时隙（槽距 200ms）并监测总线避让；1010 是唯一重同步信标"
+    },
+    {
+      "id": "ask",
+      "from": "scanner",
+      "to": "listener",
+      "y": 336,
+      "label": "ASK_FREQ_PAIR 帧（最坏 5460ms）",
+      "variant": "emphasis",
+      "note": "锚点一：扫频方检测到 1010 后重起 14s 握手预算，等收尾 1s 再发，TX 兜底 6s"
+    },
+    {
+      "id": "freqpair",
+      "from": "listener",
+      "to": "scanner",
+      "y": 404,
+      "label": "FREQ_PAIR 帧（最坏 5460ms）",
+      "variant": "emphasis",
+      "note": "监听方解调收 ASK、校验频对后回传；发完兜底 6s，发完即准备进 LINKED"
+    },
+    {
+      "id": "linked",
+      "from": "scanner",
+      "to": "listener",
+      "y": 470,
+      "label": "双方进入 NODE_LINKED",
+      "variant": "return",
+      "note": "锚点二：扫频方 ASK 发完锚定 7s 收包窗口；收到 FREQ_PAIR 学下级地址并落盘，LINKED 首帧自然替代 ACK"
+    },
+    {
+      "id": "fallback",
+      "from": "scanner",
+      "to": "listener",
+      "y": 532,
+      "label": "任一帧丢失：不重发，退回检查点等下一轮 1010",
+      "variant": "dashed",
+      "note": "扫频方小循环×2 → 大循环重扫×2 → GIVEUP；监听方 14s 总控超时重发 1010×2 → 回 SWEEP"
+    }
+  ],
+  "activations": [
+    {
+      "participant": "scanner",
+      "from": 165,
+      "to": 200,
+      "type": "frontend"
+    },
+    {
+      "participant": "listener",
+      "from": 180,
+      "to": 288,
+      "type": "backend"
+    },
+    {
+      "participant": "scanner",
+      "from": 292,
+      "to": 356,
+      "type": "frontend"
+    },
+    {
+      "participant": "listener",
+      "from": 360,
+      "to": 424,
+      "type": "backend"
+    },
+    {
+      "participant": "scanner",
+      "from": 428,
+      "to": 490,
+      "type": "frontend"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "三次握手（无 ACK）",
+      "items": [
+        "① 1010 波形：监听方在决选频对上回发，扫频方据此确认频对并写下下行频对",
+        "② ASK_FREQ_PAIR：扫频方发起的频对校验帧，监听方校验后回传",
+        "③ FREQ_PAIR：监听方回传确认，扫频方收到即建链，不再回 ACK",
+        "建链确认由 LINKED 阶段首帧自然替代，握手从四次精简为三次"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "时间锚点与窗口",
+      "items": [
+        "扫频方等 1010 总窗口 19s = 会话差值 850ms + 槽间距 2800ms + 1010 发送 1s + 握手预算 14s",
+        "锚点一（收到 1010）：握手预算 14s = 收尾 1s + 发 ASK 6s + 收 FREQ_PAIR 7s",
+        "锚点二（发完 ASK）：收包窗口 7s = 19s ? 前段 12s",
+        "监听方仅一处锚定：发完 1010 起 14s 总控（19s ? 850ms ? 2800ms ? 1s）"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "失败回退：1010 是唯一重同步信标",
+      "items": [
+        "除 1010 阶段外不做任何帧级重发，握手帧丢失一律退回最近公共检查点",
+        "扫频方：小循环（19s 窗口）×2 → 大循环（重扫 19 频点）×2 → GIVEUP",
+        "监听方：14s 总控超时 → 静默重发 1010（共 2 次）→ 用尽回 SWEEP 重新监听",
+        "监听方重发周期必然落入扫频方下一个 19s 窗口，双方重新相遇"
+      ]
+    }
+  ]
+}

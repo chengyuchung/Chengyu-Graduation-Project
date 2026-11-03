@@ -1,11 +1,11 @@
 /**
  * @file    mcal_uart.c
- * @brief   UART é©±åŠ¨ - MCAL å±‚å®ç°
- * @note    åŸ main.c çš„ MX_USART1_UART_Init() å·²ç§»æ¤åˆ°æœ¬æ–‡ä»¶
- *          - USART1: è°ƒè¯•ä¸²å£ï¼Œé»˜è®¤ 115200bpsï¼ŒTX:PA9 / RX:PA10
+ * @brief   UART Çı¶¯ - MCAL ²ãÊµÏÖ
+ * @note    Ô­ main.c µÄ MX_USART1_UART_Init() ÒÑÒÆÖ²µ½±¾ÎÄ¼ş
+ *          - USART1: µ÷ÊÔ´®¿Ú£¬Ä¬ÈÏ 115200bps£¬TX:PA9 / RX:PA10
  *
- *          æœ¬å±‚åªæä¾›å­—èŠ‚æµåŸè¯­ï¼ˆputc/puts/writeï¼‰ï¼›
- *          æ ¼å¼åŒ–è¾“å‡ºç”± BSW å±‚ï¼ˆbsw_logï¼‰è´Ÿè´£ã€‚
+ *          ±¾²ãÖ»Ìá¹©×Ö½ÚÁ÷Ô­Óï£¨putc/puts/write£©£»
+ *          ¸ñÊ½»¯Êä³öÓÉ BSW ²ã£¨bsw_log£©¸ºÔğ¡£
  */
 
 #include "mcal_uart.h"
@@ -13,25 +13,32 @@
 
 extern void Error_Handler(void);
 
-/* ========== å†…éƒ¨å® ========== */
+/* ========== ÄÚ²¿ºê ========== */
 #define MCAL_UART_MAX_CH  3
+#define MCAL_UART_RX_BUF_SIZE  128u
 
-/* ========== å†…éƒ¨ç±»å‹ ========== */
+/* ========== ÄÚ²¿ÀàĞÍ ========== */
 typedef struct {
     UART_HandleTypeDef *huart;
     uint8_t             inited;
 } mcal_uart_ch_t;
 
-/* ========== å†…éƒ¨å¥æŸ„ ========== */
+/* ========== ÄÚ²¿¾ä±ú ========== */
 static UART_HandleTypeDef s_huart1;
+
+/* ========== ½ÓÊÕ»·ĞÎ»º³å£¨ISR Ğ´¡¢ÈÎÎñ¶Á£© ========== */
+static uint8_t  s_rx_byte;                                   /* HAL µ¥×Ö½Ú½ÓÊÕÄ¿±ê */
+static uint8_t  s_rx_buf[MCAL_UART_RX_BUF_SIZE];             /* »·ĞÎ»º³å */
+static volatile uint16_t s_rx_head = 0;                      /* ISR Ğ´Ë÷Òı */
+static volatile uint16_t s_rx_tail = 0;                      /* ÈÎÎñ¶ÁË÷Òı */
 
 /* ========== Getter ========== */
 UART_HandleTypeDef *mcal_uart_get_handle1(void) { return &s_huart1; }
 
-/* ========== é€šé“è¡¨ ========== */
+/* ========== Í¨µÀ±í ========== */
 static mcal_uart_ch_t s_uart_ch[MCAL_UART_MAX_CH] = {0};
 
-/* ========== HAL UART MSP é‡å†™ ========== */
+/* ========== HAL UART MSP ÖØĞ´ ========== */
 void HAL_UART_MspInit(UART_HandleTypeDef *huart)
 {
     GPIO_InitTypeDef GPIO_InitStruct = {0};
@@ -43,11 +50,15 @@ void HAL_UART_MspInit(UART_HandleTypeDef *huart)
         GPIO_InitStruct.Speed     = GPIO_SPEED_FREQ_VERY_HIGH;
         GPIO_InitStruct.Alternate = GPIO_AF7_USART1;
         HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
+
+        /* USART1 ½ÓÊÕÖĞ¶Ï£ºNVIC Ê¹ÄÜ£¨Ô­ MSP ¸²¸ÇºóÎ´¿ª£¬ĞèÔÚ´Ë²¹ÉÏ£© */
+        HAL_NVIC_SetPriority(USART1_IRQn, 5, 0);
+        HAL_NVIC_EnableIRQ(USART1_IRQn);
     }
 }
 
 /* ================================================================ */
-/*              åŸ MX_USART1_UART_Init å†…å®¹ï¼ˆç§»æ¤ï¼‰                  */
+/*              Ô­ MX_USART1_UART_Init ÄÚÈİ£¨ÒÆÖ²£©                  */
 /* ================================================================ */
 static void _usart1_init(uint32_t baud)
 {
@@ -65,10 +76,13 @@ static void _usart1_init(uint32_t baud)
     if (HAL_UART_Init(&s_huart1) != HAL_OK) {
         Error_Handler();
     }
+
+    /* ¿ªÆôÖĞ¶Ï½ÓÊÕ£¨µ¥×Ö½ÚÑ­»·ÖØ×°£©£¬×Ö½ÚÂäÈë»·ĞÎ»º³å¹© rx_getc È¡×ß */
+    HAL_UART_Receive_IT(&s_huart1, &s_rx_byte, 1);
 }
 
 /* ================================================================ */
-/*                           å…¬å…±æ¥å£å®ç°                              */
+/*                           ¹«¹²½Ó¿ÚÊµÏÖ                              */
 /* ================================================================ */
 void mcal_uart_init(uint8_t id, uint32_t baud)
 {
@@ -109,4 +123,36 @@ void mcal_uart_write(uint8_t id, const uint8_t *buf, uint16_t len)
         return;
     }
     HAL_UART_Transmit(s_uart_ch[id].huart, buf, len, HAL_MAX_DELAY);
+}
+
+int16_t mcal_uart_rx_getc(uint8_t id)
+{
+    if (id >= MCAL_UART_MAX_CH || !s_uart_ch[id].inited) {
+        return -1;
+    }
+
+    if (s_rx_head == s_rx_tail) {
+        return -1;  /* ÎŞ¿ÉÓÃ×Ö½Ú */
+    }
+
+    uint8_t c = s_rx_buf[s_rx_tail];
+    s_rx_tail = (uint16_t)((s_rx_tail + 1u) % MCAL_UART_RX_BUF_SIZE);
+    return (int16_t)c;
+}
+
+/* ================================================================ */
+/*                 HAL ½ÓÊÕÍê³É»Øµ÷£¨ÈõÊµÏÖ±»±¾Ç¿ÊµÏÖ¸²¸Ç£©           */
+/* ================================================================ */
+void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
+{
+    if (huart == &s_huart1) {
+        uint16_t next = (uint16_t)((s_rx_head + 1u) % MCAL_UART_RX_BUF_SIZE);
+        if (next != s_rx_tail) {
+            /* »º³åÎ´Âú²ÅĞ´Èë£¬ÂúÔò¶ªÆú×îĞÂ×Ö½Ú£¨²»¸²¸ÇÎ´¶ÁÊı¾İ£© */
+            s_rx_buf[s_rx_head] = s_rx_byte;
+            s_rx_head = next;
+        }
+        /* ÖØ×°ÏÂÒ»´Îµ¥×Ö½Ú½ÓÊÕ */
+        HAL_UART_Receive_IT(&s_huart1, &s_rx_byte, 1);
+    }
 }

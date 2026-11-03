@@ -1,106 +1,108 @@
 /**
  * @file    app_msg_send.c
- * @brief   æ¶ˆæ¯å‘é€æ¨¡å—å®ç° - ç®¡ç†å‘é€ç¼“å†²ã€é‡ä¼ å’Œ ACK å¤„ç†
+ * @brief   ÏûÏ¢·¢ËÍÄ£¿éÊµÏÖ - ¹ÜÀí·¢ËÍ»º³å¡¢ÖØ´«ºÍ ACK ´¦Àí
  *
- * å®ç°è¯´æ˜ï¼š
- * - ä½¿ç”¨å•ä¸ªç¼“å†²åŒºå­˜å‚¨å¾…å‘é€å¸§
- * - è®°å½•å‘é€æ—¶é—´æˆ³ã€é‡è¯•æ¬¡æ•°ã€è¶…æ—¶æ—¶é—´
- * - å‘¨æœŸæ£€æµ‹è¶…æ—¶ï¼Œè‡ªåŠ¨é‡ä¼ 
- * - æ”¶åˆ° ACK/NACK æ—¶æ›´æ–°çŠ¶æ€
+ * ÊµÏÖËµÃ÷£º
+ * - Ê¹ÓÃµ¥¸ö»º³åÇø´æ´¢´ı·¢ËÍÖ¡
+ * - ¼ÇÂ¼·¢ËÍÊ±¼ä´Á¡¢ÖØÊÔ´ÎÊı¡¢³¬Ê±Ê±¼ä
+ * - ÖÜÆÚ¼ì²â³¬Ê±£¬×Ô¶¯ÖØ´«
+ * - ÊÕµ½ ACK/NACK Ê±¸üĞÂ×´Ì¬
  *
- * çŠ¶æ€æœºï¼š
- *   ç©ºé—²ï¼ˆis_waiting_ack=falseï¼‰
- *       â†“ app_msg_send_frame()
- *   ç­‰å¾… ACKï¼ˆis_waiting_ack=true, retry_count=0ï¼‰
- *       â†“ è¶…æ—¶æœªæ”¶åˆ°
- *   é‡ä¼ ï¼ˆretry_count++, é‡æ–°å‘é€ï¼‰
- *       â†“ å†æ¬¡ç­‰å¾… ACK
- *   ç­‰å¾… ACKï¼ˆis_waiting_ack=true, retry_count>0ï¼‰
- *       â†“ æ”¶åˆ° ACK æˆ–è¾¾åˆ°æœ€å¤§é‡è¯•
- *   ç©ºé—²ï¼ˆæ¸…ç©ºç¼“å†²åŒºï¼‰
+ * ×´Ì¬»ú£º
+ *   ¿ÕÏĞ£¨is_waiting_ack=false£©
+ *       ¡ı app_msg_send_frame()
+ *   µÈ´ı ACK£¨is_waiting_ack=true, retry_count=0£©
+ *       ¡ı ³¬Ê±Î´ÊÕµ½
+ *   ÖØ´«£¨retry_count++, ÖØĞÂ·¢ËÍ£©
+ *       ¡ı ÔÙ´ÎµÈ´ı ACK
+ *   µÈ´ı ACK£¨is_waiting_ack=true, retry_count>0£©
+ *       ¡ı ÊÕµ½ ACK »ò´ïµ½×î´óÖØÊÔ
+ *   ¿ÕÏĞ£¨Çå¿Õ»º³åÇø£©
  */
 
 #include "app_msg_send.h"
 #include "bsw_proto.h"
 #include "bsw_bfsk_mod.h"
-#include "app_msg_freq.h"   /* é¢‘ç‚¹å”¯ä¸€æƒå¨æº + APP_MSG_FREQ_BIT_PERIOD_MS */
+#include "app_msg_freq.h"   /* ÆµµãÎ¨Ò»È¨ÍşÔ´ + APP_MSG_FREQ_BIT_PERIOD_MS */
 #include <string.h>
 
-/* ========== ç§æœ‰ç±»å‹å®šä¹‰ ========== */
+/* ========== Ë½ÓĞÀàĞÍ¶¨Òå ========== */
 
 /**
- * @brief å‘é€ç¼“å†²åŒºçŠ¶æ€ç»“æ„ä½“
- * @rationale: é›†ä¸­ç®¡ç†å‘é€çŠ¶æ€å’Œæ‰“åŒ…çš„å­—èŠ‚æµï¼Œä¾¿äºç»´æŠ¤å’Œæ‰©å±•
+ * @brief ·¢ËÍ»º³åÇø×´Ì¬½á¹¹Ìå
+ * @rationale: ¼¯ÖĞ¹ÜÀí·¢ËÍ×´Ì¬ºÍ´ò°üµÄ×Ö½ÚÁ÷£¬±ãÓÚÎ¬»¤ºÍÀ©Õ¹
  */
 typedef struct
 {
-    uint8_t packed_buf[PROTO_FRAME_MAX];    /* æ‰“åŒ…åçš„å­—èŠ‚æµï¼ˆé‡ä¼ æ—¶ç›´æ¥ç”¨ï¼‰ */
-    uint16_t packed_len;                    /* æ‰“åŒ…åçš„å­—èŠ‚æ•° */
-    uint8_t retry_count;                    /* é‡ä¼ æ¬¡æ•°ï¼ˆ0 è¡¨ç¤ºé¦–æ¬¡ï¼‰ */
-    uint32_t last_send_time_ms;             /* ä¸Šä¸€æ¬¡å‘é€çš„æ—¶é—´æˆ³ */
-    uint32_t timeout_ms;                    /* è¶…æ—¶æ—¶é—´ */
-    bool is_waiting_ack;                    /* æ˜¯å¦åœ¨ç­‰å¾… ACK */
+    uint8_t packed_buf[PROTO_FRAME_MAX];    /* ´ò°üºóµÄ×Ö½ÚÁ÷£¨ÖØ´«Ê±Ö±½ÓÓÃ£© */
+    uint16_t packed_len;                    /* ´ò°üºóµÄ×Ö½ÚÊı */
+    uint8_t retry_count;                    /* ÖØ´«´ÎÊı£¨0 ±íÊ¾Ê×´Î£© */
+    uint32_t last_send_time_ms;             /* ÉÏÒ»´Î·¢ËÍµÄÊ±¼ä´Á */
+    uint32_t timeout_ms;                    /* ³¬Ê±Ê±¼ä */
+    bool is_waiting_ack;                    /* ÊÇ·ñÔÚµÈ´ı ACK */
+    bool is_staged;                         /* ÊÇ·ñÒÑ´ò°üÔİ´æ£¨ÉĞÎ´ÎïÀí·¢³ö£© */
 } TxPendingBuffer_t;
 
-/* ========== æ¨¡å—çº§é™æ€å˜é‡ ========== */
+/* ========== Ä£¿é¼¶¾²Ì¬±äÁ¿ ========== */
 
 /**
- * @brief å‘é€ç¼“å†²åŒº
- * @rationale: éœ€è¦åœ¨å‡½æ•°è°ƒç”¨é—´æŒä¹…åŒ–ï¼Œå¿…é¡»æ˜¯é™æ€
- * @thread-safe: ä»…ä»ä¸»ä»»åŠ¡è®¿é—®ï¼Œæ— ä¸­æ–­æˆ–å¤šä»»åŠ¡ç«äº‰
+ * @brief ·¢ËÍ»º³åÇø
+ * @rationale: ĞèÒªÔÚº¯Êıµ÷ÓÃ¼ä³Ö¾Ã»¯£¬±ØĞëÊÇ¾²Ì¬
+ * @thread-safe: ½ö´ÓÖ÷ÈÎÎñ·ÃÎÊ£¬ÎŞÖĞ¶Ï»ò¶àÈÎÎñ¾ºÕù
  */
 static TxPendingBuffer_t s_tx_buffer = {0};
 
 /**
- * @brief æ¨¡å—åˆå§‹åŒ–æ ‡å¿—
- * @rationale: é˜²æ­¢æœªåˆå§‹åŒ–æ—¶ä½¿ç”¨æ¨¡å—
+ * @brief Ä£¿é³õÊ¼»¯±êÖ¾
+ * @rationale: ·ÀÖ¹Î´³õÊ¼»¯Ê±Ê¹ÓÃÄ£¿é
  */
 static bool s_is_initialized = false;
 
-/* ========== ç§æœ‰å‡½æ•° ========== */
+/* ========== Ë½ÓĞº¯Êı ========== */
 
 /**
- * @brief æ¸…ç©ºå‘é€ç¼“å†²åŒº
+ * @brief Çå¿Õ·¢ËÍ»º³åÇø
  * @return void
  *
  * @details
- * ä¸ºä»€ä¹ˆï¼šå°†ç¼“å†²åŒºæ¢å¤åˆ°åˆå§‹ç©ºé—²çŠ¶æ€
- * ä½•æ—¶è°ƒç”¨ï¼š
- * - åˆå§‹åŒ–æ—¶
- * - æ”¶åˆ° ACK å
- * - é‡ä¼ è¶…æ—¶å
+ * ÎªÊ²Ã´£º½«»º³åÇø»Ö¸´µ½³õÊ¼¿ÕÏĞ×´Ì¬
+ * ºÎÊ±µ÷ÓÃ£º
+ * - ³õÊ¼»¯Ê±
+ * - ÊÕµ½ ACK ºó
+ * - ÖØ´«³¬Ê±ºó
  */
 static void msg_send_clear_buffer(void)
 {
     s_tx_buffer.is_waiting_ack = false;
+    s_tx_buffer.is_staged = false;
     s_tx_buffer.retry_count = 0;
     s_tx_buffer.last_send_time_ms = 0;
     s_tx_buffer.timeout_ms = 0;
     s_tx_buffer.packed_len = 0;
     
-    /* ä¸ºä»€ä¹ˆï¼šæ¸…é™¤ç¼“å†²åŒºæ•°æ®ï¼Œé˜²æ­¢è¯¯ç”¨æ—§æ•°æ® */
+    /* ÎªÊ²Ã´£ºÇå³ı»º³åÇøÊı¾İ£¬·ÀÖ¹ÎóÓÃ¾ÉÊı¾İ */
     memset(s_tx_buffer.packed_buf, 0, sizeof(s_tx_buffer.packed_buf));
 }
 
 /**
- * @brief è£…è½½å‘é€æ–¹å‘é¢‘ç‚¹åˆ°è°ƒåˆ¶å™¨
- * @return msg_send_ret_t - MSG_SEND_OK è¡¨ç¤ºè£…è½½æˆåŠŸ
+ * @brief ×°ÔØ·¢ËÍ·½ÏòÆµµãµ½µ÷ÖÆÆ÷
+ * @return msg_send_ret_t - MSG_SEND_OK ±íÊ¾×°ÔØ³É¹¦
  *
  * @details
- * ä¸ºä»€ä¹ˆæ¯æ¬¡å‘é€å‰éƒ½å¿…é¡»è£…è½½ï¼š
- * 1. bsw_bfsk_mod_send() åªæ ¡éªŒ data/len å’Œè°ƒåˆ¶å™¨çŠ¶æ€ï¼Œä¸æ ¡éªŒ bit_period_msã€‚
- *    è‹¥ä»æœªè°ƒç”¨è¿‡ set_freqï¼Œç å…ƒå‘¨æœŸä¸º 0ï¼Œæ•´å¸§ä¼šåœ¨ä¸€ä¸ª tick å†…ç¬é—´å‘å®Œï¼Œ
- *    ç©ºä¸­æ³¢å½¢å®Œå…¨é”™è¯¯ï¼Œå¯¹ç«¯æ°¸è¿œè§£ä¸å‡ºæ¥ã€‚
- * 2. é¢‘ç‚¹å”¯ä¸€æƒå¨æºæ˜¯ app_msg_freqï¼›ä¸­ç»§èŠ‚ç‚¹çš„ä¸Š/ä¸‹è¡Œé¢‘å¯¹ä¸åŒï¼Œ
- *    ä¸”æ”¶/å‘æ–¹å‘ç›¸äº’ç‹¬ç«‹ï¼ˆå¯ä»¥æ”¶ä¸‹è¡Œã€å‘ä¸Šè¡Œï¼‰ï¼Œæ¯æ¬¡å‘é€å‰æŒ‰
- *    å‘é€æ–¹å‘é‡æ–°è£…è½½ï¼Œæ‰ä¸ä¼šç”¨é”™é¢‘å¯¹ã€‚
+ * ÎªÊ²Ã´Ã¿´Î·¢ËÍÇ°¶¼±ØĞë×°ÔØ£º
+ * 1. bsw_bfsk_mod_send() Ö»Ğ£Ñé data/len ºÍµ÷ÖÆÆ÷×´Ì¬£¬²»Ğ£Ñé bit_period_ms¡£
+ *    Èô´ÓÎ´µ÷ÓÃ¹ı set_freq£¬ÂëÔªÖÜÆÚÎª 0£¬ÕûÖ¡»áÔÚÒ»¸ö tick ÄÚË²¼ä·¢Íê£¬
+ *    ¿ÕÖĞ²¨ĞÎÍêÈ«´íÎó£¬¶Ô¶ËÓÀÔ¶½â²»³öÀ´¡£
+ * 2. ÆµµãÎ¨Ò»È¨ÍşÔ´ÊÇ app_msg_freq£»ÖĞ¼Ì½ÚµãµÄÉÏ/ÏÂĞĞÆµ¶Ô²»Í¬£¬
+ *    ÇÒÊÕ/·¢·½ÏòÏà»¥¶ÀÁ¢£¨¿ÉÒÔÊÕÏÂĞĞ¡¢·¢ÉÏĞĞ£©£¬Ã¿´Î·¢ËÍÇ°°´
+ *    ·¢ËÍ·½ÏòÖØĞÂ×°ÔØ£¬²Å²»»áÓÃ´íÆµ¶Ô¡£
  */
 static msg_send_ret_t msg_send_load_freq(void)
 {
-    /* å‘é€ç”¨å‘ä¾§é¢‘å¯¹ */
+    /* ·¢ËÍÓÃ·¢²àÆµ¶Ô */
     const app_freq_pair_t *p_freq = app_msg_freq_tx_pair();
 
-    /* é¢‘ç‚¹æœªé”å®šï¼šç‰©ç†å±‚æ— è½½æ³¢å¯ç”¨ï¼Œç›´æ¥æ‹’ç»å‘é€ */
+    /* ÆµµãÎ´Ëø¶¨£ºÎïÀí²ãÎŞÔØ²¨¿ÉÓÃ£¬Ö±½Ó¾ÜÉÜ·¢ËÍ */
     if (!app_msg_freq_is_locked(p_freq))
     {
         return MSG_SEND_ERR_MOD_FAIL;
@@ -113,29 +115,37 @@ static msg_send_ret_t msg_send_load_freq(void)
     return (ret == BSW_BFSK_MOD_OK) ? MSG_SEND_OK : MSG_SEND_ERR_MOD_FAIL;
 }
 
-/**
- * @brief å°†åè®®å¸§æ‰“åŒ…å¹¶å‘é€åˆ°è°ƒåˆ¶å™¨
- * @param p_frame å¾…å‘é€çš„å¸§
- * @return msg_send_ret_t - MSG_SEND_OK è¡¨ç¤ºå‘é€æˆåŠŸ
- *
- * @details
- * ä¸ºä»€ä¹ˆå•ç‹¬æˆå‡½æ•°ï¼š
- * - é¦–æ¬¡å‘é€å’Œé‡ä¼ éƒ½éœ€è¦è°ƒç”¨
- * - ä¾¿äºé›†ä¸­å¤„ç†æ‰“åŒ…å’Œè°ƒåˆ¶å‘é€çš„é”™è¯¯
- * - å¯¹åº”æ¶æ„åˆ†å±‚ï¼šAPP â†’ æ‰“åŒ… â†’ è°ƒåˆ¶ â†’ ç‰©ç†
- *
- * åˆ†å±‚èŒè´£ï¼š
- * 1. æœ¬å‡½æ•°ï¼šframe â†’ æ‰“åŒ… â†’ å­—èŠ‚æµ
- * 2. bsw_bfsk_mod_sendï¼šå­—èŠ‚æµ â†’ é¢‘ç‡åˆ‡æ¢ â†’ ç‰©ç†ä¿¡å·
- */
-static msg_send_ret_t msg_send_pack_and_send(const proto_frame_t *p_frame)
+/* ========== ¹«¹² API ÊµÏÖ ========== */
+
+void app_msg_send_init(void)
 {
+    /* ÎªÊ²Ã´£º³õÊ¼»¯»º³åÇøºÍ±êÖ¾ */
+    msg_send_clear_buffer();
+    s_is_initialized = true;
+}
+
+msg_send_ret_t app_msg_send_frame(const proto_frame_t *p_frame)
+{
+    /* ²ÎÊı¼ì²é */
+    if (!s_is_initialized)
+    {
+        return MSG_SEND_ERR_NOT_INIT;
+    }
+    
     if (p_frame == NULL)
     {
         return MSG_SEND_ERR_PARAM;
     }
     
-    /* ä¸ºä»€ä¹ˆï¼šå°† proto_frame_t æ‰“åŒ…æˆçº¿ç¼†å­—èŠ‚æµ */
+    /* µ¥Ö¡´®ĞĞ£º»º³åÇø±»Ôİ´æÖ¡»òµÈ´ı ACK µÄÖ¡Õ¼ÓÃÊ±¾Ü¾øĞÂÖ¡ */
+    if (s_tx_buffer.is_waiting_ack || s_tx_buffer.is_staged)
+    {
+        return MSG_SEND_ERR_BUSY;
+    }
+    
+    /* ÎªÊ²Ã´£ºÖ»´ò°üÔİ´æ£¬²»Á¢¼´ÎïÀí·¢ËÍ¡£ÎïÀí·¢ËÍÓÉ app_msg_send_pump()
+     * ÔÚµ÷ÖÆÆ÷»Øµ½ IDLE ºóÖğÖ¡Ö´ĞĞ£¬±ÜÃâ±³¿¿±³¶àÖ¡£¨ACK + Êı¾İ/×ª·¢£©ÔÚÍ¬Ò»
+     * tick Á¬Ğø mod_send() ×²µ÷ÖÆÆ÷Ã¦£¨ERR_STATE£©¶ø¶ªÊ§ */
     proto_err_t pack_ret = proto_frame_pack(
         s_tx_buffer.packed_buf,
         sizeof(s_tx_buffer.packed_buf),
@@ -145,16 +155,42 @@ static msg_send_ret_t msg_send_pack_and_send(const proto_frame_t *p_frame)
     
     if (pack_ret != PROTO_ERR_OK)
     {
-        return MSG_SEND_ERR_PARAM;  /* æ‰“åŒ…å¤±è´¥ï¼Œå‚æ•°æˆ–ç»“æ„ä½“æœ‰é—®é¢˜ */
+        return MSG_SEND_ERR_PARAM;  /* ´ò°üÊ§°Ü */
     }
     
-    /* ä¸ºä»€ä¹ˆï¼šè°ƒç”¨è°ƒåˆ¶å™¨çš„å‘é€å‡½æ•°ï¼Œæ³¨æ„å‚æ•°ç±»å‹çš„åŒ¹é… */
-    /* ä¸ºä»€ä¹ˆï¼šå…ˆè£…è½½é¢‘ç‚¹ï¼ˆå«ç å…ƒå‘¨æœŸï¼‰ï¼Œå†äº¤ç»™è°ƒåˆ¶å™¨å‘é€ */
+    /* ±ê¼ÇÎªÒÑÔİ´æ£¬µÈ´ı pump ·¢³ö */
+    s_tx_buffer.is_staged = true;
+    s_tx_buffer.retry_count = 0;
+    s_tx_buffer.last_send_time_ms = 0;  /* ÓÉ pump ·¢³öÊ±Ğ´ÈëÊµ¼ÊÊ±¿Ì */
+    s_tx_buffer.timeout_ms = MSG_SEND_DEFAULT_TIMEOUT_MS;  /* ¹Ì¶¨Îª 5 Ãë */
+    
+    return MSG_SEND_OK;
+}
+
+void app_msg_send_pump(uint32_t now_tick)
+{
+    if (!s_is_initialized)
+    {
+        return;
+    }
+    
+    /* Ã»ÓĞÔİ´æÖ¡²»×öÊÂ */
+    if (!s_tx_buffer.is_staged)
+    {
+        return;
+    }
+    
+    /* µ÷ÖÆÆ÷»¹Ã¦£¨WARMUP/SENDING/COOLDOWN£©Ê±±£³ÖÔİ´æ£¬µÈ»Ø IDLE ÔÙÖğÖ¡·¢ */
+    if (bsw_bfsk_mod_get_state() != BSW_BFSK_MOD_IDLE)
+    {
+        return;
+    }
+    
     if (msg_send_load_freq() != MSG_SEND_OK)
     {
-        return MSG_SEND_ERR_MOD_FAIL;
+        return;  /* ÆµµãÎ´Ëø¶¨/×°ÔØÊ§°Ü£¬±£³ÖÔİ´æµÈÏÂÒ» tick ÖØÊÔ */
     }
-
+    
     bsw_bfsk_mod_ret_t mod_ret = bsw_bfsk_mod_send(
         s_tx_buffer.packed_buf,
         s_tx_buffer.packed_len
@@ -162,59 +198,41 @@ static msg_send_ret_t msg_send_pack_and_send(const proto_frame_t *p_frame)
     
     if (mod_ret != BSW_BFSK_MOD_OK)
     {
-        return MSG_SEND_ERR_MOD_FAIL;  /* è°ƒåˆ¶å™¨æ‹’ç»å‘é€ */
+        return;  /* µ÷ÖÆÆ÷¾Ü¾ø£¬±£³ÖÔİ´æµÈÏÂÒ» tick ÖØÊÔ */
     }
     
-    return MSG_SEND_OK;
+    /* ÒÑÎïÀí·¢³ö£ºÔİ´æ×ªµÈ´ı ACK */
+    s_tx_buffer.is_staged = false;
+    s_tx_buffer.is_waiting_ack = true;
+    s_tx_buffer.last_send_time_ms = now_tick;  /* ACK ³¬Ê±¼ÆÊ±Æğµã */
 }
 
-/* ========== å…¬å…± API å®ç° ========== */
-
-void app_msg_send_init(void)
+bool app_msg_send_has_pending(void)
 {
-    /* ä¸ºä»€ä¹ˆï¼šåˆå§‹åŒ–ç¼“å†²åŒºå’Œæ ‡å¿— */
-    msg_send_clear_buffer();
-    s_is_initialized = true;
-}
-
-msg_send_ret_t app_msg_send_frame(const proto_frame_t *p_frame)
-{
-    /* å‚æ•°æ£€æŸ¥ */
     if (!s_is_initialized)
     {
-        return MSG_SEND_ERR_NOT_INIT;
+        return false;
     }
     
-    if (p_frame == NULL)
+    return s_tx_buffer.is_staged;
+}
+
+void app_msg_send_flush(void)
+{
+    if (!s_is_initialized)
     {
-        return MSG_SEND_ERR_PARAM;
+        return;
     }
     
-    /* ä¸ºä»€ä¹ˆï¼šæ£€æŸ¥ç¼“å†²åŒºæ˜¯å¦è¢«å ç”¨ï¼Œé˜²æ­¢æ•°æ®ä¸¢å¤± */
-    if (s_tx_buffer.is_waiting_ack)
-    {
-        return MSG_SEND_ERR_BUSY;
-    }
-    
-    /* ä¸ºä»€ä¹ˆï¼šè°ƒåˆ¶å™¨å‘é€å¿…é¡»å…ˆæˆåŠŸï¼Œæ‰èƒ½ä¿å­˜åˆ°ç¼“å†²åŒºç­‰å¾… ACK */
-    msg_send_ret_t result = msg_send_pack_and_send(p_frame);
-    if (result != MSG_SEND_OK)
-    {
-        return result;
-    }
-    
-    /* ä¸ºä»€ä¹ˆï¼šå†…éƒ¨ä½¿ç”¨å›ºå®šçš„è¶…æ—¶æ—¶é—´ MSG_SEND_DEFAULT_TIMEOUT_MS */
-    s_tx_buffer.retry_count = 0;
-    s_tx_buffer.last_send_time_ms = 0;  /* ç¨åç”± tick å‡½æ•°è®¾ç½® */
-    s_tx_buffer.timeout_ms = MSG_SEND_DEFAULT_TIMEOUT_MS;  /* å›ºå®šä¸º 5 ç§’ */
-    s_tx_buffer.is_waiting_ack = true;
-    
-    return MSG_SEND_OK;
+    /* ¶ªÆúÉĞÎ´·¢³öµÄÔİ´æÖ¡£¬±ÜÃâµ÷ÖÆÆ÷¶µµ×³¬Ê±/¸´Î»ºó²ĞÁô staged ±»Îó·¢ */
+    s_tx_buffer.is_staged = false;
+    s_tx_buffer.packed_len = 0;
+    memset(s_tx_buffer.packed_buf, 0, sizeof(s_tx_buffer.packed_buf));
 }
 
 msg_send_ret_t app_msg_send_ack(const proto_frame_t *p_frame)
 {
-    /* å‚æ•°æ£€æŸ¥ */
+    /* ²ÎÊı¼ì²é */
     if (!s_is_initialized)
     {
         return MSG_SEND_ERR_NOT_INIT;
@@ -225,7 +243,7 @@ msg_send_ret_t app_msg_send_ack(const proto_frame_t *p_frame)
         return MSG_SEND_ERR_PARAM;
     }
     
-    /* ä¸ºä»€ä¹ˆï¼šACK/NACK å¸§ä¸éœ€è¦ç­‰å¾…å’Œé‡ä¼ ï¼Œç›´æ¥æ‰“åŒ…å‘é€ */
+    /* ÎªÊ²Ã´£ºACK/NACK Ö¡²»ĞèÒªµÈ´ıºÍÖØ´«£¬Ö±½Ó´ò°ü·¢ËÍ */
     uint8_t tx_buf[PROTO_FRAME_MAX];
     uint32_t tx_len = 0;
     
@@ -241,8 +259,8 @@ msg_send_ret_t app_msg_send_ack(const proto_frame_t *p_frame)
         return MSG_SEND_ERR_PARAM;
     }
     
-    /* ä¸ºä»€ä¹ˆï¼šè°ƒç”¨è°ƒåˆ¶å™¨å‘é€ï¼Œå‘å®Œå³èµ°ï¼Œä¸ä¿å­˜åˆ°ç¼“å†²åŒº */
-    /* ä¸ºä»€ä¹ˆï¼šå…ˆè£…è½½é¢‘ç‚¹ï¼Œå†å‘å®Œå³èµ°ï¼Œä¸ä¿å­˜åˆ°ç¼“å†²åŒº */
+    /* ÎªÊ²Ã´£ºµ÷ÓÃµ÷ÖÆÆ÷·¢ËÍ£¬·¢Íê¼´×ß£¬²»±£´æµ½»º³åÇø */
+    /* ÎªÊ²Ã´£ºÏÈ×°ÔØÆµµã£¬ÔÙ·¢Íê¼´×ß£¬²»±£´æµ½»º³åÇø */
     if (msg_send_load_freq() != MSG_SEND_OK)
     {
         return MSG_SEND_ERR_MOD_FAIL;
@@ -265,13 +283,13 @@ void app_msg_send_notify_ack(void)
         return;
     }
     
-    /* ä¸ºä»€ä¹ˆï¼šåªæœ‰åœ¨ç­‰å¾… ACK æ—¶æ‰å¤„ç† */
+    /* ÎªÊ²Ã´£ºÖ»ÓĞÔÚµÈ´ı ACK Ê±²Å´¦Àí */
     if (!s_tx_buffer.is_waiting_ack)
     {
         return;
     }
     
-    /* åœç­‰å¼å•å¸§ç¼“å†²ï¼šæ”¶åˆ°çš„ ACK å¿…ç„¶å¯¹åº”å½“å‰å¸§ï¼Œç›´æ¥æ¸…ç©ºè¡¨ç¤ºæˆåŠŸ */
+    /* Í£µÈÊ½µ¥Ö¡»º³å£ºÊÕµ½µÄ ACK ±ØÈ»¶ÔÓ¦µ±Ç°Ö¡£¬Ö±½ÓÇå¿Õ±íÊ¾³É¹¦ */
     msg_send_clear_buffer();
 }
 
@@ -282,18 +300,18 @@ void app_msg_send_notify_nack(void)
         return;
     }
     
-    /* ä¸ºä»€ä¹ˆï¼šåªæœ‰åœ¨ç­‰å¾… ACK æ—¶æ‰å¤„ç† */
+    /* ÎªÊ²Ã´£ºÖ»ÓĞÔÚµÈ´ı ACK Ê±²Å´¦Àí */
     if (!s_tx_buffer.is_waiting_ack)
     {
         return;
     }
     
-    /* åœç­‰å¼å•å¸§ç¼“å†²ï¼šæ”¶åˆ°çš„ NACK å¿…ç„¶å¯¹åº”å½“å‰å¸§ï¼Œæ— éœ€åºåˆ—å·åŒ¹é… */
+    /* Í£µÈÊ½µ¥Ö¡»º³å£ºÊÕµ½µÄ NACK ±ØÈ»¶ÔÓ¦µ±Ç°Ö¡£¬ÎŞĞèĞòÁĞºÅÆ¥Åä */
     
-    /* åŒ¹é… - è§¦å‘é‡ä¼ ï¼ˆå¦‚æœªè¾¾åˆ°æœ€å¤§æ¬¡æ•°ï¼‰ */
+    /* Æ¥Åä - ´¥·¢ÖØ´«£¨ÈçÎ´´ïµ½×î´ó´ÎÊı£© */
     if (s_tx_buffer.retry_count < MSG_SEND_MAX_RETRY)
     {
-        /* ä¸ºä»€ä¹ˆï¼šé‡ä¼ ä¸é¦–å‘èµ°åŒä¸€æ¡ç‰©ç†å±‚é…ç½®è·¯å¾„ */
+        /* ÎªÊ²Ã´£ºÖØ´«ÓëÊ×·¢×ßÍ¬Ò»ÌõÎïÀí²ãÅäÖÃÂ·¾¶ */
         if (msg_send_load_freq() != MSG_SEND_OK)
         {
             return;
@@ -307,16 +325,16 @@ void app_msg_send_notify_nack(void)
         if (mod_ret == BSW_BFSK_MOD_OK)
         {
             s_tx_buffer.retry_count++;
-            s_tx_buffer.last_send_time_ms = 0;  /* æ ‡è®°ä¸ºåˆšå‘é€ */
+            s_tx_buffer.last_send_time_ms = 0;  /* ±ê¼ÇÎª¸Õ·¢ËÍ */
         }
-        /* å¦åˆ™ï¼šè°ƒåˆ¶å™¨æ•…éšœï¼Œç­‰å¾…ä¸‹ä¸€ä¸ª tick ä¸­çš„è¶…æ—¶å¤„ç† */
+        /* ·ñÔò£ºµ÷ÖÆÆ÷¹ÊÕÏ£¬µÈ´ıÏÂÒ»¸ö tick ÖĞµÄ³¬Ê±´¦Àí */
     }
     else
     {
-        /* ä¸ºä»€ä¹ˆï¼šè¾¾åˆ°æœ€å¤§é‡è¯•æ¬¡æ•°ï¼Œæ”¾å¼ƒå¹¶æ¸…ç©ºç¼“å†²åŒº */
+        /* ÎªÊ²Ã´£º´ïµ½×î´óÖØÊÔ´ÎÊı£¬·ÅÆú²¢Çå¿Õ»º³åÇø */
         msg_send_clear_buffer();
         
-        /* TODO: å¯åœ¨æ­¤å¤„æ·»åŠ è­¦æŠ¥æˆ–æ—¥å¿—ï¼Œé€šçŸ¥åº”ç”¨å‘é€å¤±è´¥ */
+        /* TODO: ¿ÉÔÚ´Ë´¦Ìí¼Ó¾¯±¨»òÈÕÖ¾£¬Í¨ÖªÓ¦ÓÃ·¢ËÍÊ§°Ü */
     }
 }
 
@@ -327,28 +345,28 @@ void app_msg_send_tick(uint32_t now_tick)
         return;
     }
     
-    /* ä¸ºä»€ä¹ˆï¼šä»…åœ¨ç­‰å¾… ACK æ—¶è¿›è¡Œè¶…æ—¶æ£€æµ‹ */
+    /* ÎªÊ²Ã´£º½öÔÚµÈ´ı ACK Ê±½øĞĞ³¬Ê±¼ì²â */
     if (!s_tx_buffer.is_waiting_ack)
     {
         return;
     }
     
-    /* ä¸ºä»€ä¹ˆï¼šé¦–æ¬¡å‘é€æ—¶è®°å½•æ—¶é—´æˆ³ */
+    /* ÎªÊ²Ã´£ºÊ×´Î·¢ËÍÊ±¼ÇÂ¼Ê±¼ä´Á */
     if (s_tx_buffer.last_send_time_ms == 0)
     {
         s_tx_buffer.last_send_time_ms = now_tick;
         return;
     }
     
-    /* ä¸ºä»€ä¹ˆï¼šè®¡ç®—å·²ç­‰å¾…æ—¶é—´ï¼Œæ£€æµ‹æ˜¯å¦è¶…æ—¶ */
+    /* ÎªÊ²Ã´£º¼ÆËãÒÑµÈ´ıÊ±¼ä£¬¼ì²âÊÇ·ñ³¬Ê± */
     uint32_t elapsed_ms = now_tick - s_tx_buffer.last_send_time_ms;
     
     if (elapsed_ms >= s_tx_buffer.timeout_ms)
     {
-        /* è¶…æ—¶ */
+        /* ³¬Ê± */
         if (s_tx_buffer.retry_count < MSG_SEND_MAX_RETRY)
         {
-            /* ä¸ºä»€ä¹ˆï¼šé‡ä¼ å‰é‡æ–°è£…è½½é¢‘ç‚¹ï¼Œé¿å…ç”¨é”™é“¾è·¯æ–¹å‘ */
+            /* ÎªÊ²Ã´£ºÖØ´«Ç°ÖØĞÂ×°ÔØÆµµã£¬±ÜÃâÓÃ´íÁ´Â··½Ïò */
             if (msg_send_load_freq() != MSG_SEND_OK)
             {
                 return;
@@ -362,18 +380,18 @@ void app_msg_send_tick(uint32_t now_tick)
             if (mod_ret == BSW_BFSK_MOD_OK)
             {
                 s_tx_buffer.retry_count++;
-                s_tx_buffer.last_send_time_ms = now_tick;  /* æ›´æ–°æ—¶é—´æˆ³ */
+                s_tx_buffer.last_send_time_ms = now_tick;  /* ¸üĞÂÊ±¼ä´Á */
                 
-                /* å¯é€‰ï¼šæ—¥å¿—è®°å½•é‡ä¼ ä¿¡æ¯ */
+                /* ¿ÉÑ¡£ºÈÕÖ¾¼ÇÂ¼ÖØ´«ĞÅÏ¢ */
                 /* LOG_INFO("MSG_SEND: Retry %d", s_tx_buffer.retry_count); */
             }
         }
         else
         {
-            /* ä¸ºä»€ä¹ˆï¼šè¾¾åˆ°æœ€å¤§é‡è¯•æ¬¡æ•°ï¼Œæ”¾å¼ƒ */
+            /* ÎªÊ²Ã´£º´ïµ½×î´óÖØÊÔ´ÎÊı£¬·ÅÆú */
             msg_send_clear_buffer();
             
-            /* å¯é€‰ï¼šæ—¥å¿—è®°å½•å¤±è´¥ä¿¡æ¯ */
+            /* ¿ÉÑ¡£ºÈÕÖ¾¼ÇÂ¼Ê§°ÜĞÅÏ¢ */
             /* LOG_ERROR("MSG_SEND: Timeout after %d retries", MSG_SEND_MAX_RETRY); */
         }
     }
@@ -401,9 +419,9 @@ msg_send_ret_t app_msg_send_get_buffered_frame(proto_frame_t *p_frame)
         return MSG_SEND_ERR_PARAM;
     }
     
-    /* ä¸ºä»€ä¹ˆï¼šå·²ä¸å†ä¿å­˜åŸå§‹å¸§ï¼Œä»…ä¿å­˜æ‰“åŒ…åçš„å­—èŠ‚æµ */
-    /* æ­¤æ¥å£å·²åºŸå¼ƒï¼Œæ— æ³•æä¾›åŸå§‹å¸§æ•°æ® */
-    (void)p_frame;  /* é¿å…ç¼–è¯‘è­¦å‘Š */
+    /* ÎªÊ²Ã´£ºÒÑ²»ÔÙ±£´æÔ­Ê¼Ö¡£¬½ö±£´æ´ò°üºóµÄ×Ö½ÚÁ÷ */
+    /* ´Ë½Ó¿ÚÒÑ·ÏÆú£¬ÎŞ·¨Ìá¹©Ô­Ê¼Ö¡Êı¾İ */
+    (void)p_frame;  /* ±ÜÃâ±àÒë¾¯¸æ */
     
-    return MSG_SEND_ERR_PARAM;  /* ä¸æ”¯æŒæ­¤æ“ä½œ */
+    return MSG_SEND_ERR_PARAM;  /* ²»Ö§³Ö´Ë²Ù×÷ */
 }

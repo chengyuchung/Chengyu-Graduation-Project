@@ -55,6 +55,7 @@ typedef enum {
     FRAME_HANDLER_ERR_UNKNOWN_TYPE  = -2,  /* 未知帧类型 */
     FRAME_HANDLER_ERR_SEND_FAIL     = -3,  /* 发送失败 */
     FRAME_HANDLER_ERR_PARAM         = -4,  /* 参数错误 */
+    FRAME_HANDLER_ERR_ROLE_MISMATCH = -5,  /* 角色与帧类型不匹配（业务帧被错误节点类型受理） */
 } frame_handler_ret_t;
 
 /* ========== 路由信息 ========== */

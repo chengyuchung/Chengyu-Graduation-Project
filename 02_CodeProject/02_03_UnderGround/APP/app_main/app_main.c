@@ -1,12 +1,12 @@
-/* app_main.c - äº•ä¸‹èŠ‚ç‚¹ APP å±‚å…¥å£
+/* app_main.c - ¾®ÏÂ½Úµã APP ²ãÈë¿Ú
  *
- * åˆå§‹åŒ–é¡ºåºï¼š
- *   MCAL â†’ BSW â†’ APP â†’ app_task_create_all()
+ * ³õÊ¼»¯Ë³Ðò£º
+ *   MCAL ¡ú BSW ¡ú APP ¡ú app_task_create_all()
  *
- * æ³¨ï¼š
- *   - å½“å‰ APP åŒ…å« main / sensor / task ä¸‰ä¸ªæ¨¡å—ï¼›
- *   - æ‰€æœ‰ FreeRTOS ä»»åŠ¡ç”± app_task æ¨¡å—ç»Ÿä¸€æ³¨å†Œä¸Žåˆ›å»ºï¼›
- *   - osKernelStart() ç”± main.c è°ƒç”¨ï¼ˆCubeMX æ¨¡æ¿çº¦å®šï¼‰ã€‚
+ * ×¢£º
+ *   - µ±Ç° APP °üº¬ main / sensor / task Èý¸öÄ£¿é£»
+ *   - ËùÓÐ FreeRTOS ÈÎÎñÓÉ app_task Ä£¿éÍ³Ò»×¢²áÓë´´½¨£»
+ *   - osKernelStart() ÓÉ main.c µ÷ÓÃ£¨CubeMX Ä£°åÔ¼¶¨£©¡£
  */
 
 #include "app_main.h"
@@ -27,67 +27,89 @@
 #include "bsw_bmp280.h"
 #include "bsw_ad9833.h"
 #include "bsw_adc_ringbuf.h"
-#include "bsw_node_id.h"            /* LOCAL_ADDRESS å® */
+#include "bsw_node_id.h"            /* LOCAL_ADDRESS ºê */
+#include "bsw_bfsk_mod.h"
+#include "bsw_bfsk_demod.h"
 
 #include "app_sensor.h"
 #include "app_task.h"
 #include "../app_node_fsm/app_node_fsm.h"   
+#include "app_msg_send.h"
+#include "app_frame_handler.h"
+#include "app_link.h"
+#include "app_scan.h"
+#include "app_scan_listen.h"
+#include "app_console.h"   
 
-/* ========== APP å±‚åˆå§‹åŒ–å…¥å£ ========== */
+/* ========== APP ²ã³õÊ¼»¯Èë¿Ú ========== */
 
 void app_main_init(void)
 {
-    /* ============ MCAL å±‚åˆå§‹åŒ–ï¼ˆæŒ‰ä¾èµ–é¡ºåºï¼‰ ============ */
-    mcal_clock_init();                       /* 1. ç³»ç»Ÿæ—¶é’Ÿå…ˆèµ·æ¥ */
-    mcal_gpio_init();                        /* 2. GPIOï¼ˆæ— ä¾èµ–ï¼‰ */
-    mcal_uart_init(UART_ID_DEBUG, 115200);   /* 3. è°ƒè¯•ä¸²å£å…ˆå°±ç»ªï¼Œæ–¹ä¾¿åŽç»­æ—¥å¿— */
+    /* ============ MCAL ²ã³õÊ¼»¯£¨°´ÒÀÀµË³Ðò£© ============ */
+    mcal_clock_init();                       /* 1. ÏµÍ³Ê±ÖÓÏÈÆðÀ´ */
+    mcal_gpio_init();                        /* 2. GPIO£¨ÎÞÒÀÀµ£© */
+    mcal_uart_init(UART_ID_DEBUG, 115200);   /* 3. µ÷ÊÔ´®¿ÚÏÈ¾ÍÐ÷£¬·½±ãºóÐøÈÕÖ¾ */
 
-    mcal_dma_init();                         /* 4. DMAï¼ˆADC éœ€è¦ï¼‰ */
-    mcal_timer_init();                       /* 5. TIM1/2/6ï¼ˆADC è§¦å‘éœ€è¦ TIM6ï¼‰ */
-    mcal_adc_init();                         /* 6. ADC1+ADC2ï¼ˆä¾èµ– DMA + TIM6ï¼‰ */
+    mcal_dma_init();                         /* 4. DMA£¨ADC ÐèÒª£© */
+    mcal_timer_init();                       /* 5. TIM1/2/6£¨ADC ´¥·¢ÐèÒª TIM6£© */
+    mcal_adc_init();                         /* 6. ADC1+ADC2£¨ÒÀÀµ DMA + TIM6£© */
 
-    mcal_spi_init(SPI_ID_1);                 /* 7. SPI1ï¼ˆAD9833ï¼‰ */
-    mcal_i2c_init(I2C_ID_1);                 /* 8. I2C1ï¼ˆBMP280ï¼‰ */
+    mcal_spi_init(SPI_ID_1);                 /* 7. SPI1£¨AD9833£© */
+    mcal_i2c_init(I2C_ID_1);                 /* 8. I2C1£¨BMP280£© */
 
-    /* ============ BSW å±‚åˆå§‹åŒ– ============ */
-    /* BSW å±‚éœ€è¦æ—¶é—´æˆ³ â†’ App å±‚æ³¨å…¥ HAL_GetTick å…¥å£ï¼ˆCubeMX çº¦å®šï¼‰ */
+    /* ============ BSW ²ã³õÊ¼»¯ ============ */
+    /* BSW ²ãÐèÒªÊ±¼ä´Á ¡ú App ²ã×¢Èë HAL_GetTick Èë¿Ú£¨CubeMX Ô¼¶¨£© */
     bsw_ds18b20_set_tick_source(HAL_GetTick);
     bsw_bmp280_set_tick_source(HAL_GetTick);
 
-    /* ç”µæºæŽ§åˆ¶æ¨¡å—åˆå§‹åŒ–ï¼ˆç®¡ç†ç»§ç”µå™¨ã€åŠŸæ”¾ç­‰æ‰€æœ‰ç”µæºå¼€å…³ï¼‰
-     * å¿…é¡»åœ¨æ‰€æœ‰éœ€è¦ä¾›ç”µçš„å¤–è®¾åˆå§‹åŒ–ä¹‹å‰è°ƒç”¨ï¼
-     * åˆå§‹åŒ–åŽæ‰€æœ‰é€šé“é»˜è®¤å…³é—­ï¼ˆå®‰å…¨ä¸Šç”µï¼‰ */
+    /* µçÔ´¿ØÖÆÄ£¿é³õÊ¼»¯£¨¹ÜÀí¼ÌµçÆ÷¡¢¹¦·ÅµÈËùÓÐµçÔ´¿ª¹Ø£©
+     * ±ØÐëÔÚËùÓÐÐèÒª¹©µçµÄÍâÉè³õÊ¼»¯Ö®Ç°µ÷ÓÃ£¡
+     * ³õÊ¼»¯ºóËùÓÐÍ¨µÀÄ¬ÈÏ¹Ø±Õ£¨°²È«ÉÏµç£© */
     bsw_power_ctrl_init();
 
-    /* BMP280 åˆå§‹åŒ–ï¼ˆåœ°å€ 0x76ï¼ŒSDO æ‹‰ä½Žï¼›å¦‚ç¡¬ä»¶ SDO æŽ¥ VDD æ”¹ä¸º 0x77ï¼‰ */
+    /* BMP280 ³õÊ¼»¯£¨µØÖ· 0x76£¬SDO À­µÍ£»ÈçÓ²¼þ SDO ½Ó VDD ¸ÄÎª 0x77£© */
     bsw_bmp280_init(I2C_ID_1, BSW_BMP280_I2C_ADDR_0x76);
 
-    /* AD9833 åˆå§‹åŒ–ï¼ˆæ¿ä¸Š MCLK = 25 MHzï¼ŒFSYNC = PC4ï¼‰
-     * å¿…é¡»åœ¨ mcal_spi_init(SPI_ID_1) ä¹‹åŽè°ƒç”¨ï¼ˆä¾èµ– SPI1 å¥æŸ„ï¼‰ */
+    /* AD9833 ³õÊ¼»¯£¨°åÉÏ MCLK = 25 MHz£¬FSYNC = PC4£©
+     * ±ØÐëÔÚ mcal_spi_init(SPI_ID_1) Ö®ºóµ÷ÓÃ£¨ÒÀÀµ SPI1 ¾ä±ú£© */
     bsw_ad9833_init(25000000U);
 
-    /* 5V æ¯çº¿ä¸Šç”µï¼ˆæ­¤æ—¶å¤–è®¾å…¨éƒ¨åˆå§‹åŒ–å®Œæ¯•ï¼‰ */
+    /* 5V Ä¸ÏßÉÏµç£¨´ËÊ±ÍâÉèÈ«²¿³õÊ¼»¯Íê±Ï£© */
     bsw_power_ctrl_on(POWER_CH_RELAY);
 
-    /* ADC1 çŽ¯å½¢ç¼“å†²åŒºé‡‡é›†å¯åŠ¨ï¼ˆå¿…é¡»åœ¨ 5V ç¨³æ€ä¸‹å¼€å§‹ï¼Œé¿å…ä¸Šç”µå°–å³°æ±¡æŸ“å‰ 40 ms çª—å£ï¼‰
-     * å¯åŠ¨åŽ ~51 ms çŽ¯å½¢ buffer ä¸€åœˆé‡‡æ ·æ»¡ï¼ˆçº¦ 4 æ¬¡åè®®çª—å£å åŠ ï¼‰ï¼Œ
-     * ä¹‹åŽä¸Šå±‚æ–¹å¯ä¿¡ä»» snapshot() è¿”å›žå€¼ã€‚ */
+    /* ADC1 »·ÐÎ»º³åÇø²É¼¯Æô¶¯£¨±ØÐëÔÚ 5V ÎÈÌ¬ÏÂ¿ªÊ¼£¬±ÜÃâÉÏµç¼â·åÎÛÈ¾Ç° 40 ms ´°¿Ú£©
+     * Æô¶¯ºó ~51 ms »·ÐÎ buffer Ò»È¦²ÉÑùÂú£¨Ô¼ 4 ´ÎÐ­Òé´°¿Úµþ¼Ó£©£¬
+     * Ö®ºóÉÏ²ã·½¿ÉÐÅÈÎ snapshot() ·µ»ØÖµ¡£ */
     bsw_adc_ringbuf_init();
 
-    /* ============ APP å±‚åˆå§‹åŒ– ============ */
+    /* ============ APP ²ã³õÊ¼»¯ ============ */
     app_sensor_init();
 
-    /* èŠ‚ç‚¹çŠ¶æ€æœºåˆå§‹åŒ–ï¼ˆå¿…é¡»åœ¨æ‰€æœ‰å¤–è®¾å°±ç»ªä¹‹åŽï¼‰
-     * æœ¬æœºåœ°å€ç”± LOCAL_ADDRESS å•ç‚¹é…ç½®ï¼ˆè§ bsw_node_id.hï¼‰ï¼Œ
-     * init() ä¼šç«‹å³è§¦å‘ NODE_SCAN_LISTEN è½¬ç§»ï¼Œ
-     * åŒæ­¥å¯åŠ¨ TIM6 + DMAï¼ŒADC é“¾è·¯æ­£å¼é€šç”µã€‚ */
-    app_node_fsm_init(LOCAL_ADDRESS, 0);  /* åˆå§‹åŒ–é˜¶æ®µä½¿ç”¨ 0ï¼ŒFreeRTOS å°šæœªå¯åŠ¨ */
+    /* Í¨ÐÅÁ´Â·Ä£¿é³õÊ¼»¯£¨±ØÐëÔÚ app_node_fsm_init Ö®Ç°¾ÍÐ÷£º
+     * - bsw_bfsk_mod/demod£º×¢²á¶¨Ê±Æ÷»Øµ÷ + ×´Ì¬»ú¸´Î»
+     * - app_msg_send / app_frame_handler / app_link£º·¢ËÍ»º³åÓëÖ¡´¦ÀíÉÏÏÂÎÄ¸´Î»
+     * - app_scan / app_scan_listen£ºÉ¨ÆµÓë¼àÌýµÄ×Ó×´Ì¬ÉÏÏÂÎÄ¸´Î»
+     * app_node_fsm_init »áÁ¢¿Ì´¥·¢³õÊ¼×´Ì¬½øÈë£¬Ç°ÖÃÒÀÀµ±ØÐëÒÑ½ÓÏß£© */
+    (void)bsw_bfsk_mod_init();
+    (void)bsw_bfsk_demod_init();
+    app_msg_send_init();
+    app_frame_handler_init();
+    app_link_init();
+    app_scan_init();
+    app_scan_listen_init();
+    app_console_init();
 
-    /* ============ BSW æ—¥å¿—é¦–å‘ï¼ˆéªŒè¯ MCAL UART â†’ BSW log é“¾è·¯ï¼‰ ============ */
+    /* ½Úµã×´Ì¬»ú³õÊ¼»¯£¨±ØÐëÔÚËùÓÐÍâÉè¾ÍÐ÷Ö®ºó£©
+     * ±¾»úµØÖ·ÓÉ LOCAL_ADDRESS µ¥µãÅäÖÃ£¨¼û bsw_node_id.h£©£¬
+     * init() »áÁ¢¼´´¥·¢ NODE_SCAN_LISTEN ×ªÒÆ£¬
+     * Í¬²½Æô¶¯ TIM6 + DMA£¬ADC Á´Â·ÕýÊ½Í¨µç¡£ */
+    app_node_fsm_init(LOCAL_ADDRESS, 0);  /* ³õÊ¼»¯½×¶ÎÊ¹ÓÃ 0£¬FreeRTOS ÉÐÎ´Æô¶¯ */
+
+    /* ============ BSW ÈÕÖ¾Ê×·¢£¨ÑéÖ¤ MCAL UART ¡ú BSW log Á´Â·£© ============ */
     bsw_log("UnderGround node boot OK (RTOS online)\r\n");
 
-    /* ============ åˆ›å»ºæ‰€æœ‰ FreeRTOS ä»»åŠ¡ï¼ˆä»»åŠ¡ç®¡ç†ç”± app_task æ¨¡å—è´Ÿè´£ï¼‰ ============ */
+    /* ============ ´´½¨ËùÓÐ FreeRTOS ÈÎÎñ£¨ÈÎÎñ¹ÜÀíÓÉ app_task Ä£¿é¸ºÔð£© ============ */
     app_task_create_all();
 
-    /* æ³¨æ„ï¼šosKernelStart() ç”± main.c è°ƒç”¨ */
+    /* ×¢Òâ£ºosKernelStart() ÓÉ main.c µ÷ÓÃ */
 }

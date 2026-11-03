@@ -60,6 +60,7 @@
 #include "app_node_fsm.h"
 #include "app_scan_listen.h"
 #include "app_scan.h"
+#include "app_console.h"
 
 /* ========== 配置宏定义 ========== */
 
@@ -424,6 +425,44 @@ frame_handler_ret_t app_frame_handler_dispatch(const proto_frame_t *frame,
         }
 
         return FRAME_HANDLER_OK;
+    }
+
+    /* 角色门禁：业务帧只允许对应端点节点受理（中继已在上方透传分支 return）。 */
+    node_role_t role = app_node_fsm_get_role();
+
+    if (role == NODE_ROLE_SURFACE)
+    {
+        /* 井上端点只消费上行回包/告警，不生成业务回包（井上主动发起查询）：
+         * - QUERY 带载荷 = 查询回复，ALARM = 告警 → 回显串口
+         * - 空载荷 QUERY / CONTROL = 井上不应收到的请求 → 拒绝
+         * - ASK（ACK/NACK/心跳/频对）落到下方正常分发 */
+        if (((frame->type_info.type == PROTO_TYPE_QUERY) && (frame->payload_len > 0U))
+            || (frame->type_info.type == PROTO_TYPE_ALARM))
+        {
+            app_console_on_frame(frame);
+            return FRAME_HANDLER_OK;
+        }
+
+        if ((frame->type_info.type == PROTO_TYPE_QUERY)
+            || (frame->type_info.type == PROTO_TYPE_CONTROL))
+        {
+            return FRAME_HANDLER_ERR_ROLE_MISMATCH;
+        }
+        /* ASK 帧继续走下方正常分发 */
+    }
+    else if (role == NODE_ROLE_UNDERGROUND)
+    {
+        /* 井下端点：QUERY/CONTROL 生成本机业务数据回包，ALARM 不应收到 */
+        if (frame->type_info.type == PROTO_TYPE_ALARM)
+        {
+            return FRAME_HANDLER_ERR_ROLE_MISMATCH;
+        }
+        /* QUERY/CONTROL/ASK 继续走下方正常分发 */
+    }
+    else
+    {
+        /* 理论不可达（中继已 return） */
+        return FRAME_HANDLER_ERR_ROLE_MISMATCH;
     }
 
     /* 准备回复帧缓冲区 */

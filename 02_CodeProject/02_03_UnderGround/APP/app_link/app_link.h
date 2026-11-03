@@ -17,6 +17,8 @@
 #define APP_LINK_H
 
 #include <stdint.h>
+#include <stdbool.h>
+#include "bsw_proto.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -33,6 +35,7 @@ typedef enum {
     LINK_PHASE_DEMOD = 0,   /*!< 解调：接收 BFSK 帧并还原成协议帧 */
     LINK_PHASE_PROCESS,     /*!< 处理：识别帧类型、业务逻辑处理（含转发/回复） */
     LINK_PHASE_MOD,         /*!< 调制：等发射机发完回到 IDLE，再重启解调 */
+    LINK_PHASE_TX_GUARD,    /*!< 发前检测：井上临时开 ADC 测总线能量，静默才允许发送 */
 } link_phase_t;
 
 /* ============================================================================ */
@@ -97,6 +100,19 @@ LinkEvent_t app_link_run(uint32_t now_tick);
  *          app_link.c 内部完成，外部只读
  */
 link_phase_t app_link_get_phase(void);
+
+/**
+ * @brief 井上节点主动发起一条下行帧（串口命令 → 查询/控制帧）
+ * @param frame    待发送帧（dst 应为下级邻居地址）
+ * @param now_tick 当前时刻（ms）
+ * @return true = 已暂存进入调制阶段；false = 拒绝（非井上/非 LINKED/链路忙/参数空）
+ *
+ * @details
+ * 仅在“解调空闲子阶段（LINK_PHASE_DEMOD）”接纳新下行帧，内部：
+ *   停解调（释放 DDS）→ 固定下行发送方向 → app_msg_send_frame 暂存 →
+ *   切到 LINK_PHASE_MOD；随后 pump 发出、等调制器回 IDLE、重启解调收上行回包。
+ */
+bool app_link_request_tx(const proto_frame_t *frame, uint32_t now_tick);
 
 #ifdef __cplusplus
 }
