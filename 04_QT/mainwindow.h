@@ -49,6 +49,8 @@ private slots:
     void onSendVersion();
     void onSendTempPress();
     void onSendBattery();
+    void onSendFreq();
+    void onSendScan();
     void onSendHelp();
     void onSendSetId();
     void onLineReceived(const QString &line);
@@ -57,6 +59,8 @@ private slots:
     void onNodeDepthChanged();
     void onStaleCheck();
     void onExportChart();
+    /** 示意图/下拉框选中节点变化：刷新卡片与曲线 */
+    void onNodeSelected(int index);
 
 private:
     void buildUi();
@@ -71,12 +75,21 @@ private:
     void handleResult(const QueryResult &res);
     void sendLine(const QString &cmd);
     void appendLog(const QString &text);
-    /** 按回显源地址更新井筒示意图节点（src=0 时兼容旧固件，落到井下末端节点） */
-    void updateNodeBySrc(quint8 src, const QString &info, int state);
+    /** 按回显源地址更新井筒示意图节点（src=0 时兼容旧固件，落到井下末端节点）
+     *  @return 映射后的节点索引 */
+    int updateNodeBySrc(quint8 src, const QString &info, int state);
     /** 按当前节点数重建各节点深度编辑行 */
     void rebuildDepthEditors();
+    /** 按当前节点数重建 监控页/曲线页 节点选择下拉框与命令页查询目标下拉框 */
+    void rebuildNodeCombos();
+    /** 按选中节点刷新实时监控卡片 */
+    void refreshCards();
     /** 按当前采样数据/单位/坐标设置重绘温压两张曲线 */
     void refreshCharts();
+    double convertTempUnit(double celsius, int unitIdx) const;
+    double convertPressUnit(double mpa, int unitIdx) const;
+    /** 频点按当前频点单位格式化（Hz / kHz） */
+    QString formatFreq(quint16 hz) const;
     double convertTemp(double celsius) const;
     double convertPress(double mpa) const;
 
@@ -101,17 +114,26 @@ private:
     QPushButton *m_btnVersion = nullptr;
     QPushButton *m_btnTempPress = nullptr;
     QPushButton *m_btnBattery = nullptr;
+    QPushButton *m_btnFreq = nullptr;
+    QPushButton *m_btnScan = nullptr;
     QPushButton *m_btnHelp = nullptr;
     QSpinBox *m_addrSpin = nullptr;
+    QComboBox *m_targetCombo = nullptr;   // 查询目标节点（井下14/中继1~13）
     QPushButton *m_btnSetId = nullptr;
 
     // 数据卡片
+    QComboBox *m_monitorNodeCombo = nullptr;   // 监控页展示节点选择
+    QComboBox *m_tempUnitMonitorCombo = nullptr;   // 监控页温度单位
+    QComboBox *m_pressUnitMonitorCombo = nullptr;  // 监控页压力单位
+    QComboBox *m_freqUnitMonitorCombo = nullptr;   // 监控页频点单位 Hz/kHz
     QLabel *m_swLabel = nullptr;
     QLabel *m_hwLabel = nullptr;
     QLabel *m_tempLabel = nullptr;
     QLabel *m_pressLabel = nullptr;
     QLabel *m_batteryLabel = nullptr;
     QProgressBar *m_batteryBar = nullptr;
+    QLabel *m_upFreqLabel = nullptr;    // 上行频对 f0/f1
+    QLabel *m_dnFreqLabel = nullptr;    // 下行频对 f0/f1
 
     // 日志
     QPlainTextEdit *m_log = nullptr;
@@ -132,6 +154,7 @@ private:
 
     // 曲线设置
     QLabel *m_dateLabel = nullptr;
+    QComboBox *m_chartNodeCombo = nullptr;   // 曲线页展示节点选择
     QComboBox *m_xWindowCombo = nullptr;
     QComboBox *m_tempUnitCombo = nullptr;
     QComboBox *m_pressUnitCombo = nullptr;
@@ -149,7 +172,26 @@ private:
         double tempC = 0.0;     // 原始温度 ℃
         double pressMPa = 0.0;  // 原始压力 MPa
     };
-    QVector<Sample> m_samples;
+    QVector<QVector<Sample>> m_samples;   // 外层索引 = 节点索引（与示意图一致）
+
+    // 各节点最近一次查询数据（卡片展示用）
+    struct NodeData {
+        bool hasTempPress = false;
+        bool hasBattery = false;
+        bool hasVersion = false;
+        bool hasFreq = false;
+        double tempC = 0.0;
+        double pressMPa = 0.0;
+        quint8 batteryPct = 0;
+        quint32 sw = 0;
+        quint32 hw = 0;
+        quint16 upF0 = 0;   // 上行频对（Hz，0=未锁定）
+        quint16 upF1 = 0;
+        quint16 dnF0 = 0;   // 下行频对（Hz，0=未锁定）
+        quint16 dnF1 = 0;
+    };
+    QVector<NodeData> m_nodeData;
+    int m_selectedNode = -1;   // 当前选中展示节点索引（-1 = 未选中）
 
     // 各节点最近一次数据时间（索引与示意图一致，用于超时回退）
     QVector<QDateTime> m_nodeLastUpdate;

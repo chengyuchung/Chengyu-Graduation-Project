@@ -11,6 +11,7 @@
  *   VERSION sw=%u hw=%u
  *   TEMPPRESS temp=%d press=%u      (temp: int16, 0.01°C; press: uint32, 0.01MPa)
  *   BATTERY pct=%u%%
+ *   FREQ src=%u up=%u,%u dn=%u,%u   (上/下行频对 f0,f1，单位 Hz)
  *   CMD: v=version t=temp/press b=battery id=<1..14> h=help
  *   OK ... / ERR ...
  */
@@ -20,6 +21,7 @@ struct QueryResult
         Version,
         TempPress,
         Battery,
+        Freq,
         Alarm,
         Help,
         Ok,
@@ -44,6 +46,12 @@ struct QueryResult
 
     // BATTERY
     quint8 batteryPct = 0;  // 0~100
+
+    // FREQ（单位 Hz，0 = 未锁定）
+    quint16 upF0 = 0;
+    quint16 upF1 = 0;
+    quint16 dnF0 = 0;
+    quint16 dnF1 = 0;
 
     // ALARM
     quint8 alarmMsg = 0;    // 告警子类型

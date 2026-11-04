@@ -12,17 +12,18 @@
  *
  * 当前实现状态：
  *   - _handle_query_frame()    QUERY 类型查询处理（函数表，4 项）
- *     - PROTO_QUERY_VERSION    版本号查询（? 已完成）
  *     - PROTO_QUERY_TEMP_PRESS 温压查询（? 已完成）
  *     - PROTO_QUERY_BATTERY    电池查询（? 预留，采集未接线暂回 NACK）
+ *     - PROTO_QUERY_FREQ       通信频点查询（? 已完成）
  *     - PROTO_QUERY_FAULT      故障查询（? 待实现）
  *
- *   - _handle_control_frame()  CONTROL 类型控制帧（函数表，5 项）
+ *   - _handle_control_frame()  CONTROL 类型控制帧（函数表，6 项）
  *     - PROTO_CONTROL_SET_SLEEP_DUR    设置休眠时长（? 待实现）
  *     - PROTO_CONTROL_SLEEP            立刻休眠（? 待实现）
  *     - PROTO_CONTROL_WAKE             强制唤醒（? 待实现）
  *     - PROTO_CONTROL_SET_TEMP_THRESH  设置温度阈值（? 待实现）
  *     - PROTO_CONTROL_SET_PRESS_THRESH 设置气压阈值（? 待实现）
+ *     - PROTO_CONTROL_SCAN             命令本机进入扫频（? 已完成，中心化扫频唯一入口）
  *
  *   - _handle_ask_frame()      ASK 类型询问/应答帧（函数表，5 项）
  *     - PROTO_ASK_HEARTBEAT    心跳查询（? 已完成）
@@ -40,7 +41,6 @@
  *
  * @dependency  app_frame_handler.h
  *              bsw_proto.h
- *              bsw_version.h
  *              bsw_node_id.h
  *              app_sensor.h
  *              bsw_bfsk_mod.h
@@ -51,7 +51,6 @@
 #include <string.h>
 #include "main.h"
 #include "bsw_proto.h"
-#include "bsw_version.h"
 #include "bsw_node_id.h"
 #include "bsw_log.h"
 #include "app_sensor.h"
@@ -176,15 +175,15 @@ static frame_handler_ret_t _handle_alarm_frame(const proto_frame_t *frame,
                                                uint8_t *p_reply_count);
 
 /* QUERY 子类型处理 */
-static frame_handler_ret_t _handle_query_version(const proto_frame_t *frame,
-                                                 proto_frame_t *p_reply_buf,
-                                                 uint8_t *p_reply_count);
 static frame_handler_ret_t _handle_query_temp_press(const proto_frame_t *frame,
                                                     proto_frame_t *p_reply_buf,
                                                     uint8_t *p_reply_count);
 static frame_handler_ret_t _handle_query_battery(const proto_frame_t *frame,
                                                  proto_frame_t *p_reply_buf,
                                                  uint8_t *p_reply_count);
+static frame_handler_ret_t _handle_query_freq(const proto_frame_t *frame,
+                                              proto_frame_t *p_reply_buf,
+                                              uint8_t *p_reply_count);
 static frame_handler_ret_t _handle_query_fault(const proto_frame_t *frame,
                                                proto_frame_t *p_reply_buf,
                                                uint8_t *p_reply_count);
@@ -220,8 +219,11 @@ static frame_handler_ret_t _handle_control_set_temp_thresh(const proto_frame_t *
                                                             proto_frame_t *p_reply_buf,
                                                             uint8_t *p_reply_count);
 static frame_handler_ret_t _handle_control_set_press_thresh(const proto_frame_t *frame,
-                                                             proto_frame_t *p_reply_buf,
-                                                             uint8_t *p_reply_count);
+                                                            proto_frame_t *p_reply_buf,
+                                                            uint8_t *p_reply_count);
+static frame_handler_ret_t _handle_control_scan(const proto_frame_t *frame,
+                                                proto_frame_t *p_reply_buf,
+                                                uint8_t *p_reply_count);
 
 /* ALARM 子类型处理 */
 static frame_handler_ret_t _handle_alarm_low_batt(const proto_frame_t *frame,
@@ -258,9 +260,9 @@ static void _make_nack_frame(const proto_frame_t *req_frame,
 static const QueryHandlerEntry_t s_query_handler_table[] =
 {
     /* msg_num,                handler,                        name */
-    { PROTO_QUERY_VERSION,     _handle_query_version,          "VERSION" },
     { PROTO_QUERY_TEMP_PRESS,  _handle_query_temp_press,       "TEMP_PRESS" },
     { PROTO_QUERY_BATTERY,     _handle_query_battery,          "BATTERY" },
+    { PROTO_QUERY_FREQ,        _handle_query_freq,             "FREQ" },
     { PROTO_QUERY_FAULT,       _handle_query_fault,            "FAULT" },
 };
 
@@ -298,6 +300,7 @@ static const ControlHandlerEntry_t s_control_handler_table[] =
     { PROTO_CONTROL_WAKE,               _handle_control_wake,               "WAKE" },
     { PROTO_CONTROL_SET_TEMP_THRESH,    _handle_control_set_temp_thresh,    "SET_TEMP_THRESH" },
     { PROTO_CONTROL_SET_PRESS_THRESH,   _handle_control_set_press_thresh,   "SET_PRESS_THRESH" },
+    { PROTO_CONTROL_SCAN,               _handle_control_scan,               "SCAN" },
 };
 
 #define CONTROL_HANDLER_TABLE_SIZE  (sizeof(s_control_handler_table) / sizeof(s_control_handler_table[0]))
@@ -385,47 +388,71 @@ frame_handler_ret_t app_frame_handler_dispatch(const proto_frame_t *frame,
         p_route->from_uplink = (frame->addr.src < local_addr) ? 1U : 0U;
     }
     
-    /* 中继跨侧透传分支：仅中继、且为业务帧（QUERY/CONTROL/ALARM）时走此路径，
-     * 只做“回 ACK 给来源 + 转发到对侧”，不生成本机业务数据回包。
-     * 端点节点（井上/井下）不进入此分支，继续走下方原有业务处理。 */
+    /* 中继跨侧分支：仅中继、且为业务帧（QUERY/CONTROL/ALARM）时进入。
+     * 用载荷路由头判定：CMD 且目标=本机 → 本地业务处理（落到下方分发）；
+     * 其余（无路由头/目标非本机/ALARM）→ 跨侧透传，帧头 dst/src 逐跳改写，
+     * 路由头原样保留，端到端不丢失。端点节点不进入此分支。 */
     if (app_node_fsm_is_relay() && _is_forwardable_frame(frame))
     {
-        bool from_up = (frame->addr.src < local_addr);
+        proto_route_kind_t route_kind;
+        uint8_t            route_node;
+        const bool has_route = proto_route_get(frame, &route_kind, &route_node);
+        const bool is_local_cmd = has_route
+                               && (route_kind == PROTO_ROUTE_KIND_CMD)
+                               && (route_node == local_addr);
 
-        /* ① 回 ACK 给来源：把发送方向切到来源侧，发完即走（不等待二次确认） */
-        proto_frame_t ack_frame;
-        _make_ack_frame(frame, &ack_frame);
-        app_msg_freq_set_tx_dir(from_up ? APP_FREQ_DIR_UPLINK : APP_FREQ_DIR_DOWNLINK);
-        if (app_msg_send_ack(&ack_frame) != MSG_SEND_OK)
+        if (!is_local_cmd)
         {
-            return FRAME_HANDLER_ERR_SEND_FAIL;
-        }
+            bool from_up = (frame->addr.src < local_addr);
 
-        /* ② 转发到对侧邻居：dst=对侧地址、src=本机，把发送方向切到对侧，
-         *    走等待 ACK 通道（app_msg_send_frame），对端 ACK 由 app_link 置 fwd 标志 */
-        bool has_peer = from_up ? bsw_node_id_has_downstream() : bsw_node_id_has_upstream();
-        if (has_peer)
-        {
-            proto_frame_t fwd_frame = *frame;
-
-            fwd_frame.addr.dst = from_up ? bsw_node_id_get_downstream()
-                                         : bsw_node_id_get_upstream();
-            fwd_frame.addr.src = local_addr;
-
-            app_msg_freq_set_tx_dir(from_up ? APP_FREQ_DIR_DOWNLINK : APP_FREQ_DIR_UPLINK);
-            if (app_msg_send_frame(&fwd_frame) != MSG_SEND_OK)
+            /* ① 回 ACK 给来源：把发送方向切到来源侧，发完即走（不等待二次确认） */
+            proto_frame_t ack_frame;
+            _make_ack_frame(frame, &ack_frame);
+            app_msg_freq_set_tx_dir(from_up ? APP_FREQ_DIR_UPLINK : APP_FREQ_DIR_DOWNLINK);
+            if (app_msg_send_ack(&ack_frame) != MSG_SEND_OK)
             {
                 return FRAME_HANDLER_ERR_SEND_FAIL;
             }
 
-            if (p_route != NULL)
+            /* ② 转发到对侧邻居：dst=对侧地址、src=本机，把发送方向切到对侧，
+             *    走等待 ACK 通道（app_msg_send_frame），对端 ACK 由 app_link 置 fwd 标志 */
+            bool has_peer = from_up ? bsw_node_id_has_downstream() : bsw_node_id_has_upstream();
+            if (has_peer)
             {
-                p_route->to_uplink = from_up ? 0U : 1U;  /* 转发侧（与来源相反） */
-                p_route->forwarded = 1U;
-            }
-        }
+                proto_frame_t fwd_frame = *frame;
 
-        return FRAME_HANDLER_OK;
+                fwd_frame.addr.dst = from_up ? bsw_node_id_get_downstream()
+                                             : bsw_node_id_get_upstream();
+                fwd_frame.addr.src = local_addr;
+
+                app_msg_freq_set_tx_dir(from_up ? APP_FREQ_DIR_DOWNLINK : APP_FREQ_DIR_UPLINK);
+                if (app_msg_send_frame(&fwd_frame) != MSG_SEND_OK)
+                {
+                    return FRAME_HANDLER_ERR_SEND_FAIL;
+                }
+
+                if (p_route != NULL)
+                {
+                    p_route->to_uplink = from_up ? 0U : 1U;  /* 转发侧（与来源相反） */
+                    p_route->forwarded = 1U;
+                }
+            }
+
+            return FRAME_HANDLER_OK;
+        }
+        /* is_local_cmd：落到下方本地业务处理（与井下同一路径） */
+    }
+
+    /* 端点路由保护：带 CMD 路由头但目标非本机的业务帧不应到达端点，丢弃 */
+    {
+        proto_route_kind_t route_kind;
+        uint8_t            route_node;
+        if (proto_route_get(frame, &route_kind, &route_node)
+            && (route_kind == PROTO_ROUTE_KIND_CMD)
+            && (route_node != local_addr))
+        {
+            return FRAME_HANDLER_ERR_ADDR_MISMATCH;
+        }
     }
 
     /* 角色门禁：业务帧只允许对应端点节点受理（中继已在上方透传分支 return）。 */
@@ -440,6 +467,15 @@ frame_handler_ret_t app_frame_handler_dispatch(const proto_frame_t *frame,
         if (((frame->type_info.type == PROTO_TYPE_QUERY) && (frame->payload_len > 0U))
             || (frame->type_info.type == PROTO_TYPE_ALARM))
         {
+            /* 带 CMD 路由头的 QUERY 是命令帧（如误查井上自身），不应被回显，拒绝 */
+            proto_route_kind_t route_kind;
+            uint8_t            route_node;
+            if ((frame->type_info.type == PROTO_TYPE_QUERY)
+                && proto_route_get(frame, &route_kind, &route_node)
+                && (route_kind == PROTO_ROUTE_KIND_CMD))
+            {
+                return FRAME_HANDLER_ERR_ROLE_MISMATCH;
+            }
             app_remote_cmd_on_frame(frame);
             return FRAME_HANDLER_OK;
         }
@@ -462,8 +498,13 @@ frame_handler_ret_t app_frame_handler_dispatch(const proto_frame_t *frame,
     }
     else
     {
-        /* 理论不可达（中继已 return） */
-        return FRAME_HANDLER_ERR_ROLE_MISMATCH;
+        /* 中继本地命令（CMD 路由头目标=本机，透传分支已放行）：
+         * 与井下同路径进入业务分发；ALARM 不应由查询链路收到 */
+        if (frame->type_info.type == PROTO_TYPE_ALARM)
+        {
+            return FRAME_HANDLER_ERR_ROLE_MISMATCH;
+        }
+        /* QUERY/CONTROL/ASK 继续走下方正常分发 */
     }
 
     /* 准备回复帧缓冲区 */
@@ -542,48 +583,6 @@ static frame_handler_ret_t _handle_query_frame(const proto_frame_t *frame,
 }
 
 /**
- * @brief 处理版本号查询
- * @param frame 查询帧
- * @param p_reply_buf 回复帧缓冲区
- * @param p_reply_count 输出：回复帧数量
- * @return 处理结果
- * 
- * @details
- * 流程：
- * 1. 读取本机版本信息
- * 2. 构造 QUERY 类型回复帧（携带版本数据）
- * 3. 设置输出参数
- * 4. 返回（由上层统一发送）
- */
-static frame_handler_ret_t _handle_query_version(const proto_frame_t *frame,
-                                                 proto_frame_t *p_reply_buf,
-                                                 uint8_t *p_reply_count)
-{
-    const bsw_version_info_t *p_ver = bsw_version_get_info();
-    
-    /* 准备回复帧：QUERY 类型，携带版本载荷 */
-    proto_frame_t *p_reply = &p_reply_buf[0];
-    p_reply->addr.dst = frame->addr.src;  /* 回复给查询方 */
-    p_reply->addr.src = bsw_node_id_get();
-    p_reply->type_info.type = PROTO_TYPE_QUERY;
-    p_reply->type_info.msg_num = PROTO_QUERY_VERSION;
-    p_reply->payload_len = PROTO_VERSION_PAYLOAD_SIZE;
-    
-    /* 打包版本号（小端格式）*/
-    p_reply->payload[0] = (uint8_t)((p_ver->sw_version_date >>  0) & 0xFFU);
-    p_reply->payload[1] = (uint8_t)((p_ver->sw_version_date >>  8) & 0xFFU);
-    p_reply->payload[2] = (uint8_t)((p_ver->sw_version_date >> 16) & 0xFFU);
-    p_reply->payload[3] = (uint8_t)((p_ver->sw_version_date >> 24) & 0xFFU);
-    p_reply->payload[4] = (uint8_t)((p_ver->hw_version_date >>  0) & 0xFFU);
-    p_reply->payload[5] = (uint8_t)((p_ver->hw_version_date >>  8) & 0xFFU);
-    p_reply->payload[6] = (uint8_t)((p_ver->hw_version_date >> 16) & 0xFFU);
-    p_reply->payload[7] = (uint8_t)((p_ver->hw_version_date >> 24) & 0xFFU);
-    
-    *p_reply_count = 1;  /* 只需回复1个帧 */
-    return FRAME_HANDLER_OK;
-}
-
-/**
  * @brief 处理温压查询
  * @param frame 查询帧
  * @param p_reply_buf 回复帧缓冲区
@@ -639,7 +638,10 @@ static frame_handler_ret_t _handle_query_temp_press(const proto_frame_t *frame,
     p_data_frame->payload[3] = (uint8_t)((press >>  8) & 0xFFU);
     p_data_frame->payload[4] = (uint8_t)((press >> 16) & 0xFFU);
     p_data_frame->payload[5] = (uint8_t)((press >> 24) & 0xFFU);
-    
+
+    /* 追加 DATA 路由头：真实来源节点 = 本机（端到端不被中继改写） */
+    proto_route_append(p_data_frame, PROTO_ROUTE_KIND_DATA, bsw_node_id_get());
+
     *p_reply_count = 2;  /* 回复 ACK + 数据帧 */
     return FRAME_HANDLER_OK;
 }
@@ -666,6 +668,61 @@ static frame_handler_ret_t _handle_query_battery(const proto_frame_t *frame,
 
     _make_nack_frame(frame, &p_reply_buf[0]);
     *p_reply_count = 1;
+    return FRAME_HANDLER_OK;
+}
+
+/**
+ * @brief 处理通信频点查询
+ * @param frame 查询帧
+ * @param p_reply_buf 回复帧缓冲区
+ * @param p_reply_count 输出：回复帧数量
+ * @return 处理结果
+ *
+ * @details
+ * 流程：
+ * 1. 从 app_msg_freq 读取本机上/下行频对（唯一权威源）
+ * 2. 先组装 ACK 确认帧
+ * 3. 再组装频点数据帧（8 字节载荷 + DATA 路由头）
+ * 4. 返回 2 个帧（由上层统一发送）
+ * 未锁定的频对字段按 0 上报（APP_FREQ_NOT_LOCKED）。
+ */
+static frame_handler_ret_t _handle_query_freq(const proto_frame_t *frame,
+                                              proto_frame_t *p_reply_buf,
+                                              uint8_t *p_reply_count)
+{
+    const app_freq_pair_t *p_up = app_msg_freq_uplink();
+    const app_freq_pair_t *p_dn = app_msg_freq_downlink();
+
+    /* 第1个帧：ACK 确认收到 */
+    _make_ack_frame(frame, &p_reply_buf[0]);
+
+    /* 第2个帧：频点数据帧（QUERY 类型，带数据载荷）*/
+    proto_frame_t *p_data_frame = &p_reply_buf[1];
+    p_data_frame->addr.dst = frame->addr.src;  /* 回复给查询方 */
+    p_data_frame->addr.src = bsw_node_id_get();
+    p_data_frame->type_info.type = PROTO_TYPE_QUERY;
+    p_data_frame->type_info.msg_num = PROTO_QUERY_FREQ;
+    p_data_frame->payload_len = PROTO_FREQ_PAYLOAD_SIZE;
+
+    /* 打包频对（小端格式）：[up_f0][up_f1][dn_f0][dn_f1] */
+    p_data_frame->payload[0] = (uint8_t)((p_up->f0_hz >> 0) & 0xFFU);
+    p_data_frame->payload[1] = (uint8_t)((p_up->f0_hz >> 8) & 0xFFU);
+    p_data_frame->payload[2] = (uint8_t)((p_up->f1_hz >> 0) & 0xFFU);
+    p_data_frame->payload[3] = (uint8_t)((p_up->f1_hz >> 8) & 0xFFU);
+    p_data_frame->payload[4] = (uint8_t)((p_dn->f0_hz >> 0) & 0xFFU);
+    p_data_frame->payload[5] = (uint8_t)((p_dn->f0_hz >> 8) & 0xFFU);
+    p_data_frame->payload[6] = (uint8_t)((p_dn->f1_hz >> 0) & 0xFFU);
+    p_data_frame->payload[7] = (uint8_t)((p_dn->f1_hz >> 8) & 0xFFU);
+
+    /* 追加 DATA 路由头：真实来源节点 = 本机（端到端不被中继改写） */
+    if (!proto_route_append(p_data_frame, PROTO_ROUTE_KIND_DATA, bsw_node_id_get()))
+    {
+        /* 载荷超限（理论不可达）：仅回 ACK */
+        *p_reply_count = 1;
+        return FRAME_HANDLER_OK;
+    }
+
+    *p_reply_count = 2;  /* 回复 ACK + 数据帧 */
     return FRAME_HANDLER_OK;
 }
 
@@ -821,6 +878,47 @@ static frame_handler_ret_t _handle_control_set_press_thresh(const proto_frame_t 
     (void)p_reply_buf;
     (void)p_reply_count;
     /* TODO: 实现 SET_PRESS_THRESH 处理 */
+    return FRAME_HANDLER_OK;
+}
+
+/**
+ * @brief 处理扫频命令（中心化扫频控制的唯一帧入口）
+ * @param frame 控制帧（PROTO_CONTROL_SCAN，空载荷）
+ * @param p_reply_buf 回复帧缓冲区
+ * @param p_reply_count 输出：回复帧数量
+ * @return 处理结果
+ *
+ * @details
+ * 节点禁止自发进入 NODE_SCAN，唯一入口是上级/终端下发本帧。
+ * 流程：
+ * 1. 先组装 ACK 回复帧（在状态切换前，保证用当前 LINKED 频对可靠送达）
+ * 2. 调用 app_node_fsm_on_scan_order() 注入扫频事件，方向按本机拓扑自选：
+ *    - 有下行邻居（中继）：direction=1 → NODE_SCAN（主动扫下级）
+ *    - 无下行但有上行（井下底节）：direction=0 → NODE_SCAN_LISTEN（等上级扫频）
+ *    - 两者都无（未建链/井上）：忽略，仅回 ACK
+ */
+static frame_handler_ret_t _handle_control_scan(const proto_frame_t *frame,
+                                                proto_frame_t *p_reply_buf,
+                                                uint8_t *p_reply_count)
+{
+    /* ① 先回 ACK：状态切换前发送，走当前活动频对 */
+    _make_ack_frame(frame, &p_reply_buf[0]);
+    *p_reply_count = 1;
+
+    /* ② 注入扫频事件（状态跳转由 fsm 统一负责） */
+    if (app_node_fsm_has_downlink())
+    {
+        app_node_fsm_on_scan_order(1U, s_now_tick);
+    }
+    else if (app_node_fsm_has_uplink())
+    {
+        app_node_fsm_on_scan_order(0U, s_now_tick);
+    }
+    else
+    {
+        bsw_log("WARN scan order ignored: no linked neighbor\r\n");
+    }
+
     return FRAME_HANDLER_OK;
 }
 

@@ -3,6 +3,7 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QPaintEvent>
+#include <QMouseEvent>
 #include <QFont>
 #include <QPen>
 #include <QBrush>
@@ -29,8 +30,10 @@ WellboreView::WellboreView(QWidget *parent)
     : QWidget(parent)
 {
     setMinimumSize(320, 460);
+    setMouseTracking(true);
     m_nodes.resize(m_nodeCount);
     m_nodeDepths.resize(m_nodeCount);
+    m_nodeRects.resize(m_nodeCount);
     for (int i = 0; i < m_nodeCount; ++i) {
         m_nodes[i].addr = protoAddr(i, m_nodeCount);
         m_nodeDepths[i] = (i == 0) ? 0 : m_totalDepth;
@@ -46,6 +49,10 @@ void WellboreView::setNodeCount(int count)
     m_nodeCount = count;
     m_nodes.resize(count);
     m_nodeDepths.resize(count);
+    m_nodeRects.resize(count);
+    if (m_selectedIndex >= count) {
+        m_selectedIndex = count - 1;
+    }
     for (int i = 0; i < count; ++i) {
         m_nodes[i].addr = protoAddr(i, count);
         if (i == 0) {
@@ -85,6 +92,47 @@ void WellboreView::setNodeInfo(int index, const WellNodeInfo &info)
     m_nodes[index] = info;
     m_nodes[index].addr = protoAddr(index, m_nodeCount);
     update();
+}
+
+void WellboreView::setSelectedIndex(int index)
+{
+    if (index < -1 || index >= m_nodeCount) {
+        return;
+    }
+    if (index == m_selectedIndex) {
+        return;
+    }
+    m_selectedIndex = index;
+    update();
+}
+
+int WellboreView::nodeHitIndex(const QPoint &pos) const
+{
+    for (int i = 0; i < m_nodeRects.size(); ++i) {
+        if (m_nodeRects[i].contains(pos)) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+void WellboreView::mousePressEvent(QMouseEvent *event)
+{
+    if (event->button() == Qt::LeftButton) {
+        const int idx = nodeHitIndex(event->pos());
+        if (idx >= 0) {
+            emit nodeClicked(idx);
+            return;
+        }
+    }
+    QWidget::mousePressEvent(event);
+}
+
+void WellboreView::mouseMoveEvent(QMouseEvent *event)
+{
+    // 悬停节点时显示手型光标，提示可点击
+    setCursor(nodeHitIndex(event->pos()) >= 0 ? Qt::PointingHandCursor : Qt::ArrowCursor);
+    QWidget::mouseMoveEvent(event);
 }
 
 QString WellboreView::nodeName(int index) const
@@ -247,6 +295,16 @@ void WellboreView::paintEvent(QPaintEvent *event)
     auto drawNode = [&](int index, int x, int y) {
         const WellNodeInfo &node = m_nodes[index];
         const QColor c = stateColors[qBound(0, node.state, 2)];
+
+        // 记录点击命中区域（节点圆 + 右侧名称/信息文本）
+        m_nodeRects[index] = QRect(x - 16, y - 16, 200, 36);
+
+        // 选中高亮环
+        if (index == m_selectedIndex) {
+            p.setPen(QPen(QColor(255, 167, 38), 3));
+            p.setBrush(Qt::NoBrush);
+            p.drawEllipse(x - 17, y - 17, 34, 34);
+        }
 
         // 节点与油管连接虚线
         p.setPen(QPen(c.darker(110), 1, Qt::DashLine));

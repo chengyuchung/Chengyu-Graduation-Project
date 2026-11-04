@@ -7,11 +7,16 @@
  * 发给井下节点；并把井下回传的查询回复 / 告警帧格式化回显到串口。
  *
  * 命令集（换行结束，大小写不敏感）：
- *   v       查询软件/硬件版本号（PROTO_QUERY_VERSION）
- *   t       查询温压数据（PROTO_QUERY_TEMP_PRESS）
- *   b       查询电池电压（PROTO_QUERY_BATTERY）
+ *   v       回显本机固件版本号（全节点版本一致，不下发查询帧）
+ *   t [n]   查询温压数据（PROTO_QUERY_TEMP_PRESS），n 为目标节点 0~14，缺省=井下底节
+ *   b [n]   查询电池电压（PROTO_QUERY_BATTERY），n 同上
+ *   f [n]   查询通信频点（PROTO_QUERY_FREQ，上/下行频对），n 同上
+ *   s [n]   命令目标节点进入扫频（PROTO_CONTROL_SCAN，中心化扫频唯一入口），n 同上
  *   id <n>  设置本机地址 n（0~14，写入 Flash，重启生效）
  *   h / ?   打印帮助
+ *
+ * 查询帧载荷尾部携带 CMD 路由头（kind+目标节点），中继逐跳转发不改写，
+ * 回包携带 DATA 路由头（kind+真实来源节点），回显 src 取自路由头。
  *
  * 分层职责：
  *   - mcal_uart 提供字节流接收原语（rx_getc）
@@ -20,8 +25,9 @@
  *   - app_frame_handler 把上行回包/告警帧回调 app_remote_cmd_on_frame 回显
  *
  * 角色权限：
- *   - id 命令所有节点（井上/中继/井下）均可用，用于现场配置本机地址；
- *   - v / t / b 查询命令仅井上节点（NODE_ROLE_SURFACE）可用。
+ *   - id / v 命令所有节点（井上/中继/井下）均可用：id 现场配置本机地址，
+ *     v 本地回显固件版本（不经链路）；
+ *   - t / b 查询命令仅井上节点（NODE_ROLE_SURFACE）可用。
  */
 
 #ifndef APP_REMOTE_CMD_H

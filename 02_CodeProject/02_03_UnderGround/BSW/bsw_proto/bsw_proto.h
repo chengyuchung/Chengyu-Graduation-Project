@@ -43,7 +43,7 @@
  *
  *   TYPE     | 枚举名           | 用途           | 子类型分类
  *   ---------|------------------|----------------|-----------------------------------------------
- *   0x0      | PROTO_TYPE_QUERY   | 查询帧（请求上报）| 4 种（VERSION、TEMP_PRESS、BATTERY、FAULT）
+ *   0x0      | PROTO_TYPE_QUERY   | 查询帧（请求上报）| 3 种（TEMP_PRESS、BATTERY、FAULT）
  *   0x1      | PROTO_TYPE_CONTROL | 控制帧（设置参数）| 6 种（SET_SLEEP_DUR、SLEEP、WAKE、SET_TEMP_THRESH、SET_PRESS_THRESH、SCAN）
  *   0x2      | PROTO_TYPE_ASK     | 询问/应答帧（握手）| 询问：HEARTBEAT(0x0) / 应答：ALIVE(0x8)、ACK(0x9)、NACK(0xA)、FREQ_PAIR(0xB)
  *   0x4      | PROTO_TYPE_ALARM   | 警报帧（告警）    | 5 种（LOW_BATT、TEMP_OVER、PRESS_OVER、SENSOR_FAULT、LINK_FAIL）
@@ -161,7 +161,9 @@ typedef enum
     PROTO_QUERY_TEMP_PRESS = 0x0,   /* 触发对方上报温压 */
     PROTO_QUERY_BATTERY    = 0x1,   /* 触发对方上报电池电压/电量 */
     PROTO_QUERY_FAULT      = 0x2,   /* 触发对方上报传感器故障 */
-    PROTO_QUERY_VERSION    = 0x3,   /* 触发对方上报软硬件版本号（日期格式）*/
+    /* 0x3 原 PROTO_QUERY_VERSION 已废弃：全节点固件版本一致，
+     * 版本号由井上串口命令 v 本地回显，不再经链路查询 */
+    PROTO_QUERY_FREQ       = 0x4,   /* 触发对方上报上/下行通信频对 */
 } proto_query_msg_t;
 
 /**
@@ -184,8 +186,7 @@ typedef enum
  *          - 0x0-0x7：询问（Ask）
  *          - 0x8-0xF：应答（Reply）
  * 
- * @note 版本号通过 PROTO_TYPE_QUERY + PROTO_QUERY_VERSION 查询，
- *       此处仅保留握手相关的应答：心跳应答、ACK、NACK、重传请求、频点确认
+ * @note 此处仅保留握手相关的应答：心跳应答、ACK、NACK、频点确认
  */
 typedef enum
 {
@@ -272,34 +273,6 @@ typedef enum
 } proto_alarm_limit_t;
 
 /* ============================================================================
- * 载荷结构定义 - 版本号
- * ============================================================================ */
-
-/**
- * @brief   版本号载荷（用于 PROTO_ASK_VERSION）
- * 
- * @details
- * 版本号使用日期格式：YYYYMMDD
- *   - 例如：20261007 表示 2026年10月7日编译的版本
- *   - 存储为 4 字节（uint32_t），小端传输
- * 
- * 载荷格式（共 8 字节）：
- *   [sw_version_date(4)] + [hw_version_date(4)]
- * 
- * @example
- *   软件版本：20261007（2026年10月7日）
- *   硬件版本：20260801（2026年8月1日）
- */
-typedef struct
-{
-    uint32_t sw_version_date;  /* 软件版本号（日期格式 YYYYMMDD）*/
-    uint32_t hw_version_date;  /* 硬件版本号（日期格式 YYYYMMDD）*/
-} proto_version_payload_t;
-
-/** 版本号载荷字节数 */
-#define PROTO_VERSION_PAYLOAD_SIZE  (8u)
-
-/* ============================================================================
  * 载荷结构定义 - 温压数据
  * ============================================================================ */
 
@@ -357,6 +330,66 @@ typedef struct
 #define PROTO_BATTERY_PAYLOAD_SIZE  (1u)
 
 /* ============================================================================
+ * 载荷结构定义 - 通信频对
+ * ============================================================================ */
+
+/**
+ * @brief   通信频对载荷（用于 QUERY 频点查询的回复）
+ *
+ * @details
+ * 载荷格式（共 8 字节，小端）：
+ *   [up_f0(2)][up_f1(2)][dn_f0(2)][dn_f1(2)]
+ *
+ * 数据单位：Hz（uint16_t）。频点表 125~1025Hz 步进 50Hz，uint16 足够。
+ * 命名契约与 app_freq_pair_t 一致：f0 = 低频点(bit0)，f1 = 高频点(bit1)。
+ * 未锁定（APP_FREQ_NOT_LOCKED）时对应字段为 0。
+ */
+typedef struct
+{
+    uint16_t up_f0_hz;   /* 上行频对低频点（Hz）*/
+    uint16_t up_f1_hz;   /* 上行频对高频点（Hz）*/
+    uint16_t dn_f0_hz;   /* 下行频对低频点（Hz）*/
+    uint16_t dn_f1_hz;   /* 下行频对高频点（Hz）*/
+} proto_freq_payload_t;
+
+/** 通信频对载荷字节数 */
+#define PROTO_FREQ_PAYLOAD_SIZE  (8u)
+
+/* ============================================================================
+ * 载荷路由头（payload 尾部 2 字节，端到端语义）
+ * ============================================================================
+ *
+ * 帧头 dst/src 仅承担逐跳转发与 ACK 重传语义（中继每跳改写），
+ * 业务层的"命令/数据 + 真实目标/来源节点"由载荷尾部的路由头承载，
+ * 中继透传时不改动路由头，因此端到端不丢失。
+ *
+ * 布局（payload 最后 2 字节）：
+ *   [payload_len-2] = kind  0x01=命令(CMD) 0x02=数据(DATA)
+ *   [payload_len-1] = node  真实目标节点（CMD）/ 真实来源节点（DATA），0..14
+ *
+ * 兼容性约定：
+ *   - 仅 QUERY/CONTROL 业务帧携带路由头；ASK/ALARM 等帧不带（无此设计需求）
+ *   - 旧固件/旧上位机不带路由头：接收方按"无路由头"回退
+ *     （CMD 视为发往井下底节，DATA 的 src 取帧头 src）
+ *   - 路由头置于尾部，既有 payload 数据索引全部不变
+ */
+
+/** 路由头种类 */
+typedef enum
+{
+    PROTO_ROUTE_KIND_CMD  = 0x01u,  /* 命令帧：node = 真实目标节点 */
+    PROTO_ROUTE_KIND_DATA = 0x02u,  /* 数据帧：node = 真实来源节点 */
+} proto_route_kind_t;
+
+/** 路由头长度（字节） */
+#define PROTO_ROUTE_HDR_SIZE  (2u)
+
+/** 携带路由头后各查询载荷的总长（原数据 + 路由头，均 <= PROTO_PAYLOAD_MAX） */
+#define PROTO_TEMP_PRESS_RPAYLOAD_SIZE (PROTO_TEMP_PRESS_PAYLOAD_SIZE + PROTO_ROUTE_HDR_SIZE) /* 8 */
+#define PROTO_BATTERY_RPAYLOAD_SIZE    (PROTO_BATTERY_PAYLOAD_SIZE + PROTO_ROUTE_HDR_SIZE)    /* 3 */
+#define PROTO_FREQ_RPAYLOAD_SIZE       (PROTO_FREQ_PAYLOAD_SIZE + PROTO_ROUTE_HDR_SIZE)       /* 10 */
+
+/* ============================================================================
  * 帧对象结构定义
  * ============================================================================ */
 
@@ -388,6 +421,28 @@ typedef struct
     uint8_t           payload_len;                /* 载荷长度 0..PROTO_PAYLOAD_MAX */
     uint8_t           payload[PROTO_PAYLOAD_MAX]; /* 载荷数据 */
 } proto_frame_t;
+
+/**
+ * @brief   读取帧载荷尾部的路由头
+ * @param   p_frame  帧指针
+ * @param[out] p_kind  输出路由头种类（可为 NULL）
+ * @param[out] p_node  输出真实目标/来源节点（可为 NULL）
+ * @return  true = 载荷尾部存在合法路由头；false = 无路由头（旧格式帧）
+ */
+bool proto_route_get(const proto_frame_t *p_frame,
+                     proto_route_kind_t *p_kind,
+                     uint8_t *p_node);
+
+/**
+ * @brief  在帧载荷尾部追加路由头（payload_len 同步 +2）
+ * @param  p_frame  帧指针（调用前 payload 数据已填好）
+ * @param  kind     路由头种类
+ * @param  node     真实目标/来源节点 0..14
+ * @return true = 追加成功；false = 载荷超限未追加
+ */
+bool proto_route_append(proto_frame_t *p_frame,
+                        proto_route_kind_t kind,
+                        uint8_t node);
 
 /* ============================================================================
  * 地址/类型编解码函数

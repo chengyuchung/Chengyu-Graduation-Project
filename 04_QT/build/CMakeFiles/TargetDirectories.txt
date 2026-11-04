@@ -1,0 +1,5 @@
+D:/work_code/BFSK_Demodulation/04_QT/build/CMakeFiles/BFSK_SerialTool.dir
+D:/work_code/BFSK_Demodulation/04_QT/build/CMakeFiles/edit_cache.dir
+D:/work_code/BFSK_Demodulation/04_QT/build/CMakeFiles/rebuild_cache.dir
+D:/work_code/BFSK_Demodulation/04_QT/build/CMakeFiles/BFSK_SerialTool_autogen_timestamp_deps.dir
+D:/work_code/BFSK_Demodulation/04_QT/build/CMakeFiles/BFSK_SerialTool_autogen.dir

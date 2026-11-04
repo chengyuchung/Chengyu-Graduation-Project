@@ -88,6 +88,18 @@ private:
 
 namespace {
 constexpr int kStaleSeconds = 60;   // 节点数据超时（秒）退回未知状态
+
+/** 节点索引 → 协议地址：0=井上(0)、末端=井下(14)、其余=中继(索引) */
+int protoAddrOf(int index, int nodeCount)
+{
+    if (index <= 0) {
+        return 0;
+    }
+    if (index >= nodeCount - 1) {
+        return 14;
+    }
+    return index;
+}
 }
 
 MainWindow::MainWindow(QWidget *parent)
@@ -158,6 +170,8 @@ void MainWindow::buildUi()
     connect(m_btnVersion, &QPushButton::clicked, this, &MainWindow::onSendVersion);
     connect(m_btnTempPress, &QPushButton::clicked, this, &MainWindow::onSendTempPress);
     connect(m_btnBattery, &QPushButton::clicked, this, &MainWindow::onSendBattery);
+    connect(m_btnFreq, &QPushButton::clicked, this, &MainWindow::onSendFreq);
+    connect(m_btnScan, &QPushButton::clicked, this, &MainWindow::onSendScan);
     connect(m_btnHelp, &QPushButton::clicked, this, &MainWindow::onSendHelp);
     connect(m_btnSetId, &QPushButton::clicked, this, &MainWindow::onSendSetId);
 
@@ -179,6 +193,23 @@ QWidget *MainWindow::buildMonitorPage()
     auto *cardsPanel = new QWidget(splitter);
     auto *cardsLayout = new QVBoxLayout(cardsPanel);
     cardsLayout->setContentsMargins(4, 4, 4, 4);
+
+    // 展示节点选择 + 卡片单位（点击示意图节点或下拉框均可切换）
+    auto *selLayout = new QHBoxLayout();
+    selLayout->addWidget(new QLabel(QStringLiteral("展示节点:"), cardsPanel));
+    m_monitorNodeCombo = new QComboBox(cardsPanel);
+    selLayout->addWidget(m_monitorNodeCombo, 1);
+    selLayout->addWidget(new QLabel(QStringLiteral("单位:"), cardsPanel));
+    m_tempUnitMonitorCombo = new QComboBox(cardsPanel);
+    m_tempUnitMonitorCombo->addItems({"C", "F", "K"});
+    m_pressUnitMonitorCombo = new QComboBox(cardsPanel);
+    m_pressUnitMonitorCombo->addItems({"MPa", "kPa", "bar", "psi"});
+    m_freqUnitMonitorCombo = new QComboBox(cardsPanel);
+    m_freqUnitMonitorCombo->addItems({"Hz", "kHz"});
+    selLayout->addWidget(m_tempUnitMonitorCombo);
+    selLayout->addWidget(m_pressUnitMonitorCombo);
+    selLayout->addWidget(m_freqUnitMonitorCombo);
+    cardsLayout->addLayout(selLayout);
 
     // 版本（紫色主题）
     auto *verPanel = new QGroupBox(QStringLiteral("版本"), cardsPanel);
@@ -234,10 +265,41 @@ QWidget *MainWindow::buildMonitorPage()
     battLayout->addWidget(m_batteryLabel);
     cardsLayout->addWidget(battPanel);
 
+    // 通信频点（青色主题）：上/下行频对 f0/f1
+    auto *freqPanel = new QGroupBox(QStringLiteral("通信频点"), cardsPanel);
+    freqPanel->setStyleSheet(
+        "QGroupBox { border: 1px solid #80deea; }"
+        "QGroupBox::title { color: #00838f; }");
+    auto *freqLayout = new QFormLayout(freqPanel);
+    m_upFreqLabel = new QLabel("--", freqPanel);
+    m_dnFreqLabel = new QLabel("--", freqPanel);
+    m_upFreqLabel->setStyleSheet("font-size: 16px; font-weight: bold; color: #00838f;");
+    m_dnFreqLabel->setStyleSheet("font-size: 16px; font-weight: bold; color: #00838f;");
+    freqLayout->addRow(QStringLiteral("上行:"), m_upFreqLabel);
+    freqLayout->addRow(QStringLiteral("下行:"), m_dnFreqLabel);
+    cardsLayout->addWidget(freqPanel);
+
     cardsLayout->addStretch(1);
     splitter->addWidget(cardsPanel);
     splitter->setStretchFactor(0, 3);
     splitter->setStretchFactor(1, 2);
+
+    // 展示节点切换：下拉框 / 点击示意图节点 双向同步
+    connect(m_monitorNodeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, &MainWindow::onNodeSelected);
+    connect(m_tempUnitMonitorCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, [this](int) { refreshCards(); });
+    connect(m_pressUnitMonitorCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, [this](int) { refreshCards(); });
+    connect(m_freqUnitMonitorCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, [this](int) { refreshCards(); });
+    connect(m_wellView, &WellboreView::nodeClicked, this, [this](int index) {
+        if (m_monitorNodeCombo->currentIndex() == index) {
+            onNodeSelected(index);
+        } else {
+            m_monitorNodeCombo->setCurrentIndex(index);
+        }
+    });
 
     root->addWidget(splitter);
     return page;
@@ -257,6 +319,9 @@ QWidget *MainWindow::buildChartPage()
     m_dateLabel->setStyleSheet("font-weight: bold; color: #1565c0;");
 
     cfgLayout->addWidget(m_dateLabel);
+    cfgLayout->addWidget(new QLabel(QStringLiteral("  展示节点:"), cfgGroup));
+    m_chartNodeCombo = new QComboBox(cfgGroup);
+    cfgLayout->addWidget(m_chartNodeCombo);
     cfgLayout->addWidget(new QLabel(QStringLiteral("  时间窗口:"), cfgGroup));
     m_xWindowCombo = new QComboBox(cfgGroup);
     m_xWindowCombo->addItems({QStringLiteral("1小时"), QStringLiteral("6小时"),
@@ -350,6 +415,8 @@ QWidget *MainWindow::buildChartPage()
     connect(m_pressYMax, QOverload<double>::of(&QDoubleSpinBox::valueChanged),
             this, [this](double) { refreshCharts(); });
     connect(m_exportBtn, &QPushButton::clicked, this, &MainWindow::onExportChart);
+    connect(m_chartNodeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, &MainWindow::onNodeSelected);
 
     return page;
 }
@@ -364,10 +431,16 @@ QWidget *MainWindow::buildCommandPage()
     auto *cmdGroup = new QGroupBox(QStringLiteral("命令控制"), page);
     auto *cmdLayout = new QHBoxLayout(cmdGroup);
 
-    m_btnVersion = new QPushButton(QStringLiteral("查询版本 (v)"), cmdGroup);
+    m_btnVersion = new QPushButton(QStringLiteral("查看版本 (v)"), cmdGroup);
     m_btnTempPress = new QPushButton(QStringLiteral("查询温压 (t)"), cmdGroup);
     m_btnBattery = new QPushButton(QStringLiteral("查询电量 (b)"), cmdGroup);
+    m_btnFreq = new QPushButton(QStringLiteral("查询频点 (f)"), cmdGroup);
+    m_btnScan = new QPushButton(QStringLiteral("命令扫频 (s)"), cmdGroup);
     m_btnHelp = new QPushButton(QStringLiteral("帮助 (h)"), cmdGroup);
+
+    // 查询目标节点：按当前节点数动态生成（中继1~N-2 + 井下底节），见 rebuildNodeCombos
+    m_targetCombo = new QComboBox(cmdGroup);
+
     m_addrSpin = new QSpinBox(cmdGroup);
     m_addrSpin->setRange(0, 14);
     m_addrSpin->setValue(0);
@@ -376,7 +449,11 @@ QWidget *MainWindow::buildCommandPage()
     cmdLayout->addWidget(m_btnVersion);
     cmdLayout->addWidget(m_btnTempPress);
     cmdLayout->addWidget(m_btnBattery);
+    cmdLayout->addWidget(m_btnFreq);
+    cmdLayout->addWidget(m_btnScan);
     cmdLayout->addWidget(m_btnHelp);
+    cmdLayout->addWidget(new QLabel(QStringLiteral("查询目标:"), cmdGroup));
+    cmdLayout->addWidget(m_targetCombo);
     cmdLayout->addStretch(1);
     cmdLayout->addWidget(new QLabel(QStringLiteral("地址(0~14):"), cmdGroup));
     cmdLayout->addWidget(m_addrSpin);
@@ -523,24 +600,141 @@ void MainWindow::buildChart()
         ->setValueLabels(m_pressSeries, QColor(13, 71, 161), 2);
 }
 
-double MainWindow::convertTemp(double celsius) const
+double MainWindow::convertTempUnit(double celsius, int unitIdx) const
 {
-    const int unit = m_tempUnitCombo ? m_tempUnitCombo->currentIndex() : 0;
-    switch (unit) {
+    switch (unitIdx) {
     case 1:  return celsius * 9.0 / 5.0 + 32.0;   // F
     case 2:  return celsius + 273.15;             // K
     default: return celsius;                      // C
     }
 }
 
-double MainWindow::convertPress(double mpa) const
+double MainWindow::convertPressUnit(double mpa, int unitIdx) const
 {
-    const int unit = m_pressUnitCombo ? m_pressUnitCombo->currentIndex() : 0;
-    switch (unit) {
+    switch (unitIdx) {
     case 1:  return mpa * 1000.0;          // kPa
     case 2:  return mpa * 10.0;            // bar
     case 3:  return mpa * 145.0377;        // psi
     default: return mpa;                   // MPa
+    }
+}
+
+QString MainWindow::formatFreq(quint16 hz) const
+{
+    if (hz == 0) {
+        return QStringLiteral("--");   // 未锁定
+    }
+    if (m_freqUnitMonitorCombo && m_freqUnitMonitorCombo->currentIndex() == 1) {
+        return QStringLiteral("%1 kHz").arg(hz / 1000.0, 0, 'f', 3);
+    }
+    return QStringLiteral("%1 Hz").arg(hz);
+}
+
+double MainWindow::convertTemp(double celsius) const
+{
+    return convertTempUnit(celsius, m_tempUnitCombo ? m_tempUnitCombo->currentIndex() : 0);
+}
+
+double MainWindow::convertPress(double mpa) const
+{
+    return convertPressUnit(mpa, m_pressUnitCombo ? m_pressUnitCombo->currentIndex() : 0);
+}
+
+void MainWindow::rebuildNodeCombos()
+{
+    const int count = m_nodeCountSpin->value();
+
+    // 展示节点下拉框（监控页/曲线页）：全部节点，data = 节点索引
+    for (QComboBox *combo : {m_monitorNodeCombo, m_chartNodeCombo}) {
+        combo->blockSignals(true);
+        combo->clear();
+        for (int i = 0; i < count; ++i) {
+            combo->addItem(m_wellView->nodeName(i), i);
+        }
+        const int sel = qBound(0, m_selectedNode, count - 1);
+        combo->setCurrentIndex(sel);
+        combo->blockSignals(false);
+    }
+
+    // 命令页查询目标：仅可查询节点（中继 + 井下底节），data = 节点索引
+    const int prevTarget = m_targetCombo->currentData().isValid()
+                               ? m_targetCombo->currentData().toInt() : -1;
+    m_targetCombo->blockSignals(true);
+    m_targetCombo->clear();
+    for (int i = 1; i < count; ++i) {
+        m_targetCombo->addItem(m_wellView->nodeName(i), i);
+    }
+    int targetSel = m_targetCombo->findData(qBound(1, prevTarget, count - 1));
+    if (targetSel < 0) {
+        targetSel = m_targetCombo->count() - 1;
+    }
+    m_targetCombo->setCurrentIndex(targetSel);
+    m_targetCombo->blockSignals(false);
+}
+
+void MainWindow::onNodeSelected(int index)
+{
+    const int count = m_nodeCountSpin->value();
+    if (index < 0 || index >= count) {
+        return;
+    }
+    m_selectedNode = index;
+    m_wellView->setSelectedIndex(index);
+
+    // 监控页/曲线页下拉框双向同步（屏蔽信号避免回环）
+    for (QComboBox *combo : {m_monitorNodeCombo, m_chartNodeCombo}) {
+        if (combo->currentIndex() != index) {
+            combo->blockSignals(true);
+            combo->setCurrentIndex(index);
+            combo->blockSignals(false);
+        }
+    }
+
+    refreshCards();
+    refreshCharts();
+}
+
+void MainWindow::refreshCards()
+{
+    const int idx = m_selectedNode;
+    const NodeData d = (idx >= 0 && idx < m_nodeData.size()) ? m_nodeData[idx] : NodeData();
+    const QString tempUnit = m_tempUnitMonitorCombo->currentText();
+    const QString pressUnit = m_pressUnitMonitorCombo->currentText();
+
+    if (d.hasVersion) {
+        m_swLabel->setText(QString::number(d.sw));
+        m_hwLabel->setText(QString::number(d.hw));
+    } else {
+        m_swLabel->setText("--");
+        m_hwLabel->setText("--");
+    }
+
+    if (d.hasTempPress) {
+        const double temp = convertTempUnit(d.tempC, m_tempUnitMonitorCombo->currentIndex());
+        const double press = convertPressUnit(d.pressMPa, m_pressUnitMonitorCombo->currentIndex());
+        m_tempLabel->setText(QStringLiteral("%1 %2").arg(temp, 0, 'f', 2).arg(tempUnit));
+        m_pressLabel->setText(QStringLiteral("%1 %2").arg(press, 0, 'f', 2).arg(pressUnit));
+    } else {
+        m_tempLabel->setText(QStringLiteral("--.- %1").arg(tempUnit));
+        m_pressLabel->setText(QStringLiteral("--.- %1").arg(pressUnit));
+    }
+
+    if (d.hasBattery) {
+        m_batteryBar->setValue(d.batteryPct);
+        m_batteryLabel->setText(QStringLiteral("%1 %").arg(d.batteryPct));
+    } else {
+        m_batteryBar->setValue(0);
+        m_batteryLabel->setText("-- %");
+    }
+
+    if (d.hasFreq) {
+        m_upFreqLabel->setText(QStringLiteral("%1 / %2")
+                                   .arg(formatFreq(d.upF0)).arg(formatFreq(d.upF1)));
+        m_dnFreqLabel->setText(QStringLiteral("%1 / %2")
+                                   .arg(formatFreq(d.dnF0)).arg(formatFreq(d.dnF1)));
+    } else {
+        m_upFreqLabel->setText("--");
+        m_dnFreqLabel->setText("--");
     }
 }
 
@@ -552,8 +746,11 @@ void MainWindow::refreshCharts()
 
     const QString tempUnit = m_tempUnitCombo->currentText();
     const QString pressUnit = m_pressUnitCombo->currentText();
-    m_axisYTemp->setTitleText(QStringLiteral("温度(%1)").arg(tempUnit));
-    m_axisYPress->setTitleText(QStringLiteral("压力(%1)").arg(pressUnit));
+    const QString nodeName = (m_selectedNode >= 0)
+                                 ? m_wellView->nodeName(m_selectedNode)
+                                 : QString();
+    m_axisYTemp->setTitleText(QStringLiteral("温度(%1) %2").arg(tempUnit, nodeName));
+    m_axisYPress->setTitleText(QStringLiteral("压力(%1) %2").arg(pressUnit, nodeName));
 
     // 时间窗口（小时）
     const double windowHours[] = {1.0, 6.0, 12.0, 24.0};
@@ -572,7 +769,13 @@ void MainWindow::refreshCharts()
     double tMin = 1e18, tMax = -1e18;
     double pMin = 1e18, pMax = -1e18;
 
-    for (const Sample &s : m_samples) {
+    // 仅绘制当前选中节点的采样序列
+    const QVector<Sample> &nodeSamples =
+        (m_selectedNode >= 0 && m_selectedNode < m_samples.size())
+            ? m_samples[m_selectedNode]
+            : QVector<Sample>();
+
+    for (const Sample &s : nodeSamples) {
         if (s.time < from) {
             continue;
         }
@@ -659,7 +862,17 @@ void MainWindow::applySettings()
     m_wellView->setTotalDepth(depth);
     m_wellView->setNodeCount(nodeCount);
     m_nodeLastUpdate.resize(nodeCount);
+    m_samples.resize(nodeCount);
+    m_nodeData.resize(nodeCount);
+    if (m_selectedNode < 0) {
+        m_selectedNode = nodeCount - 1;   // 默认展示井下底节
+    }
+    m_selectedNode = qBound(0, m_selectedNode, nodeCount - 1);
     rebuildDepthEditors();
+    rebuildNodeCombos();
+    m_wellView->setSelectedIndex(m_selectedNode);
+    refreshCards();
+    refreshCharts();   // 启动即刷新日期标签与空曲线坐标
 
     // 恢复各节点深度（井上节点恒为 0，不存）
     for (int i = 1; i < m_nodeDepthSpins.size(); ++i) {
@@ -737,9 +950,11 @@ void MainWindow::onToggleOpen()
     // 失败时错误信息经 errorOccurred 信号在状态栏提示
 }
 
-void MainWindow::onSendVersion()   { sendLine("v"); }
-void MainWindow::onSendTempPress() { sendLine("t"); }
-void MainWindow::onSendBattery()   { sendLine("b"); }
+void MainWindow::onSendVersion()   { sendLine(QStringLiteral("v")); }
+void MainWindow::onSendTempPress() { sendLine(QStringLiteral("t %1").arg(protoAddrOf(m_targetCombo->currentData().toInt(), m_nodeCountSpin->value()))); }
+void MainWindow::onSendBattery()   { sendLine(QStringLiteral("b %1").arg(protoAddrOf(m_targetCombo->currentData().toInt(), m_nodeCountSpin->value()))); }
+void MainWindow::onSendFreq()      { sendLine(QStringLiteral("f %1").arg(protoAddrOf(m_targetCombo->currentData().toInt(), m_nodeCountSpin->value()))); }
+void MainWindow::onSendScan()      { sendLine(QStringLiteral("s %1").arg(protoAddrOf(m_targetCombo->currentData().toInt(), m_nodeCountSpin->value()))); }
 void MainWindow::onSendHelp()      { sendLine("h"); }
 
 void MainWindow::onSendSetId()
@@ -766,40 +981,86 @@ void MainWindow::onLineReceived(const QString &line)
 void MainWindow::handleResult(const QueryResult &res)
 {
     switch (res.type) {
-    case QueryResult::Type::Version:
-        m_swLabel->setText(QString::number(res.sw));
-        m_hwLabel->setText(QString::number(res.hw));
-        updateNodeBySrc(res.src, QStringLiteral("sw=%1 hw=%2").arg(res.sw).arg(res.hw), 1);
+    case QueryResult::Type::Version: {
+        const int idx = updateNodeBySrc(res.src,
+                                        QStringLiteral("sw=%1 hw=%2").arg(res.sw).arg(res.hw), 1);
+        if (idx >= 0) {
+            if (idx >= m_nodeData.size()) {
+                m_nodeData.resize(idx + 1);
+            }
+            m_nodeData[idx].hasVersion = true;
+            m_nodeData[idx].sw = res.sw;
+            m_nodeData[idx].hw = res.hw;
+        }
+        refreshCards();
         break;
+    }
 
     case QueryResult::Type::TempPress: {
         const double temp = res.tempCelsius();
         const double press = res.pressMPa();
-        m_tempLabel->setText(QStringLiteral("%1 C").arg(temp, 0, 'f', 2));
-        m_pressLabel->setText(QStringLiteral("%1 MPa").arg(press, 0, 'f', 2));
-        updateNodeBySrc(res.src, QStringLiteral("%1C %2MPa")
-                               .arg(temp, 0, 'f', 1)
-                               .arg(press, 0, 'f', 2), 1);
+        const int idx = updateNodeBySrc(res.src, QStringLiteral("%1C %2MPa")
+                                                      .arg(temp, 0, 'f', 1)
+                                                      .arg(press, 0, 'f', 2), 1);
+        if (idx >= 0) {
+            if (idx >= m_nodeData.size()) {
+                m_nodeData.resize(idx + 1);
+            }
+            m_nodeData[idx].hasTempPress = true;
+            m_nodeData[idx].tempC = temp;
+            m_nodeData[idx].pressMPa = press;
 
-        // 存入采样序列（保留最近 24 小时），重绘双曲线
-        Sample sample;
-        sample.time = QDateTime::currentDateTime();
-        sample.tempC = temp;
-        sample.pressMPa = press;
-        m_samples.append(sample);
-        const QDateTime cutoff = sample.time.addMSecs(-24 * 3600 * 1000);
-        while (!m_samples.isEmpty() && m_samples.first().time < cutoff) {
-            m_samples.removeFirst();
+            // 存入该节点采样序列（保留最近 24 小时），重绘双曲线
+            if (idx >= m_samples.size()) {
+                m_samples.resize(idx + 1);
+            }
+            Sample sample;
+            sample.time = QDateTime::currentDateTime();
+            sample.tempC = temp;
+            sample.pressMPa = press;
+            m_samples[idx].append(sample);
+            const QDateTime cutoff = sample.time.addMSecs(-24 * 3600 * 1000);
+            while (!m_samples[idx].isEmpty() && m_samples[idx].first().time < cutoff) {
+                m_samples[idx].removeFirst();
+            }
         }
+        refreshCards();
         refreshCharts();
         break;
     }
 
-    case QueryResult::Type::Battery:
-        m_batteryBar->setValue(res.batteryPct);
-        m_batteryLabel->setText(QStringLiteral("%1 %").arg(res.batteryPct));
-        updateNodeBySrc(res.src, QStringLiteral("电量%1%").arg(res.batteryPct), 1);
+    case QueryResult::Type::Battery: {
+        const int idx = updateNodeBySrc(res.src,
+                                        QStringLiteral("电量%1%").arg(res.batteryPct), 1);
+        if (idx >= 0) {
+            if (idx >= m_nodeData.size()) {
+                m_nodeData.resize(idx + 1);
+            }
+            m_nodeData[idx].hasBattery = true;
+            m_nodeData[idx].batteryPct = res.batteryPct;
+        }
+        refreshCards();
         break;
+    }
+
+    case QueryResult::Type::Freq: {
+        const int idx = updateNodeBySrc(res.src,
+                                        QStringLiteral("up=%1,%2 dn=%3,%4")
+                                            .arg(res.upF0).arg(res.upF1)
+                                            .arg(res.dnF0).arg(res.dnF1), 1);
+        if (idx >= 0) {
+            if (idx >= m_nodeData.size()) {
+                m_nodeData.resize(idx + 1);
+            }
+            m_nodeData[idx].hasFreq = true;
+            m_nodeData[idx].upF0 = res.upF0;
+            m_nodeData[idx].upF1 = res.upF1;
+            m_nodeData[idx].dnF0 = res.dnF0;
+            m_nodeData[idx].dnF1 = res.dnF1;
+        }
+        refreshCards();
+        break;
+    }
 
     case QueryResult::Type::Alarm:
         statusBar()->showMessage(res.message, 5000);
@@ -822,7 +1083,7 @@ void MainWindow::handleResult(const QueryResult &res)
     }
 }
 
-void MainWindow::updateNodeBySrc(quint8 src, const QString &info, int state)
+int MainWindow::updateNodeBySrc(quint8 src, const QString &info, int state)
 {
     const int count = m_nodeCountSpin->value();
     int index;
@@ -850,13 +1111,23 @@ void MainWindow::updateNodeBySrc(quint8 src, const QString &info, int state)
         m_nodeLastUpdate.resize(index + 1);
     }
     m_nodeLastUpdate[index] = node.lastUpdate;
+    return index;
 }
 
 void MainWindow::onNodeCountChanged(int count)
 {
     m_wellView->setNodeCount(count);
     m_nodeLastUpdate.resize(count);
+    m_samples.resize(count);
+    m_nodeData.resize(count);
+    if (m_selectedNode >= count) {
+        m_selectedNode = count - 1;
+    }
     rebuildDepthEditors();
+    rebuildNodeCombos();
+    m_wellView->setSelectedIndex(m_selectedNode);
+    refreshCards();
+    refreshCharts();
 }
 
 void MainWindow::onDepthChanged(int meters)
@@ -955,8 +1226,9 @@ void MainWindow::onStaleCheck()
 
 void MainWindow::onExportChart()
 {
-    if (m_samples.isEmpty()) {
-        statusBar()->showMessage(QStringLiteral("暂无采样数据，无法导出"), 4000);
+    if (m_selectedNode < 0 || m_selectedNode >= m_samples.size()
+        || m_samples[m_selectedNode].isEmpty()) {
+        statusBar()->showMessage(QStringLiteral("当前节点暂无采样数据，无法导出"), 4000);
         return;
     }
 
@@ -990,7 +1262,8 @@ void MainWindow::onExportChart()
     p.setFont(titleFont);
     p.setPen(QColor(40, 52, 64));
     p.drawText(QRect(0, 8, sz.width(), 28), Qt::AlignCenter,
-               QStringLiteral("温压曲线  %1")
+               QStringLiteral("温压曲线  %1  %2")
+                   .arg(m_wellView->nodeName(m_selectedNode))
                    .arg(QDateTime::currentDateTime().toString("yyyy-MM-dd")));
 
     const QRect tempRect(20, 44, sz.width() - 40, sz.height() / 2 - 60);

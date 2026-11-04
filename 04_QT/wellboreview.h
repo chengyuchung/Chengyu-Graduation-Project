@@ -34,6 +34,9 @@ class WellboreView : public QWidget
 public:
     explicit WellboreView(QWidget *parent = nullptr);
 
+    /** 节点显示名称：井上节点 / 中继N / 井下节点 */
+    QString nodeName(int index) const;
+
 public slots:
     /** 设置节点总数（含井上/井下节点，范围 2~14） */
     void setNodeCount(int count);
@@ -43,18 +46,28 @@ public slots:
     void setNodeDepth(int index, int meters);
     /** 更新指定位置节点的信息（索引 0 = 井上节点） */
     void setNodeInfo(int index, const WellNodeInfo &info);
+    /** 设置当前选中节点索引（-1 = 无选中），选中节点绘制高亮环 */
+    void setSelectedIndex(int index);
+
+signals:
+    /** 鼠标点击某个节点时发出（参数为节点索引） */
+    void nodeClicked(int index);
 
 protected:
     void paintEvent(QPaintEvent *event) override;
+    void mousePressEvent(QMouseEvent *event) override;
+    void mouseMoveEvent(QMouseEvent *event) override;
 
 private:
-    /** 节点显示名称：井上节点 / 中继N / 井下节点 */
-    QString nodeName(int index) const;
+    /** 命中检测：返回点击位置所在节点索引，未命中返回 -1 */
+    int nodeHitIndex(const QPoint &pos) const;
 
     int m_nodeCount = 2;
     int m_totalDepth = 1000;
+    int m_selectedIndex = -1;
     QVector<WellNodeInfo> m_nodes;
     QVector<int> m_nodeDepths;   // 各节点深度（米），索引 0 恒为 0
+    QVector<QRect> m_nodeRects;  // 各节点点击命中区域（paintEvent 中更新）
 };
 
 #endif // WELLBOREVIEW_H

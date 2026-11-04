@@ -59,6 +59,21 @@ QueryResult ProtocolParser::parse(const QString &line)
         return r;
     }
 
+    // FREQ src=%u up=%u,%u dn=%u,%u
+    if (s.startsWith("FREQ", Qt::CaseInsensitive)) {
+        r.type = QueryResult::Type::Freq;
+        const QRegularExpression re("up=(\\d+),(\\d+)\\s+dn=(\\d+),(\\d+)",
+                                    QRegularExpression::CaseInsensitiveOption);
+        const auto m = re.match(s);
+        if (m.hasMatch()) {
+            r.upF0 = static_cast<quint16>(m.captured(1).toUInt());
+            r.upF1 = static_cast<quint16>(m.captured(2).toUInt());
+            r.dnF0 = static_cast<quint16>(m.captured(3).toUInt());
+            r.dnF1 = static_cast<quint16>(m.captured(4).toUInt());
+        }
+        return r;
+    }
+
     // ALARM msg=%u
     if (s.startsWith("ALARM", Qt::CaseInsensitive)) {
         r.type = QueryResult::Type::Alarm;

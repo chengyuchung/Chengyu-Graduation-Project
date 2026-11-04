@@ -92,6 +92,49 @@ void proto_type_info_unpack(uint8_t packed, proto_type_info_t *t)
     t->msg_num = (uint8_t)(packed & PROTO_ADDR_NIBBLE_MASK);
 }
 
+bool proto_route_get(const proto_frame_t *p_frame,
+                     proto_route_kind_t *p_kind,
+                     uint8_t *p_node)
+{
+    if (p_frame == NULL) {
+        return false;
+    }
+    if (p_frame->payload_len < PROTO_ROUTE_HDR_SIZE) {
+        return false;
+    }
+
+    const uint8_t kind = p_frame->payload[p_frame->payload_len - 2u];
+    if ((kind != (uint8_t)PROTO_ROUTE_KIND_CMD)
+        && (kind != (uint8_t)PROTO_ROUTE_KIND_DATA)) {
+        return false;
+    }
+
+    if (p_kind != NULL) {
+        *p_kind = (proto_route_kind_t)kind;
+    }
+    if (p_node != NULL) {
+        *p_node = p_frame->payload[p_frame->payload_len - 1u];
+    }
+    return true;
+}
+
+bool proto_route_append(proto_frame_t *p_frame,
+                        proto_route_kind_t kind,
+                        uint8_t node)
+{
+    if (p_frame == NULL) {
+        return false;
+    }
+    if ((p_frame->payload_len + PROTO_ROUTE_HDR_SIZE) > PROTO_PAYLOAD_MAX) {
+        return false;
+    }
+
+    p_frame->payload[p_frame->payload_len]     = (uint8_t)kind;
+    p_frame->payload[p_frame->payload_len + 1u] = node;
+    p_frame->payload_len = (uint8_t)(p_frame->payload_len + PROTO_ROUTE_HDR_SIZE);
+    return true;
+}
+
 /* ========== 转义（内部）========== */
 
 /**
