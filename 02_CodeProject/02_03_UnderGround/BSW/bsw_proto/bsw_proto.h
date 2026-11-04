@@ -1,81 +1,81 @@
 /**
  * @file    bsw_proto.h
- * @brief   BFSK é“¾è·¯ç»Ÿä¸€åè®®å¸§ - BSW å±‚
+ * @brief   BFSK Á´Â·Í³Ò»Ð­ÒéÖ¡ - BSW ²ã
  *
- * ä¾æ® 01_docs/02_design/ç»Ÿä¸€å¸§åè®®.md å®žçŽ°ã€‚
- * æ˜¯ BFSK é“¾è·¯æ‰€æœ‰èŠ‚ç‚¹å…±äº«çš„"åè®®å®ªæ³•"ï¼Œäº•ä¸‹ / ä¸­ç»§ / äº•ä¸Š éƒ½æŒ‰æ­¤ç¼–ç ã€‚
+ * ÒÀ¾Ý 01_docs/02_design/Í³Ò»Ö¡Ð­Òé.md ÊµÏÖ¡£
+ * ÊÇ BFSK Á´Â·ËùÓÐ½Úµã¹²ÏíµÄ"Ð­ÒéÏÜ·¨"£¬¾®ÏÂ / ÖÐ¼Ì / ¾®ÉÏ ¶¼°´´Ë±àÂë¡£
  *
- * ==================== å¸§æ ¼å¼ï¼ˆçº¿ç¼†ä¸Šï¼‰====================
+ * ==================== Ö¡¸ñÊ½£¨ÏßÀÂÉÏ£©====================
  *
- *      â”Œâ”€â”€â”€â”€â”€â”€â”¬â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¬â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¬â”€â”€â”€â”€â”€â”€â”¬â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¬â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¬â”€â”€â”€â”€â”€â”€â”
- *      â”‚ HEAD â”‚  ADDR    â”‚ TYPE_INFO  â”‚ LEN  â”‚   PAYLOAD    â”‚  CRC16   â”‚ TAIL â”‚
- *      â”‚ 0xFF â”‚ DST<<4|SRCâ”‚ TYPE<<4|MNâ”‚0..LENâ”‚   LEN bytes  â”‚ L,H å­—èŠ‚ â”‚ 0x00 â”‚
- *      â”‚ 1B   â”‚   1B     â”‚    1B      â”‚ 1B   â”‚  è½¬ä¹‰åŽæ•°æ®  â”‚ è½¬ä¹‰åŽ 2Bâ”‚  1B  â”‚
- *      â””â”€â”€â”€â”€â”€â”€â”´â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”´â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”´â”€â”€â”€â”€â”€â”€â”´â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”´â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”´â”€â”€â”€â”€â”€â”€â”˜
+ *      ©°©¤©¤©¤©¤©¤©¤©Ð©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©Ð©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©Ð©¤©¤©¤©¤©¤©¤©Ð©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©Ð©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©Ð©¤©¤©¤©¤©¤©¤©´
+ *      ©¦ HEAD ©¦  ADDR    ©¦ TYPE_INFO  ©¦ LEN  ©¦   PAYLOAD    ©¦  CRC16   ©¦ TAIL ©¦
+ *      ©¦ 0xFF ©¦ DST<<4|SRC©¦ TYPE<<4|MN©¦0..LEN©¦   LEN bytes  ©¦ L,H ×Ö½Ú ©¦ 0x00 ©¦
+ *      ©¦ 1B   ©¦   1B     ©¦    1B      ©¦ 1B   ©¦  ×ªÒåºóÊý¾Ý  ©¦ ×ªÒåºó 2B©¦  1B  ©¦
+ *      ©¸©¤©¤©¤©¤©¤©¤©Ø©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©Ø©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©Ø©¤©¤©¤©¤©¤©¤©Ø©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©Ø©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©Ø©¤©¤©¤©¤©¤©¤©¼
  *
- *      - HEAD       = 0xFFï¼ˆå›ºå®šï¼Œèµ·å§‹æ ‡è®°ï¼Œä¸è½¬ä¹‰ï¼‰
+ *      - HEAD       = 0xFF£¨¹Ì¶¨£¬ÆðÊ¼±ê¼Ç£¬²»×ªÒå£©
  *      - ADDR       = DST(4 bit) << 4 | SRC(4 bit)
  *      - TYPE_INFO  = TYPE(4 bit) << 4 | MSG_NUM(4 bit)
- *      - LEN        = PAYLOAD åŽŸå§‹å­—èŠ‚æ•°ï¼ˆä¸æ˜¯è½¬ä¹‰åŽï¼‰
- *      - PAYLOAD    = è½½è·ï¼ˆæŒ‰ Â§3 è½¬ä¹‰è§„åˆ™ï¼‰
- *      - CRC16      = CRC-16/CCITT-FALSEï¼Œä½Žå­—èŠ‚å…ˆï¼ŒæŒ‰ Â§7 è¦†ç›–èŒƒå›´è®¡ç®—
- *      - TAIL       = 0x00ï¼ˆå›ºå®šï¼Œç»“æŸæ ‡è®°ï¼Œä¸è½¬ä¹‰ï¼‰
+ *      - LEN        = PAYLOAD Ô­Ê¼×Ö½ÚÊý£¨²»ÊÇ×ªÒåºó£©
+ *      - PAYLOAD    = ÔØºÉ£¨°´ ¡ì3 ×ªÒå¹æÔò£©
+ *      - CRC16      = CRC-16/CCITT-FALSE£¬µÍ×Ö½ÚÏÈ£¬°´ ¡ì7 ¸²¸Ç·¶Î§¼ÆËã
+ *      - TAIL       = 0x00£¨¹Ì¶¨£¬½áÊø±ê¼Ç£¬²»×ªÒå£©
  *
- * ==================== å­—èŠ‚åº ====================
+ * ==================== ×Ö½ÚÐò ====================
  *
- *      æ‰€æœ‰å¤šå­—èŠ‚å­—æ®µå°ç«¯ï¼ˆlittle-endianï¼‰ã€‚CRC16 ä½Žå­—èŠ‚å…ˆå‘ã€‚
+ *      ËùÓÐ¶à×Ö½Ú×Ö¶ÎÐ¡¶Ë£¨little-endian£©¡£CRC16 µÍ×Ö½ÚÏÈ·¢¡£
  *
- * ==================== è½¬ä¹‰ï¼ˆÂ§3ï¼‰====================
+ * ==================== ×ªÒå£¨¡ì3£©====================
  *
- *      ä»… PAYLOAD å’Œ CRC16 å­—æ®µç”Ÿæ•ˆï¼ŒHEAD/ADDR/TYPE_INFO/LEN/TAIL ä¸è½¬ä¹‰ã€‚
+ *      ½ö PAYLOAD ºÍ CRC16 ×Ö¶ÎÉúÐ§£¬HEAD/ADDR/TYPE_INFO/LEN/TAIL ²»×ªÒå¡£
  *
- *          åŽŸå§‹ 0xFF  â†’  0xFE 0x01
- *          åŽŸå§‹ 0x00  â†’  0xFE 0x02
- *          åŽŸå§‹ 0xFE  â†’  0xFE 0x03   ï¼ˆESC è‡ªèº«ä¹Ÿè¦è½¬ä¹‰ï¼‰
+ *          Ô­Ê¼ 0xFF  ¡ú  0xFE 0x01
+ *          Ô­Ê¼ 0x00  ¡ú  0xFE 0x02
+ *          Ô­Ê¼ 0xFE  ¡ú  0xFE 0x03   £¨ESC ×ÔÉíÒ²Òª×ªÒå£©
  *
- * ==================== CRC è¦†ç›–èŒƒå›´ï¼ˆÂ§7ï¼‰====================
+ * ==================== CRC ¸²¸Ç·¶Î§£¨¡ì7£©====================
  *
- *      ä»Ž ADDRï¼ˆç¬¬ 1 å­—èŠ‚ï¼‰åˆ° PAYLOAD æœ«å°¾çš„"åŽŸå§‹å­—èŠ‚"ã€‚
- *      - åŒ…å«ï¼šADDRã€TYPE_INFOã€LENã€PAYLOADï¼ˆåŽŸå§‹æœªè½¬ä¹‰ï¼‰
- *      - ä¸åŒ…å«ï¼šHEADã€CRC16 è‡ªèº«ã€TAIL
+ *      ´Ó ADDR£¨µÚ 1 ×Ö½Ú£©µ½ PAYLOAD Ä©Î²µÄ"Ô­Ê¼×Ö½Ú"¡£
+ *      - °üº¬£ºADDR¡¢TYPE_INFO¡¢LEN¡¢PAYLOAD£¨Ô­Ê¼Î´×ªÒå£©
+ *      - ²»°üº¬£ºHEAD¡¢CRC16 ×ÔÉí¡¢TAIL
  *
- * ==================== å¸§ç±»åž‹å¿«é€Ÿå‚è€ƒ ====================
+ * ==================== Ö¡ÀàÐÍ¿ìËÙ²Î¿¼ ====================
  *
- *   TYPE     | æžšä¸¾å           | ç”¨é€”           | å­ç±»åž‹åˆ†ç±»
+ *   TYPE     | Ã¶¾ÙÃû           | ÓÃÍ¾           | ×ÓÀàÐÍ·ÖÀà
  *   ---------|------------------|----------------|-----------------------------------------------
- *   0x0      | PROTO_TYPE_QUERY   | æŸ¥è¯¢å¸§ï¼ˆè¯·æ±‚ä¸ŠæŠ¥ï¼‰| 4 ç§ï¼ˆVERSIONã€TEMP_PRESSã€BATTERYã€FAULTï¼‰
- *   0x1      | PROTO_TYPE_CONTROL | æŽ§åˆ¶å¸§ï¼ˆè®¾ç½®å‚æ•°ï¼‰| 6 ç§ï¼ˆSET_SLEEP_DURã€SLEEPã€WAKEã€SET_TEMP_THRESHã€SET_PRESS_THRESHã€SCANï¼‰
- *   0x2      | PROTO_TYPE_ASK     | è¯¢é—®/åº”ç­”å¸§ï¼ˆæ¡æ‰‹ï¼‰| è¯¢é—®ï¼šHEARTBEAT(0x0) / åº”ç­”ï¼šALIVE(0x8)ã€ACK(0x9)ã€NACK(0xA)ã€FREQ_PAIR(0xB)
- *   0x4      | PROTO_TYPE_ALARM   | è­¦æŠ¥å¸§ï¼ˆå‘Šè­¦ï¼‰    | 5 ç§ï¼ˆLOW_BATTã€TEMP_OVERã€PRESS_OVERã€SENSOR_FAULTã€LINK_FAILï¼‰
- *   å…¶ä»–     | PROTO_TYPE_RESERVED | ä¿ç•™              | -
+ *   0x0      | PROTO_TYPE_QUERY   | ²éÑ¯Ö¡£¨ÇëÇóÉÏ±¨£©| 4 ÖÖ£¨VERSION¡¢TEMP_PRESS¡¢BATTERY¡¢FAULT£©
+ *   0x1      | PROTO_TYPE_CONTROL | ¿ØÖÆÖ¡£¨ÉèÖÃ²ÎÊý£©| 6 ÖÖ£¨SET_SLEEP_DUR¡¢SLEEP¡¢WAKE¡¢SET_TEMP_THRESH¡¢SET_PRESS_THRESH¡¢SCAN£©
+ *   0x2      | PROTO_TYPE_ASK     | Ñ¯ÎÊ/Ó¦´ðÖ¡£¨ÎÕÊÖ£©| Ñ¯ÎÊ£ºHEARTBEAT(0x0) / Ó¦´ð£ºALIVE(0x8)¡¢ACK(0x9)¡¢NACK(0xA)¡¢FREQ_PAIR(0xB)
+ *   0x4      | PROTO_TYPE_ALARM   | ¾¯±¨Ö¡£¨¸æ¾¯£©    | 5 ÖÖ£¨LOW_BATT¡¢TEMP_OVER¡¢PRESS_OVER¡¢SENSOR_FAULT¡¢LINK_FAIL£©
+ *   ÆäËû     | PROTO_TYPE_RESERVED | ±£Áô              | -
  *
- *   æ¯ç§ TYPE ä¸‹ç‹¬ç«‹è®¡æ•° MSG_NUMï¼ˆ4 ä½ï¼Œ0~15ï¼‰ã€‚
- *   ç‰¹æ®Šè®¾è®¡ï¼šPROTO_TYPE_ASK ä½¿ç”¨ MSG_NUM é«˜ä½åŒºåˆ†è¯¢é—®(0x0-0x7)/åº”ç­”(0x8-0xF)ã€‚
+ *   Ã¿ÖÖ TYPE ÏÂ¶ÀÁ¢¼ÆÊý MSG_NUM£¨4 Î»£¬0~15£©¡£
+ *   ÌØÊâÉè¼Æ£ºPROTO_TYPE_ASK Ê¹ÓÃ MSG_NUM ¸ßÎ»Çø·ÖÑ¯ÎÊ(0x0-0x7)/Ó¦´ð(0x8-0xF)¡£
  *
- * ==================== å…¸åž‹é€šä¿¡æµç¨‹ ====================
+ * ==================== µäÐÍÍ¨ÐÅÁ÷³Ì ====================
  *
- *   åœºæ™¯ 1ï¼šæŸ¥è¯¢æ¸©åŽ‹ï¼ˆäº•ä¸Š â†’ äº•ä¸‹ï¼‰
- *      1. äº•ä¸Š â†’ äº•ä¸‹: QUERY_TEMP_PRESSï¼ˆæŸ¥è¯¢æ¸©åŽ‹ï¼‰
- *      2. äº•ä¸‹ â†’ äº•ä¸Š: REPLY_ACKï¼ˆç¡®è®¤æ”¶åˆ°ï¼‰
- *      3. äº•ä¸‹ â†’ äº•ä¸Š: QUERY_TEMP_PRESS + æ•°æ®ï¼ˆå›žå¤æ¸©åŽ‹æ•°æ®ï¼‰
+ *   ³¡¾° 1£º²éÑ¯ÎÂÑ¹£¨¾®ÉÏ ¡ú ¾®ÏÂ£©
+ *      1. ¾®ÉÏ ¡ú ¾®ÏÂ: QUERY_TEMP_PRESS£¨²éÑ¯ÎÂÑ¹£©
+ *      2. ¾®ÏÂ ¡ú ¾®ÉÏ: REPLY_ACK£¨È·ÈÏÊÕµ½£©
+ *      3. ¾®ÏÂ ¡ú ¾®ÉÏ: QUERY_TEMP_PRESS + Êý¾Ý£¨»Ø¸´ÎÂÑ¹Êý¾Ý£©
  *
- *   åœºæ™¯ 2ï¼šæ¡æ‰‹ï¼ˆäº•ä¸Š â†’ äº•ä¸‹ï¼‰
- *      1. äº•ä¸Š â†’ äº•ä¸‹: ASK_HEARTBEATï¼ˆå¿ƒè·³æŸ¥è¯¢ï¼šä½ è¿˜æ´»ç€å—ï¼Ÿï¼‰
- *      2. äº•ä¸‹ â†’ äº•ä¸Š: ASK_ALIVEï¼ˆå¿ƒè·³åº”ç­”ï¼šæˆ‘è¿˜æ´»ç€ï¼‰
- *      3. äº•ä¸Š â†’ äº•ä¸‹: QUERY_xxxï¼ˆå¼€å§‹æŸ¥è¯¢ï¼‰
+ *   ³¡¾° 2£ºÎÕÊÖ£¨¾®ÉÏ ¡ú ¾®ÏÂ£©
+ *      1. ¾®ÉÏ ¡ú ¾®ÏÂ: ASK_HEARTBEAT£¨ÐÄÌø²éÑ¯£ºÄã»¹»î×ÅÂð£¿£©
+ *      2. ¾®ÏÂ ¡ú ¾®ÉÏ: ASK_ALIVE£¨ÐÄÌøÓ¦´ð£ºÎÒ»¹»î×Å£©
+ *      3. ¾®ÉÏ ¡ú ¾®ÏÂ: QUERY_xxx£¨¿ªÊ¼²éÑ¯£©
  *
- *   åœºæ™¯ 3ï¼šè­¦æŠ¥ï¼ˆäº•ä¸‹ â†’ äº•ä¸Šï¼‰
- *      1. äº•ä¸‹ â†’ äº•ä¸Š: ALARM_TEMP_OVERï¼ˆæ¸©åº¦è¶…é™è­¦æŠ¥ï¼‰
- *      2. äº•ä¸Š â†’ äº•ä¸‹: REPLY_ACKï¼ˆæ”¶åˆ°è­¦æŠ¥ï¼‰
+ *   ³¡¾° 3£º¾¯±¨£¨¾®ÏÂ ¡ú ¾®ÉÏ£©
+ *      1. ¾®ÏÂ ¡ú ¾®ÉÏ: ALARM_TEMP_OVER£¨ÎÂ¶È³¬ÏÞ¾¯±¨£©
+ *      2. ¾®ÉÏ ¡ú ¾®ÏÂ: REPLY_ACK£¨ÊÕµ½¾¯±¨£©
  *
- * ==================== æ¨¡å—ä¾èµ– ====================
+ * ==================== Ä£¿éÒÀÀµ ====================
  *
- *      åº”ç”¨å±‚    app_node_fsm    â†’  æž„é€ å¸§ / æ¶ˆè´¹è§£è°ƒäº‹ä»¶
- *      é“¾è·¯å±‚    bsw_bfsk_demod  â†’  å­—èŠ‚æµæ¥æºï¼ˆæŽ¥æ”¶ï¼‰/ å­—èŠ‚æµåŽ»å‘ï¼ˆå‘é€ï¼‰
- *      åè®®å±‚    bsw_proto  â—€â”€â”€ æœ¬æ¨¡å—ï¼šå­—èŠ‚æµ â†” å¸§å¯¹è±¡
- *      åœ°å€è¡¨    bsw_node_id     â†’  åœ°å€å¸¸é‡å¤ç”¨
+ *      Ó¦ÓÃ²ã    app_node_fsm    ¡ú  ¹¹ÔìÖ¡ / Ïû·Ñ½âµ÷ÊÂ¼þ
+ *      Á´Â·²ã    bsw_bfsk_demod  ¡ú  ×Ö½ÚÁ÷À´Ô´£¨½ÓÊÕ£©/ ×Ö½ÚÁ÷È¥Ïò£¨·¢ËÍ£©
+ *      Ð­Òé²ã    bsw_proto  ?©¤©¤ ±¾Ä£¿é£º×Ö½ÚÁ÷ ? Ö¡¶ÔÏó
+ *      µØÖ·±í    bsw_node_id     ¡ú  µØÖ·³£Á¿¸´ÓÃ
  *
- * @todo    å¯é€‰ï¼šCRC-16 æŸ¥è¡¨å®žçŽ°ï¼ˆèŠ‚çœ CPUï¼‰ï¼›å½“å‰ä¸ºæŒ‰ä½è®¡ç®—ï¼Œ~8Ã—CPU æ¢ 0 ROM
+ * @todo    ¿ÉÑ¡£ºCRC-16 ²é±íÊµÏÖ£¨½ÚÊ¡ CPU£©£»µ±Ç°Îª°´Î»¼ÆËã£¬~8¡ÁCPU »» 0 ROM
  */
 
 #ifndef BSW_PROTO_H
@@ -88,460 +88,487 @@ extern "C" {
 #include <stdint.h>
 #include <stdbool.h>
 
-#include "bsw_node_id.h"   /* BSW_NODE_ADDR_* åœ°å€å¸¸é‡ */
+#include "bsw_node_id.h"   /* BSW_NODE_ADDR_* µØÖ·³£Á¿ */
 
 /* ============================================================================
- * å¸§è¾¹ç•Œå¸¸é‡
+ * Ö¡±ß½ç³£Á¿
  * ============================================================================ */
 
-#define PROTO_HEAD              (0xFFu)   /* å¸§èµ·å§‹å›ºå®šå­—èŠ‚ */
-#define PROTO_TAIL              (0x00u)   /* å¸§ç»“æŸå›ºå®šå­—èŠ‚ */
-#define PROTO_ESC               (0xFEu)   /* è½¬ä¹‰å¼•å¯¼å­—èŠ‚ */
+#define PROTO_HEAD              (0xFFu)   /* Ö¡ÆðÊ¼¹Ì¶¨×Ö½Ú */
+#define PROTO_TAIL              (0x00u)   /* Ö¡½áÊø¹Ì¶¨×Ö½Ú */
+#define PROTO_ESC               (0xFEu)   /* ×ªÒåÒýµ¼×Ö½Ú */
 
 /* ============================================================================
- * å¸§é•¿åº¦é™åˆ¶
+ * Ö¡³¤¶ÈÏÞÖÆ
  * ============================================================================ */
 
-#define PROTO_PAYLOAD_MAX       (10u)     /* å•å¸§ PAYLOAD æœ€å¤§å­—èŠ‚æ•°ï¼ˆåŽŸå§‹ï¼Œæœªè½¬ä¹‰ï¼‰*/
-#define PROTO_ADDR_NIBBLE_MASK  (0x0Fu)   /* 4 ä½åœ°å€æŽ©ç  */
+#define PROTO_PAYLOAD_MAX       (10u)     /* µ¥Ö¡ PAYLOAD ×î´ó×Ö½ÚÊý£¨Ô­Ê¼£¬Î´×ªÒå£©*/
+#define PROTO_ADDR_NIBBLE_MASK  (0x0Fu)   /* 4 Î»µØÖ·ÑÚÂë */
 
 /* ============================================================================
- * åè®®å­—æ®µå¤§å°å¸¸é‡
+ * Ð­Òé×Ö¶Î´óÐ¡³£Á¿
  * ============================================================================ */
 
-#define PROTO_CRC16_SIZE        (2u)      /* CRC16 å­—æ®µå­—èŠ‚æ•° */
+#define PROTO_CRC16_SIZE        (2u)      /* CRC16 ×Ö¶Î×Ö½ÚÊý */
 
 /* ============================================================================
- * æ•´å¸§å­—èŠ‚æ•°é™åˆ¶
+ * ÕûÖ¡×Ö½ÚÊýÏÞÖÆ
  * ============================================================================ */
 
 /**
- * @brief æ•´å¸§çº¿ç¼†å­—èŠ‚ä¸Šé™ï¼ˆæœ€åæƒ…å†µï¼šPAYLOAD å’Œ CRC16 æ¯ä¸ªå­—èŠ‚éƒ½è¢«è½¬ä¹‰æˆ 2 å­—èŠ‚ï¼‰
- * @details è®¡ç®—ï¼š
+ * @brief ÕûÖ¡ÏßÀÂ×Ö½ÚÉÏÏÞ£¨×î»µÇé¿ö£ºPAYLOAD ºÍ CRC16 Ã¿¸ö×Ö½Ú¶¼±»×ªÒå³É 2 ×Ö½Ú£©
+ * @details ¼ÆËã£º
  *          HEAD(1) + ADDR(1) + TYPE_INFO(1) + LEN(1)
- *        + PAYLOAD è½¬ä¹‰åŽ(2 * PROTO_PAYLOAD_MAX = 20)
- *        + CRC16 è½¬ä¹‰åŽ(4)
+ *        + PAYLOAD ×ªÒåºó(2 * PROTO_PAYLOAD_MAX = 20)
+ *        + CRC16 ×ªÒåºó(4)
  *        + TAIL(1)
- *        = 28ï¼Œä¿ç•™ä½™é‡å– 80
+ *        = 28£¬±£ÁôÓàÁ¿È¡ 80
  */
 #define PROTO_FRAME_MAX         (80u)
 
 /**
- * @brief æ•´å¸§æœ€å°å­—èŠ‚æ•°
- * @details HEAD + ADDR + TYPE_INFO + LEN=0 + CRC16 + TAIL = 7 å­—èŠ‚
- * @note    æŽ¥æ”¶çŠ¶æ€æœºä»¥æ­¤å€¼ä½œä¸º TAIL åˆ¤å®šä¸‹é™ï¼šæ”’å¤Ÿè¯¥é•¿åº¦å‰å‡ºçŽ°çš„ 0x00
- *          åªå¯èƒ½æ˜¯ä¸è½¬ä¹‰çš„å¤´éƒ¨å­—æ®µï¼ˆLEN=0 / TYPE_INFO=0x00 / ADDR=0x00ï¼‰ï¼Œ
- *          ä¸å¯èƒ½æ˜¯çœŸå¸§å°¾ã€‚
+ * @brief ÕûÖ¡×îÐ¡×Ö½ÚÊý
+ * @details HEAD + ADDR + TYPE_INFO + LEN=0 + CRC16 + TAIL = 7 ×Ö½Ú
+ * @note    ½ÓÊÕ×´Ì¬»úÒÔ´ËÖµ×÷Îª TAIL ÅÐ¶¨ÏÂÏÞ£ºÔÜ¹»¸Ã³¤¶ÈÇ°³öÏÖµÄ 0x00
+ *          Ö»¿ÉÄÜÊÇ²»×ªÒåµÄÍ·²¿×Ö¶Î£¨LEN=0 / TYPE_INFO=0x00 / ADDR=0x00£©£¬
+ *          ²»¿ÉÄÜÊÇÕæÖ¡Î²¡£
  */
 #define PROTO_FRAME_MIN         (7u)
 
 /* ============================================================================
- * TYPE - å¸§ç±»åž‹ï¼ˆ4 ä½å¤§ç±»ï¼Œå…± 5 ç§å·²å®šä¹‰ï¼‰
+ * TYPE - Ö¡ÀàÐÍ£¨4 Î»´óÀà£¬¹² 5 ÖÖÒÑ¶¨Òå£©
  * ============================================================================ */
 
 typedef enum
 {
-    PROTO_TYPE_QUERY      = 0x0,    /* æŸ¥è¯¢å¸§ï¼šè¯·æ±‚å¯¹æ–¹ä¸ŠæŠ¥æ•°æ® */
-    PROTO_TYPE_CONTROL    = 0x1,    /* æŽ§åˆ¶å¸§ï¼šè®¾ç½®å‚æ•°/çŠ¶æ€ */
-    PROTO_TYPE_ASK        = 0x2,    /* è¯¢é—®/åº”ç­”å¸§ï¼šæ¡æ‰‹åè®®ï¼ˆMSG_NUM 0x0-0x7 ä¸ºè¯¢é—®ï¼Œ0x8-0xF ä¸ºåº”ç­”ï¼‰*/
-    PROTO_TYPE_ALARM      = 0x4,    /* è­¦æŠ¥å¸§ï¼šä¸»åŠ¨å‘Šè­¦ */
-    PROTO_TYPE_RESERVED   = 0xF,    /* ä¿ç•™ */
+    PROTO_TYPE_QUERY      = 0x0,    /* ²éÑ¯Ö¡£ºÇëÇó¶Ô·½ÉÏ±¨Êý¾Ý */
+    PROTO_TYPE_CONTROL    = 0x1,    /* ¿ØÖÆÖ¡£ºÉèÖÃ²ÎÊý/×´Ì¬ */
+    PROTO_TYPE_ASK        = 0x2,    /* Ñ¯ÎÊ/Ó¦´ðÖ¡£ºÎÕÊÖÐ­Òé£¨MSG_NUM 0x0-0x7 ÎªÑ¯ÎÊ£¬0x8-0xF ÎªÓ¦´ð£©*/
+    PROTO_TYPE_ALARM      = 0x4,    /* ¾¯±¨Ö¡£ºÖ÷¶¯¸æ¾¯ */
+    PROTO_TYPE_RESERVED   = 0xF,    /* ±£Áô */
 } proto_type_t;
 
 /* ============================================================================
- * MSG_NUM - å­ç±»åž‹ï¼ˆæ¯ç§ TYPE ç‹¬ç«‹è®¡æ•°ï¼Œ4 ä½ï¼‰
+ * MSG_NUM - ×ÓÀàÐÍ£¨Ã¿ÖÖ TYPE ¶ÀÁ¢¼ÆÊý£¬4 Î»£©
  * ============================================================================ */
 
 /**
- * @brief QUERY - æŸ¥è¯¢å¸§å­ç±»åž‹ï¼ˆÂ§6.1ï¼‰
- * @details è¯·æ±‚å¯¹æ–¹ä¸ŠæŠ¥æ•°æ®ï¼Œæ— è½½è·
+ * @brief QUERY - ²éÑ¯Ö¡×ÓÀàÐÍ£¨¡ì6.1£©
+ * @details ÇëÇó¶Ô·½ÉÏ±¨Êý¾Ý£¬ÎÞÔØºÉ
  */
 typedef enum
 {
-    PROTO_QUERY_TEMP_PRESS = 0x0,   /* è§¦å‘å¯¹æ–¹ä¸ŠæŠ¥æ¸©åŽ‹ */
-    PROTO_QUERY_BATTERY    = 0x1,   /* è§¦å‘å¯¹æ–¹ä¸ŠæŠ¥ç”µæ± ç”µåŽ‹/ç”µé‡ */
-    PROTO_QUERY_FAULT      = 0x2,   /* è§¦å‘å¯¹æ–¹ä¸ŠæŠ¥ä¼ æ„Ÿå™¨æ•…éšœ */
-    PROTO_QUERY_VERSION    = 0x3,   /* è§¦å‘å¯¹æ–¹ä¸ŠæŠ¥è½¯ç¡¬ä»¶ç‰ˆæœ¬å·ï¼ˆæ—¥æœŸæ ¼å¼ï¼‰*/
+    PROTO_QUERY_TEMP_PRESS = 0x0,   /* ´¥·¢¶Ô·½ÉÏ±¨ÎÂÑ¹ */
+    PROTO_QUERY_BATTERY    = 0x1,   /* ´¥·¢¶Ô·½ÉÏ±¨µç³ØµçÑ¹/µçÁ¿ */
+    PROTO_QUERY_FAULT      = 0x2,   /* ´¥·¢¶Ô·½ÉÏ±¨´«¸ÐÆ÷¹ÊÕÏ */
+    PROTO_QUERY_VERSION    = 0x3,   /* ´¥·¢¶Ô·½ÉÏ±¨ÈíÓ²¼þ°æ±¾ºÅ£¨ÈÕÆÚ¸ñÊ½£©*/
 } proto_query_msg_t;
 
 /**
- * @brief CONTROL - æŽ§åˆ¶å¸§å­ç±»åž‹ï¼ˆÂ§6.2ï¼‰
- * @details è®¾ç½®å‚æ•°/çŠ¶æ€
+ * @brief CONTROL - ¿ØÖÆÖ¡×ÓÀàÐÍ£¨¡ì6.2£©
+ * @details ÉèÖÃ²ÎÊý/×´Ì¬
  */
 typedef enum
 {
-    PROTO_CONTROL_SET_SLEEP_DUR    = 0x0,   /* è½½è· [sleep_sec(2)] è®¾ç½®ä¸‹æ¬¡ä¼‘çœ æ—¶é•¿ */
-    PROTO_CONTROL_SLEEP            = 0x1,   /* (ç©º) ç«‹åˆ»è¿›å…¥ä¼‘çœ  */
-    PROTO_CONTROL_WAKE             = 0x2,   /* (ç©º) å¼ºåˆ¶å”¤é†’ï¼ˆä¸­ç»§/äº•ä¸Šï¼‰ */
-    PROTO_CONTROL_SET_TEMP_THRESH  = 0x3,   /* è½½è· [temp_low(2)][temp_high(2)] 0.01Â°C */
-    PROTO_CONTROL_SET_PRESS_THRESH = 0x4,   /* è½½è· [press_low(2)][press_high(2)] 0.01MPa */
-    PROTO_CONTROL_SCAN             = 0x5,   /* (ç©º) å‘½ä»¤ä¸‹çº§èŠ‚ç‚¹è¿›å…¥æ‰«é¢‘çŠ¶æ€ï¼ˆä»…ç”±ä¸Šçº§ä¸‹å‘ï¼ŒèŠ‚ç‚¹ä¸å¾—è‡ªè¡Œè¿›å…¥ï¼‰ */
+    PROTO_CONTROL_SET_SLEEP_DUR    = 0x0,   /* ÔØºÉ [sleep_sec(2)] ÉèÖÃÏÂ´ÎÐÝÃßÊ±³¤ */
+    PROTO_CONTROL_SLEEP            = 0x1,   /* (¿Õ) Á¢¿Ì½øÈëÐÝÃß */
+    PROTO_CONTROL_WAKE             = 0x2,   /* (¿Õ) Ç¿ÖÆ»½ÐÑ£¨ÖÐ¼Ì/¾®ÉÏ£© */
+    PROTO_CONTROL_SET_TEMP_THRESH  = 0x3,   /* ÔØºÉ [temp_low(2)][temp_high(2)] 0.01¡ãC */
+    PROTO_CONTROL_SET_PRESS_THRESH = 0x4,   /* ÔØºÉ [press_low(2)][press_high(2)] 0.01MPa */
+    PROTO_CONTROL_SCAN             = 0x5,   /* (¿Õ) ÃüÁîÏÂ¼¶½Úµã½øÈëÉ¨Æµ×´Ì¬£¨½öÓÉÉÏ¼¶ÏÂ·¢£¬½Úµã²»µÃ×ÔÐÐ½øÈë£© */
 } proto_control_msg_t;
 
 /**
- * @brief ASK - è¯¢é—®/åº”ç­”å¸§å­ç±»åž‹ï¼ˆÂ§6.3 + Â§6.4 åˆå¹¶ï¼‰
- * @details æ¡æ‰‹åè®®ï¼ŒMSG_NUM ä½¿ç”¨é«˜ä½åŒºåˆ†è¯¢é—®/åº”ç­”ï¼š
- *          - 0x0-0x7ï¼šè¯¢é—®ï¼ˆAskï¼‰
- *          - 0x8-0xFï¼šåº”ç­”ï¼ˆReplyï¼‰
+ * @brief ASK - Ñ¯ÎÊ/Ó¦´ðÖ¡×ÓÀàÐÍ£¨¡ì6.3 + ¡ì6.4 ºÏ²¢£©
+ * @details ÎÕÊÖÐ­Òé£¬MSG_NUM Ê¹ÓÃ¸ßÎ»Çø·ÖÑ¯ÎÊ/Ó¦´ð£º
+ *          - 0x0-0x7£ºÑ¯ÎÊ£¨Ask£©
+ *          - 0x8-0xF£ºÓ¦´ð£¨Reply£©
  * 
- * @note ç‰ˆæœ¬å·é€šè¿‡ PROTO_TYPE_QUERY + PROTO_QUERY_VERSION æŸ¥è¯¢ï¼Œ
- *       æ­¤å¤„ä»…ä¿ç•™æ¡æ‰‹ç›¸å…³çš„åº”ç­”ï¼šå¿ƒè·³åº”ç­”ã€ACKã€NACKã€é‡ä¼ è¯·æ±‚ã€é¢‘ç‚¹ç¡®è®¤
+ * @note °æ±¾ºÅÍ¨¹ý PROTO_TYPE_QUERY + PROTO_QUERY_VERSION ²éÑ¯£¬
+ *       ´Ë´¦½ö±£ÁôÎÕÊÖÏà¹ØµÄÓ¦´ð£ºÐÄÌøÓ¦´ð¡¢ACK¡¢NACK¡¢ÖØ´«ÇëÇó¡¢ÆµµãÈ·ÈÏ
  */
 typedef enum
 {
-    /* è¯¢é—®å­ç±»åž‹ (0x0 - 0x7) */
-    PROTO_ASK_HEARTBEAT = 0x0,      /* (ç©º) å¿ƒè·³æŸ¥è¯¢ï¼šä½ è¿˜æ´»ç€å—ï¼Ÿ */
+    /* Ñ¯ÎÊ×ÓÀàÐÍ (0x0 - 0x7) */
+    PROTO_ASK_HEARTBEAT = 0x0,      /* (¿Õ) ÐÄÌø²éÑ¯£ºÄã»¹»î×ÅÂð£¿ */
     
-    /* åº”ç­”å­ç±»åž‹ (0x8 - 0xF) */
-    PROTO_ASK_ALIVE        = 0x8,   /* (ç©º) å¿ƒè·³åº”ç­”ï¼šæˆ‘è¿˜æ´»ç€ */
-    PROTO_ASK_ACK          = 0x9,   /* (ç©º) åº”ç­”ï¼šä¸šåŠ¡å¸§æŽ¥æ”¶æˆåŠŸ */
-    PROTO_ASK_NACK         = 0xA,   /* (ç©º) åº”ç­”ï¼šæŽ¥æ”¶å¤±è´¥ */
-    PROTO_ASK_FREQ_PAIR    = 0xB,   /* è½½è· [f0_hz(2)][f1_hz(2)] åº”ç­”ï¼šé¢‘ç‚¹ç¡®è®¤å›žå¤ï¼ˆæ‰«é¢‘åŽå»ºé“¾ï¼‰ */
+    /* Ó¦´ð×ÓÀàÐÍ (0x8 - 0xF) */
+    PROTO_ASK_ALIVE        = 0x8,   /* (¿Õ) ÐÄÌøÓ¦´ð£ºÎÒ»¹»î×Å */
+    PROTO_ASK_ACK          = 0x9,   /* (¿Õ) Ó¦´ð£ºÒµÎñÖ¡½ÓÊÕ³É¹¦ */
+    PROTO_ASK_NACK         = 0xA,   /* (¿Õ) Ó¦´ð£º½ÓÊÕÊ§°Ü */
+    PROTO_ASK_FREQ_PAIR    = 0xB,   /* ÔØºÉ [f0_hz(2)][f1_hz(2)] Ó¦´ð£ºÆµµãÈ·ÈÏ»Ø¸´£¨É¨Æµºó½¨Á´£© */
 } proto_ask_msg_t;
 
 /**
- * @brief ALARM - è­¦æŠ¥å¸§å­ç±»åž‹ï¼ˆÂ§6.5ï¼‰
- * @details ä¸»åŠ¨å‘Šè­¦
+ * @brief ALARM - ¾¯±¨Ö¡×ÓÀàÐÍ£¨¡ì6.5£©
+ * @details Ö÷¶¯¸æ¾¯
  */
 typedef enum
 {
-    PROTO_ALARM_LOW_BATT    = 0x0,  /* è½½è· [batt_pct(1)] ç”µé‡ä½Ž */
-    PROTO_ALARM_TEMP_OVER   = 0x1,  /* è½½è· [current_temp(2)][limit_type(1)] æ¸©åº¦è¶…é™ */
-    PROTO_ALARM_PRESS_OVER  = 0x2,  /* è½½è· [current_press(2)][limit_type(1)] åŽ‹åŠ›è¶…é™ */
-    PROTO_ALARM_SENSOR_FAULT = 0x3, /* è½½è· [fault_code(1)][fault_data(2)] ä¼ æ„Ÿå™¨æ•…éšœ */
-    PROTO_ALARM_LINK_FAIL   = 0x4,  /* è½½è· [retry_count(1)] é“¾è·¯å¤±è´¥ */
+    PROTO_ALARM_LOW_BATT    = 0x0,  /* ÔØºÉ [batt_pct(1)] µçÁ¿µÍ */
+    PROTO_ALARM_TEMP_OVER   = 0x1,  /* ÔØºÉ [current_temp(2)][limit_type(1)] ÎÂ¶È³¬ÏÞ */
+    PROTO_ALARM_PRESS_OVER  = 0x2,  /* ÔØºÉ [current_press(2)][limit_type(1)] Ñ¹Á¦³¬ÏÞ */
+    PROTO_ALARM_SENSOR_FAULT = 0x3, /* ÔØºÉ [fault_code(1)][fault_data(2)] ´«¸ÐÆ÷¹ÊÕÏ */
+    PROTO_ALARM_LINK_FAIL   = 0x4,  /* ÔØºÉ [retry_count(1)] Á´Â·Ê§°Ü */
 } proto_alarm_msg_t;
 
 
 /* ============================================================================
- * é”™è¯¯ç  - API è¿”å›žå€¼
+ * ´íÎóÂë - API ·µ»ØÖµ
  * ============================================================================ */
 
 typedef enum
 {
-    PROTO_ERR_OK                = 0x00,     /* æˆåŠŸ */
-    PROTO_ERR_BAD_HEAD          = 0x01,     /* HEAD â‰  0xFF */
-    PROTO_ERR_BAD_TAIL          = 0x02,     /* TAIL â‰  0x00 æˆ–æœªæ‰¾åˆ° */
-    PROTO_ERR_BAD_CRC           = 0x03,     /* CRC16 æ ¡éªŒå¤±è´¥ */
-    PROTO_ERR_LEN_MISMATCH      = 0x04,     /* LEN ä¸Žè§£å‡ºçš„ PAYLOAD å­—èŠ‚æ•°ä¸åŒ¹é… */
-    PROTO_ERR_BAD_ESCAPE        = 0x05,     /* è½¬ä¹‰åºåˆ—éžæ³•ï¼ˆESC åŽç»­å­—èŠ‚ä¸æ˜¯ 01/02/03ï¼‰*/
-    PROTO_ERR_UNKNOWN_TYPE      = 0x06,     /* TYPE å­—æ®µæœªçŸ¥ */
-    PROTO_ERR_UNKNOWN_MSG       = 0x07,     /* MSG_NUM å­—æ®µæœªçŸ¥ï¼ˆTYPE å·²çŸ¥ï¼‰*/
-    PROTO_ERR_ADDR_OUT_OF_RANGE = 0x08,     /* DST/SRC å­—æ®µ > 0x0F */
-    PROTO_ERR_PAYLOAD_TOO_LONG  = 0x09,     /* LEN è¶…è¿‡ PROTO_PAYLOAD_MAX æˆ–è§£å‡ºçš„å­—èŠ‚æ•°è¶…é™ */
-    PROTO_ERR_BUF_TOO_SMALL     = 0x0A,     /* ç¼“å†²è¿‡å°æˆ–å…¥å‚ NULL */
-    PROTO_ERR_TOO_SHORT         = 0x0B,     /* æ•´å¸§å­—èŠ‚æ•° < PROTO_FRAME_MIN */
+    PROTO_ERR_OK                = 0x00,     /* ³É¹¦ */
+    PROTO_ERR_BAD_HEAD          = 0x01,     /* HEAD ¡Ù 0xFF */
+    PROTO_ERR_BAD_TAIL          = 0x02,     /* TAIL ¡Ù 0x00 »òÎ´ÕÒµ½ */
+    PROTO_ERR_BAD_CRC           = 0x03,     /* CRC16 Ð£ÑéÊ§°Ü */
+    PROTO_ERR_LEN_MISMATCH      = 0x04,     /* LEN Óë½â³öµÄ PAYLOAD ×Ö½ÚÊý²»Æ¥Åä */
+    PROTO_ERR_BAD_ESCAPE        = 0x05,     /* ×ªÒåÐòÁÐ·Ç·¨£¨ESC ºóÐø×Ö½Ú²»ÊÇ 01/02/03£©*/
+    PROTO_ERR_UNKNOWN_TYPE      = 0x06,     /* TYPE ×Ö¶ÎÎ´Öª */
+    PROTO_ERR_UNKNOWN_MSG       = 0x07,     /* MSG_NUM ×Ö¶ÎÎ´Öª£¨TYPE ÒÑÖª£©*/
+    PROTO_ERR_ADDR_OUT_OF_RANGE = 0x08,     /* DST/SRC ×Ö¶Î > 0x0F */
+    PROTO_ERR_PAYLOAD_TOO_LONG  = 0x09,     /* LEN ³¬¹ý PROTO_PAYLOAD_MAX »ò½â³öµÄ×Ö½ÚÊý³¬ÏÞ */
+    PROTO_ERR_BUF_TOO_SMALL     = 0x0A,     /* »º³å¹ýÐ¡»òÈë²Î NULL */
+    PROTO_ERR_TOO_SHORT         = 0x0B,     /* ÕûÖ¡×Ö½ÚÊý < PROTO_FRAME_MIN */
 } proto_err_t;
 
 /* ============================================================================
- * NACK å¸§è¯´æ˜Žï¼ˆåè®® Â§6.4ï¼‰
+ * NACK Ö¡ËµÃ÷£¨Ð­Òé ¡ì6.4£©
  * ============================================================================
  * 
- * @design è¯´æ˜Žï¼š
- * NACK å¸§è¡¨ç¤º"æ”¶åˆ°è¯·æ±‚ä½†æ‹’ç»æ‰§è¡Œ"ï¼Œä¸æºå¸¦é”™è¯¯ç ï¼ˆpayload é•¿åº¦ä¸º 0ï¼‰ã€‚
+ * @design ËµÃ÷£º
+ * NACK Ö¡±íÊ¾"ÊÕµ½ÇëÇóµ«¾Ü¾øÖ´ÐÐ"£¬²»Ð¯´ø´íÎóÂë£¨payload ³¤¶ÈÎª 0£©¡£
  * 
- * ä¸ºä»€ä¹ˆä¸éœ€è¦é”™è¯¯ç ï¼š
- * - ç¡¬ä»¶å±‚é”™è¯¯ï¼ˆHEAD/TAIL/CRC/é•¿åº¦/è½¬ä¹‰å¼‚å¸¸ï¼‰åœ¨ proto_frame_unpack() å°±è¢«æ‹’ç»
- * - åœ°å€é”™è¯¯åœ¨ app_frame_handler_dispatch() å°±è¢«è¿‡æ»¤
- * - ä¼ æ„Ÿå™¨æ•…éšœç”±ä¸“é—¨çš„ ALARM å¸§ä¸ŠæŠ¥ï¼ˆè§ proto_alarm_fault_tï¼‰
- * - ä¸šåŠ¡å±‚å¤±è´¥ç»Ÿä¸€å¤„ç†ï¼Œä¸éœ€è¦åŒºåˆ†å…·ä½“åŽŸå› 
+ * ÎªÊ²Ã´²»ÐèÒª´íÎóÂë£º
+ * - Ó²¼þ²ã´íÎó£¨HEAD/TAIL/CRC/³¤¶È/×ªÒåÒì³££©ÔÚ proto_frame_unpack() ¾Í±»¾Ü¾ø
+ * - µØÖ·´íÎóÔÚ app_frame_handler_dispatch() ¾Í±»¹ýÂË
+ * - ´«¸ÐÆ÷¹ÊÕÏÓÉ×¨ÃÅµÄ ALARM Ö¡ÉÏ±¨£¨¼û proto_alarm_fault_t£©
+ * - ÒµÎñ²ãÊ§°ÜÍ³Ò»´¦Àí£¬²»ÐèÒªÇø·Ö¾ßÌåÔ­Òò
  * 
- * NACK è½½è·æ ¼å¼ï¼šæ— è½½è·ï¼ˆpayload_len = 0ï¼‰
+ * NACK ÔØºÉ¸ñÊ½£ºÎÞÔØºÉ£¨payload_len = 0£©
  */
 
 /* ============================================================================
- * ALARM ä¼ æ„Ÿå™¨æ•…éšœç ï¼ˆåè®® Â§6.5ï¼‰
+ * ALARM ´«¸ÐÆ÷¹ÊÕÏÂë£¨Ð­Òé ¡ì6.5£©
  * ============================================================================ */
 
 typedef enum
 {
-    PROTO_FAULT_PT100_OPEN        = 0x01,    /* PT100 æ–­è·¯ */
-    PROTO_FAULT_PT100_SHORT       = 0x02,    /* PT100 çŸ­è·¯ */
-    PROTO_FAULT_PRESS_NO_RESPOND  = 0x03,    /* åŽ‹åŠ›ä¼ æ„Ÿå™¨æ— å“åº” */
-    PROTO_FAULT_ADC_BAD           = 0x04,    /* ADC å¼‚å¸¸ */
-    PROTO_FAULT_RTC_BAD           = 0x05,    /* RTC å¼‚å¸¸ */
+    PROTO_FAULT_PT100_OPEN        = 0x01,    /* PT100 ¶ÏÂ· */
+    PROTO_FAULT_PT100_SHORT       = 0x02,    /* PT100 ¶ÌÂ· */
+    PROTO_FAULT_PRESS_NO_RESPOND  = 0x03,    /* Ñ¹Á¦´«¸ÐÆ÷ÎÞÏìÓ¦ */
+    PROTO_FAULT_ADC_BAD           = 0x04,    /* ADC Òì³£ */
+    PROTO_FAULT_RTC_BAD           = 0x05,    /* RTC Òì³£ */
 } proto_alarm_fault_t;
 
 /**
- * @brief ALARM è¶…é™ç±»åž‹
+ * @brief ALARM ³¬ÏÞÀàÐÍ
  */
 typedef enum
 {
-    PROTO_LIMIT_BELOW_LOW  = 0x01,          /* ä½ŽäºŽä¸‹é™ */
-    PROTO_LIMIT_ABOVE_HIGH = 0x02,          /* é«˜äºŽä¸Šé™ */
+    PROTO_LIMIT_BELOW_LOW  = 0x01,          /* µÍÓÚÏÂÏÞ */
+    PROTO_LIMIT_ABOVE_HIGH = 0x02,          /* ¸ßÓÚÉÏÏÞ */
 } proto_alarm_limit_t;
 
 /* ============================================================================
- * è½½è·ç»“æž„å®šä¹‰ - ç‰ˆæœ¬å·
+ * ÔØºÉ½á¹¹¶¨Òå - °æ±¾ºÅ
  * ============================================================================ */
 
 /**
- * @brief   ç‰ˆæœ¬å·è½½è·ï¼ˆç”¨äºŽ PROTO_ASK_VERSIONï¼‰
+ * @brief   °æ±¾ºÅÔØºÉ£¨ÓÃÓÚ PROTO_ASK_VERSION£©
  * 
  * @details
- * ç‰ˆæœ¬å·ä½¿ç”¨æ—¥æœŸæ ¼å¼ï¼šYYYYMMDD
- *   - ä¾‹å¦‚ï¼š20261007 è¡¨ç¤º 2026å¹´10æœˆ7æ—¥ç¼–è¯‘çš„ç‰ˆæœ¬
- *   - å­˜å‚¨ä¸º 4 å­—èŠ‚ï¼ˆuint32_tï¼‰ï¼Œå°ç«¯ä¼ è¾“
+ * °æ±¾ºÅÊ¹ÓÃÈÕÆÚ¸ñÊ½£ºYYYYMMDD
+ *   - ÀýÈç£º20261007 ±íÊ¾ 2026Äê10ÔÂ7ÈÕ±àÒëµÄ°æ±¾
+ *   - ´æ´¢Îª 4 ×Ö½Ú£¨uint32_t£©£¬Ð¡¶Ë´«Êä
  * 
- * è½½è·æ ¼å¼ï¼ˆå…± 8 å­—èŠ‚ï¼‰ï¼š
+ * ÔØºÉ¸ñÊ½£¨¹² 8 ×Ö½Ú£©£º
  *   [sw_version_date(4)] + [hw_version_date(4)]
  * 
  * @example
- *   è½¯ä»¶ç‰ˆæœ¬ï¼š20261007ï¼ˆ2026å¹´10æœˆ7æ—¥ï¼‰
- *   ç¡¬ä»¶ç‰ˆæœ¬ï¼š20260801ï¼ˆ2026å¹´8æœˆ1æ—¥ï¼‰
+ *   Èí¼þ°æ±¾£º20261007£¨2026Äê10ÔÂ7ÈÕ£©
+ *   Ó²¼þ°æ±¾£º20260801£¨2026Äê8ÔÂ1ÈÕ£©
  */
 typedef struct
 {
-    uint32_t sw_version_date;  /* è½¯ä»¶ç‰ˆæœ¬å·ï¼ˆæ—¥æœŸæ ¼å¼ YYYYMMDDï¼‰*/
-    uint32_t hw_version_date;  /* ç¡¬ä»¶ç‰ˆæœ¬å·ï¼ˆæ—¥æœŸæ ¼å¼ YYYYMMDDï¼‰*/
+    uint32_t sw_version_date;  /* Èí¼þ°æ±¾ºÅ£¨ÈÕÆÚ¸ñÊ½ YYYYMMDD£©*/
+    uint32_t hw_version_date;  /* Ó²¼þ°æ±¾ºÅ£¨ÈÕÆÚ¸ñÊ½ YYYYMMDD£©*/
 } proto_version_payload_t;
 
-/** ç‰ˆæœ¬å·è½½è·å­—èŠ‚æ•° */
+/** °æ±¾ºÅÔØºÉ×Ö½ÚÊý */
 #define PROTO_VERSION_PAYLOAD_SIZE  (8u)
 
 /* ============================================================================
- * è½½è·ç»“æž„å®šä¹‰ - æ¸©åŽ‹æ•°æ®
+ * ÔØºÉ½á¹¹¶¨Òå - ÎÂÑ¹Êý¾Ý
  * ============================================================================ */
 
 /**
- * @brief   æ¸©åŽ‹æ•°æ®è½½è·ï¼ˆç”¨äºŽ QUERY æ¸©åŽ‹æŸ¥è¯¢çš„å›žå¤ï¼‰
+ * @brief   ÎÂÑ¹Êý¾ÝÔØºÉ£¨ÓÃÓÚ QUERY ÎÂÑ¹²éÑ¯µÄ»Ø¸´£©
  * 
  * @details
- * è½½è·æ ¼å¼ï¼ˆå…± 6 å­—èŠ‚ï¼‰ï¼š
+ * ÔØºÉ¸ñÊ½£¨¹² 6 ×Ö½Ú£©£º
  *   [temperature_centi_c(2)] + [pressure_pa(4)]
  * 
- * æ•°æ®å•ä½ï¼š
- *   - temperature_centi_c: int16_tï¼Œå•ä½ 0.01Â°Cï¼ˆä¾‹å¦‚ 2550 è¡¨ç¤º 25.50Â°Cï¼‰
- *   - pressure_pa:         uint32_tï¼Œå•ä½ Paï¼ˆä¾‹å¦‚ 101325 è¡¨ç¤º 101.325 kPaï¼‰
+ * Êý¾Ýµ¥Î»£º
+ *   - temperature_centi_c: int16_t£¬µ¥Î» 0.01¡ãC£¨ÀýÈç 2550 ±íÊ¾ 25.50¡ãC£©
+ *   - pressure_pa:         uint32_t£¬µ¥Î» Pa£¨ÀýÈç 101325 ±íÊ¾ 101.325 kPa£©
  * 
- * @note    å°ç«¯ä¼ è¾“ï¼ˆä½Žå­—èŠ‚åœ¨å‰ï¼‰
+ * @note    Ð¡¶Ë´«Êä£¨µÍ×Ö½ÚÔÚÇ°£©
  * 
  * @example
- *   æ¸©åº¦ï¼š25.50Â°C  â†’ temperature_centi_c = 2550 â†’ [0xF6, 0x09]
- *   æ°”åŽ‹ï¼š101325Pa â†’ pressure_pa = 101325 â†’ [0xCD, 0x8B, 0x01, 0x00]
+ *   ÎÂ¶È£º25.50¡ãC  ¡ú temperature_centi_c = 2550 ¡ú [0xF6, 0x09]
+ *   ÆøÑ¹£º101325Pa ¡ú pressure_pa = 101325 ¡ú [0xCD, 0x8B, 0x01, 0x00]
  */
 typedef struct
 {
-    int16_t  temperature_centi_c;  /* æ¸©åº¦ï¼Œå•ä½ 0.01Â°Cï¼Œæœ‰ç¬¦å·ï¼ˆæ”¯æŒè´Ÿæ¸©ï¼‰*/
-    uint32_t pressure_pa;          /* æ°”åŽ‹ï¼Œå•ä½ Paï¼Œæ— ç¬¦å· */
+    int16_t  temperature_centi_c;  /* ÎÂ¶È£¬µ¥Î» 0.01¡ãC£¬ÓÐ·ûºÅ£¨Ö§³Ö¸ºÎÂ£©*/
+    uint32_t pressure_pa;          /* ÆøÑ¹£¬µ¥Î» Pa£¬ÎÞ·ûºÅ */
 } proto_temp_press_payload_t;
 
-/** æ¸©åŽ‹è½½è·å­—èŠ‚æ•° */
+/** ÎÂÑ¹ÔØºÉ×Ö½ÚÊý */
 #define PROTO_TEMP_PRESS_PAYLOAD_SIZE  (6u)
 
 /* ============================================================================
- * å¸§å¯¹è±¡ç»“æž„å®šä¹‰
+ * ÔØºÉ½á¹¹¶¨Òå - µç³ØµçÁ¿
  * ============================================================================ */
 
 /**
- * @brief åœ°å€å¯¹ï¼ˆè§£ç /ç¼–ç å‰çš„äººç±»å¯è¯»å½¢å¼ï¼‰
+ * @brief   µç³ØµçÁ¿ÔØºÉ£¨ÓÃÓÚ QUERY µç³Ø²éÑ¯µÄ»Ø¸´£©
+ *
+ * @details
+ * ÔØºÉ¸ñÊ½£¨¹² 1 ×Ö½Ú£©£º
+ *   [batt_pct(1)]
+ *
+ * Êý¾Ýµ¥Î»£º
+ *   - batt_pct: uint8_t£¬µç³ØÊ£ÓàµçÁ¿°Ù·Ö±È£¬·¶Î§ 0 ~ 100
+ *               £¨0 = ºÄ¾¡£¬100 = Âúµç£»ÓÉ¾®ÏÂ½Úµã°´µçÑ¹-·ÅµçÇúÏß»»ËãºóÉÏ±¨£¬
+ *                 ²»Ö±½ÓÉÏ±¨Ô­Ê¼µçÑ¹£©
+ *
+ * @note    Óë PROTO_ALARM_LOW_BATT ÔØºÉ¸ñÊ½Ò»ÖÂ£¨Í¬Îª [batt_pct(1)]£©£¬
+ *          ±£³ÖÈ«Á´Â·µçÁ¿ÓïÒåÍ³Ò»¡£
  */
 typedef struct
 {
-    uint8_t dst;       /* ç›®çš„åœ°å€ 0..15ï¼ˆè§ bsw_node_id.hï¼‰ */
-    uint8_t src;       /* æºåœ°å€   0..15 */
+    uint8_t batt_pct;  /* µç³ØÊ£ÓàµçÁ¿°Ù·Ö±È£¬·¶Î§ 0 ~ 100 */
+} proto_battery_payload_t;
+
+/** µç³ØµçÁ¿ÔØºÉ×Ö½ÚÊý */
+#define PROTO_BATTERY_PAYLOAD_SIZE  (1u)
+
+/* ============================================================================
+ * Ö¡¶ÔÏó½á¹¹¶¨Òå
+ * ============================================================================ */
+
+/**
+ * @brief µØÖ·¶Ô£¨½âÂë/±àÂëÇ°µÄÈËÀà¿É¶ÁÐÎÊ½£©
+ */
+typedef struct
+{
+    uint8_t dst;       /* Ä¿µÄµØÖ· 0..15£¨¼û bsw_node_id.h£© */
+    uint8_t src;       /* Ô´µØÖ·   0..15 */
 } proto_addr_t;
 
 /**
- * @brief ç±»åž‹/å­ç±»åž‹å¯¹
+ * @brief ÀàÐÍ/×ÓÀàÐÍ¶Ô
  */
 typedef struct
 {
-    proto_type_t type;     /* å¤§ç±»ï¼ˆQUERYã€CONTROLã€ASKã€REPLYã€ALARMã€SCANï¼‰ */
-    uint8_t      msg_num;  /* å­ç±»åž‹ 0..15ï¼Œå¯¹åº” proto_*_msg_t æžšä¸¾ */
+    proto_type_t type;     /* ´óÀà£¨QUERY¡¢CONTROL¡¢ASK¡¢REPLY¡¢ALARM¡¢SCAN£© */
+    uint8_t      msg_num;  /* ×ÓÀàÐÍ 0..15£¬¶ÔÓ¦ proto_*_msg_t Ã¶¾Ù */
 } proto_type_info_t;
 
 /**
- * @brief å®Œæ•´å¸§å¯¹è±¡ï¼ˆè§£ç åŽï¼‰
+ * @brief ÍêÕûÖ¡¶ÔÏó£¨½âÂëºó£©
  */
 typedef struct
 {
-    proto_addr_t      addr;                       /* åœ°å€å¯¹ï¼ˆDSTã€SRCï¼‰ */
-    proto_type_info_t type_info;                  /* ç±»åž‹å¯¹ï¼ˆTYPEã€MSG_NUMï¼‰ */
-    uint8_t           payload_len;                /* è½½è·é•¿åº¦ 0..PROTO_PAYLOAD_MAX */
-    uint8_t           payload[PROTO_PAYLOAD_MAX]; /* è½½è·æ•°æ® */
+    proto_addr_t      addr;                       /* µØÖ·¶Ô£¨DST¡¢SRC£© */
+    proto_type_info_t type_info;                  /* ÀàÐÍ¶Ô£¨TYPE¡¢MSG_NUM£© */
+    uint8_t           payload_len;                /* ÔØºÉ³¤¶È 0..PROTO_PAYLOAD_MAX */
+    uint8_t           payload[PROTO_PAYLOAD_MAX]; /* ÔØºÉÊý¾Ý */
 } proto_frame_t;
 
 /* ============================================================================
- * åœ°å€/ç±»åž‹ç¼–è§£ç å‡½æ•°
+ * µØÖ·/ÀàÐÍ±à½âÂëº¯Êý
  * ============================================================================ */
 
 /**
- * @brief   æŠŠ DST/SRC 4 ä½å¯¹æ‰“åŒ…åˆ° 1 å­—èŠ‚
- * @param   a  åœ°å€å¯¹æŒ‡é’ˆ
- * @return  æ‰“åŒ…åŽçš„å­—èŠ‚ (dst << 4) | (src & 0x0F)
+ * @brief   °Ñ DST/SRC 4 Î»¶Ô´ò°üµ½ 1 ×Ö½Ú
+ * @param   a  µØÖ·¶ÔÖ¸Õë
+ * @return  ´ò°üºóµÄ×Ö½Ú (dst << 4) | (src & 0x0F)
  */
 uint8_t proto_addr_pack(const proto_addr_t *a);
 
 /**
- * @brief   ä»Ž 1 å­—èŠ‚ ADDR è§£ç å‡º DST/SRC
- * @param   packed  æ‰“åŒ…çš„ ADDR å­—èŠ‚
- * @param   a       è¾“å‡ºåœ°å€å¯¹æŒ‡é’ˆ
+ * @brief   ´Ó 1 ×Ö½Ú ADDR ½âÂë³ö DST/SRC
+ * @param   packed  ´ò°üµÄ ADDR ×Ö½Ú
+ * @param   a       Êä³öµØÖ·¶ÔÖ¸Õë
  */
 void proto_addr_unpack(uint8_t packed, proto_addr_t *a);
 
 /**
- * @brief   æŠŠ TYPE/MSG_NUM 4 ä½å¯¹æ‰“åŒ…åˆ° 1 å­—èŠ‚
- * @param   t  ç±»åž‹å¯¹æŒ‡é’ˆ
- * @return  æ‰“åŒ…åŽçš„å­—èŠ‚ ((uint8_t)type << 4) | (msg_num & 0x0F)
+ * @brief   °Ñ TYPE/MSG_NUM 4 Î»¶Ô´ò°üµ½ 1 ×Ö½Ú
+ * @param   t  ÀàÐÍ¶ÔÖ¸Õë
+ * @return  ´ò°üºóµÄ×Ö½Ú ((uint8_t)type << 4) | (msg_num & 0x0F)
  */
 uint8_t proto_type_info_pack(const proto_type_info_t *t);
 
 /**
- * @brief   ä»Ž 1 å­—èŠ‚ TYPE_INFO è§£ç å‡º TYPE å’Œ MSG_NUM
- * @param   packed  æ‰“åŒ…çš„ TYPE_INFO å­—èŠ‚
- * @param   t       è¾“å‡ºç±»åž‹å¯¹æŒ‡é’ˆ
+ * @brief   ´Ó 1 ×Ö½Ú TYPE_INFO ½âÂë³ö TYPE ºÍ MSG_NUM
+ * @param   packed  ´ò°üµÄ TYPE_INFO ×Ö½Ú
+ * @param   t       Êä³öÀàÐÍ¶ÔÖ¸Õë
  */
 void proto_type_info_unpack(uint8_t packed, proto_type_info_t *t);
 
 /* ============================================================================
- * CRC-16/CCITT-FALSE æ ¡éªŒ
+ * CRC-16/CCITT-FALSE Ð£Ñé
  * ============================================================================ */
 
 /**
- * @brief   è®¡ç®— CRC-16/CCITT-FALSE
- * @param   data  è¾“å…¥æ•°æ®
- * @param   len   å­—èŠ‚æ•°
- * @return  16 ä½æ ¡éªŒå€¼ï¼ˆæŒ‰ä½è®¡ç®—ç‰ˆæœ¬ï¼Œ0 ROM å¼€é”€ï¼‰
+ * @brief   ¼ÆËã CRC-16/CCITT-FALSE
+ * @param   data  ÊäÈëÊý¾Ý
+ * @param   len   ×Ö½ÚÊý
+ * @return  16 Î»Ð£ÑéÖµ£¨°´Î»¼ÆËã°æ±¾£¬0 ROM ¿ªÏú£©
  * 
- * @note    åµŒå…¥å¼å‹å¥½ï¼š~8Ã— CPU æ¢ 0 ROMï¼ˆäº•ä¸‹èŠ‚ç‚¹ Flash ç´§å¼ ï¼‰ã€‚
- *          è‹¥å®žæµ‹ç“¶é¢ˆå¯æ¢æŸ¥è¡¨ï¼ˆ512 B ROM è¡¨ï¼‰ã€‚
+ * @note    Ç¶ÈëÊ½ÓÑºÃ£º~8¡Á CPU »» 0 ROM£¨¾®ÏÂ½Úµã Flash ½ôÕÅ£©¡£
+ *          ÈôÊµ²âÆ¿¾±¿É»»²é±í£¨512 B ROM ±í£©¡£
  */
 uint16_t proto_crc_calc(const uint8_t *data, uint32_t len);
 
 /* ============================================================================
- * å¸§æ‰“åŒ…/è§£åŒ…/æ ¡éªŒå‡½æ•°
+ * Ö¡´ò°ü/½â°ü/Ð£Ñéº¯Êý
  * ============================================================================ */
 
 /**
- * @brief   æŠŠ frame ç¼–ç ä¸ºå¸¦ HEAD/TAIL/è½¬ä¹‰/CRC16 çš„çº¿ç¼†å­—èŠ‚æµ
+ * @brief   °Ñ frame ±àÂëÎª´ø HEAD/TAIL/×ªÒå/CRC16 µÄÏßÀÂ×Ö½ÚÁ÷
  *
- * @param[out] buf        è¾“å‡ºç¼“å†²ï¼ˆâ‰¥ PROTO_FRAME_MAXï¼‰
- * @param      buf_size   ç¼“å†²å®¹é‡
- * @param[in]  frame      å¾…ç¼–ç å¸§ï¼ˆpayload_len â‰¤ PROTO_PAYLOAD_MAXï¼‰
- * @param[out] out_len    å®žé™…å†™å…¥å­—èŠ‚æ•°
+ * @param[out] buf        Êä³ö»º³å£¨¡Ý PROTO_FRAME_MAX£©
+ * @param      buf_size   »º³åÈÝÁ¿
+ * @param[in]  frame      ´ý±àÂëÖ¡£¨payload_len ¡Ü PROTO_PAYLOAD_MAX£©
+ * @param[out] out_len    Êµ¼ÊÐ´Èë×Ö½ÚÊý
  *
- * @retval PROTO_ERR_OK                     æˆåŠŸ
- * @retval PROTO_ERR_BUF_TOO_SMALL          ç¼“å†²è¿‡å°
- * @retval PROTO_ERR_PAYLOAD_TOO_LONG       è½½è·è¶…é•¿
- * @retval PROTO_ERR_ADDR_OUT_OF_RANGE      åœ°å€è¶Šç•Œ
+ * @retval PROTO_ERR_OK                     ³É¹¦
+ * @retval PROTO_ERR_BUF_TOO_SMALL          »º³å¹ýÐ¡
+ * @retval PROTO_ERR_PAYLOAD_TOO_LONG       ÔØºÉ³¬³¤
+ * @retval PROTO_ERR_ADDR_OUT_OF_RANGE      µØÖ·Ô½½ç
  */
 proto_err_t proto_frame_pack(uint8_t *buf, uint32_t buf_size,
                              const proto_frame_t *frame,
                              uint32_t *out_len);
 
 /**
- * @brief   ä»Žçº¿ç¼†å­—èŠ‚æµè§£ç å‡º frameï¼ˆè‡ªåŠ¨åŽ» HEAD/TAIL/è½¬ä¹‰/æ ¡éªŒ CRC16ï¼‰
+ * @brief   ´ÓÏßÀÂ×Ö½ÚÁ÷½âÂë³ö frame£¨×Ô¶¯È¥ HEAD/TAIL/×ªÒå/Ð£Ñé CRC16£©
  *
- * @param[in]  buf      è¾“å…¥å­—èŠ‚æµ
- * @param      buf_len  å­—èŠ‚æ•°ï¼ˆâ‰¥ PROTO_FRAME_MINï¼‰
- * @param[out] frame    è§£ç ç»“æžœ
+ * @param[in]  buf      ÊäÈë×Ö½ÚÁ÷
+ * @param      buf_len  ×Ö½ÚÊý£¨¡Ý PROTO_FRAME_MIN£©
+ * @param[out] frame    ½âÂë½á¹û
  *
- * @retval PROTO_ERR_OK                     æˆåŠŸ
- * @retval PROTO_ERR_BAD_HEAD               HEAD â‰  0xFF
- * @retval PROTO_ERR_BAD_TAIL               TAIL â‰  0x00 æˆ–æœªæ‰¾åˆ°
- * @retval PROTO_ERR_BAD_CRC                CRC16 æ ¡éªŒå¤±è´¥
- * @retval PROTO_ERR_LEN_MISMATCH           LEN ä¸Žè§£å‡ºçš„ PAYLOAD å­—èŠ‚æ•°ä¸åŒ¹é…
- * @retval PROTO_ERR_BAD_ESCAPE             è½¬ä¹‰åºåˆ—éžæ³•
- * @retval PROTO_ERR_PAYLOAD_TOO_LONG       è½½è·è¶…é•¿
- * @retval PROTO_ERR_TOO_SHORT              æ•´å¸§å­—èŠ‚æ•° < PROTO_FRAME_MIN
- * @retval PROTO_ERR_BUF_TOO_SMALL          ç¼“å†²è¿‡å°æˆ–å…¥å‚ NULL
+ * @retval PROTO_ERR_OK                     ³É¹¦
+ * @retval PROTO_ERR_BAD_HEAD               HEAD ¡Ù 0xFF
+ * @retval PROTO_ERR_BAD_TAIL               TAIL ¡Ù 0x00 »òÎ´ÕÒµ½
+ * @retval PROTO_ERR_BAD_CRC                CRC16 Ð£ÑéÊ§°Ü
+ * @retval PROTO_ERR_LEN_MISMATCH           LEN Óë½â³öµÄ PAYLOAD ×Ö½ÚÊý²»Æ¥Åä
+ * @retval PROTO_ERR_BAD_ESCAPE             ×ªÒåÐòÁÐ·Ç·¨
+ * @retval PROTO_ERR_PAYLOAD_TOO_LONG       ÔØºÉ³¬³¤
+ * @retval PROTO_ERR_TOO_SHORT              ÕûÖ¡×Ö½ÚÊý < PROTO_FRAME_MIN
+ * @retval PROTO_ERR_BUF_TOO_SMALL          »º³å¹ýÐ¡»òÈë²Î NULL
  */
 proto_err_t proto_frame_unpack(const uint8_t *buf, uint32_t buf_len,
                                proto_frame_t *frame);
 
 /**
- * @brief   è½»é‡æ ¡éªŒï¼ˆä¸å¡« frameï¼Œåªæ£€æŸ¥ HEAD/TAIL/TYPE/LEN åˆæ³•æ€§ï¼‰
- * @param   buf      è¾“å…¥å­—èŠ‚æµ
- * @param   buf_len  å­—èŠ‚æ•°
- * @return  proto_err_t æ ¡éªŒç»“æžœ
+ * @brief   ÇáÁ¿Ð£Ñé£¨²»Ìî frame£¬Ö»¼ì²é HEAD/TAIL/TYPE/LEN ºÏ·¨ÐÔ£©
+ * @param   buf      ÊäÈë×Ö½ÚÁ÷
+ * @param   buf_len  ×Ö½ÚÊý
+ * @return  proto_err_t Ð£Ñé½á¹û
  * 
- * @note    å®Œæ•´ CRC æ ¡éªŒäº¤ç»™ proto_frame_unpackï¼Œæœ¬å‡½æ•°é€‚åˆ"å…ˆçœ‹å¤´å†è¯´"çš„åœºæ™¯
+ * @note    ÍêÕû CRC Ð£Ñé½»¸ø proto_frame_unpack£¬±¾º¯ÊýÊÊºÏ"ÏÈ¿´Í·ÔÙËµ"µÄ³¡¾°
  */
 proto_err_t proto_frame_validate(const uint8_t *buf, uint32_t buf_len);
 
 /* ============================================================================
- * ä¾¿åˆ©å®
+ * ±ãÀûºê
  * ============================================================================ */
 
-/** åˆ¤æ–­æŸ TYPE æ˜¯å¦å·²çŸ¥ */
+/** ÅÐ¶ÏÄ³ TYPE ÊÇ·ñÒÑÖª */
 #define PROTO_TYPE_IS_VALID(t) \
     ((t) == PROTO_TYPE_QUERY  || (t) == PROTO_TYPE_CONTROL || \
      (t) == PROTO_TYPE_ASK    || (t) == PROTO_TYPE_ALARM)
 
-/** åˆ¤æ–­æŸåœ°å€ 4 ä½å€¼æ˜¯å¦åˆæ³• */
+/** ÅÐ¶ÏÄ³µØÖ· 4 Î»ÖµÊÇ·ñºÏ·¨ */
 #define PROTO_ADDR_IS_VALID(a)  ((a) <= PROTO_ADDR_NIBBLE_MASK)
 
-/** æŒ‰å·²çŸ¥ TYPE æ ¡éªŒ MSG_NUM æ˜¯å¦åœ¨è¯¥ TYPE çš„å­è¡¨å†…ï¼ˆä¸åšå¼ºç±»åž‹æ£€æŸ¥ï¼Œä»…èŒƒå›´ï¼‰ */
+/** °´ÒÑÖª TYPE Ð£Ñé MSG_NUM ÊÇ·ñÔÚ¸Ã TYPE µÄ×Ó±íÄÚ£¨²»×öÇ¿ÀàÐÍ¼ì²é£¬½ö·¶Î§£© */
 #define PROTO_MSG_NUM_IN_RANGE(m)  ((m) <= 0x0Fu)
 
 /* ============================================================================
- * æŽ¥æ”¶ä¾§çŠ¶æ€æœºï¼ˆBit æµ â†’ å¸§å¯¹è±¡ï¼‰
+ * ½ÓÊÕ²à×´Ì¬»ú£¨Bit Á÷ ¡ú Ö¡¶ÔÏó£©
  * ============================================================================ */
 
 /**
- * @brief   æŽ¥æ”¶çŠ¶æ€
+ * @brief   ½ÓÊÕ×´Ì¬
  */
 typedef enum
 {
-    PROTO_RX_IDLE,          /* ç©ºé—²ï¼Œç­‰å¾…æ•°æ® */
-    PROTO_RX_SYNCING,       /* é€ bit åŒæ­¥ä¸­ï¼šæœç´¢å¸§å¤´å¹¶æŽ¥æ”¶å¸§ä½“ */
-    PROTO_RX_DONE,          /* æŽ¥æ”¶å®Œæˆï¼Œå¸§å¯å– */
-    PROTO_RX_ERROR,         /* æŽ¥æ”¶é”™è¯¯ï¼ˆCRC å¤±è´¥ç­‰ï¼‰ */
+    PROTO_RX_IDLE,          /* ¿ÕÏÐ£¬µÈ´ýÊý¾Ý */
+    PROTO_RX_SYNCING,       /* Öð bit Í¬²½ÖÐ£ºËÑË÷Ö¡Í·²¢½ÓÊÕÖ¡Ìå */
+    PROTO_RX_DONE,          /* ½ÓÊÕÍê³É£¬Ö¡¿ÉÈ¡ */
+    PROTO_RX_ERROR,         /* ½ÓÊÕ´íÎó£¨CRC Ê§°ÜµÈ£© */
 } proto_rx_state_t;
 
 /**
- * @brief   åˆå§‹åŒ–æŽ¥æ”¶çŠ¶æ€æœº
- * @param   local_addr  æœ¬æœºåœ°å€ï¼ˆç”¨äºŽæ—©æœŸåœ°å€è¿‡æ»¤ï¼‰
+ * @brief   ³õÊ¼»¯½ÓÊÕ×´Ì¬»ú
+ * @param   local_addr  ±¾»úµØÖ·£¨ÓÃÓÚÔçÆÚµØÖ·¹ýÂË£©
  * @return  PROTO_ERR_OK
  * 
- * @note    æŽ¥æ”¶æ¡ä»¶ï¼š
- *            1. ç›®çš„åœ°å€ == local_addrï¼ˆå•æ’­ï¼‰
- *            2. ç›®çš„åœ°å€ == 0xFï¼ˆå¹¿æ’­ï¼‰ä¸” ä¸Šçº§æˆ–ä¸‹çº§åœ°å€æœªçŸ¥
- *          é€šè¿‡ bsw_node_id_set_upstream/downstream() è®¾ç½®é‚»å±…åœ°å€åŽï¼Œ
- *          å½“ä¸Šä¸‹çº§åœ°å€éƒ½å·²çŸ¥æ—¶ï¼Œå°†æ‹’ç»æŽ¥æ”¶å¹¿æ’­å¸§ï¼Œé¿å…å¹²æ‰°å…¶ä»–é“¾è·¯ã€‚
+ * @note    ½ÓÊÕÌõ¼þ£º
+ *            1. Ä¿µÄµØÖ· == local_addr£¨µ¥²¥£©
+ *            2. Ä¿µÄµØÖ· == 0xF£¨¹ã²¥£©ÇÒ ÉÏ¼¶»òÏÂ¼¶µØÖ·Î´Öª
+ *          Í¨¹ý bsw_node_id_set_upstream/downstream() ÉèÖÃÁÚ¾ÓµØÖ·ºó£¬
+ *          µ±ÉÏÏÂ¼¶µØÖ·¶¼ÒÑÖªÊ±£¬½«¾Ü¾ø½ÓÊÕ¹ã²¥Ö¡£¬±ÜÃâ¸ÉÈÅÆäËûÁ´Â·¡£
  */
 proto_err_t proto_rx_init(uint8_t local_addr);
 
 /**
- * @brief   å–‚å…¥å•ä¸ª bitï¼ˆä½çº§å¸§åŒæ­¥çŠ¶æ€æœºå…¥å£ï¼‰
- * @param   bit  å•ä¸ª bitï¼ˆ0 æˆ– 1ï¼‰
+ * @brief   Î¹Èëµ¥¸ö bit£¨Î»¼¶Ö¡Í¬²½×´Ì¬»úÈë¿Ú£©
+ * @param   bit  µ¥¸ö bit£¨0 »ò 1£©
  *
- * @note    ä½çº§çŠ¶æ€æœºï¼ˆMSB firstï¼Œä¸Žè°ƒåˆ¶å™¨å‘é€ä¸€è‡´ï¼‰ï¼š
- *          - é€ bit æœç´¢ 8 ä¸ªè¿žç»­ 1ï¼ˆ0xFF å¸§å¤´ï¼‰ï¼Œé”™ä½æ—¶è‡ªåŠ¨é‡æ–°æœç´¢
- *          - å¸§å¤´é”å®šåŽæŒ‰ ADDR â†’ TYPE_INFO â†’ LEN â†’ PAYLOAD â†’ CRC16 â†’ TAIL ä¾æ¬¡ç´¯ç§¯
- *          - ADDR/TYPE_INFO/LEN è¾¹æ”¶è¾¹æ—©æœŸè¿‡æ»¤ï¼Œä¸åŒ¹é…å³å¼ƒå¸§é‡æ–°æœå¤´
- *          - PAYLOAD/CRC16 èµ°è½¬ä¹‰ï¼ˆESC + markerï¼‰ï¼ŒTAIL ä¸ºè£¸ 0x00
- *          - æ”¶é½åŽæ ¡éªŒ CRC16ï¼šæˆåŠŸ â†’ PROTO_RX_DONEï¼Œå¤±è´¥ â†’ PROTO_RX_ERROR
+ * @note    Î»¼¶×´Ì¬»ú£¨MSB first£¬Óëµ÷ÖÆÆ÷·¢ËÍÒ»ÖÂ£©£º
+ *          - Öð bit ËÑË÷ 8 ¸öÁ¬Ðø 1£¨0xFF Ö¡Í·£©£¬´íÎ»Ê±×Ô¶¯ÖØÐÂËÑË÷
+ *          - Ö¡Í·Ëø¶¨ºó°´ ADDR ¡ú TYPE_INFO ¡ú LEN ¡ú PAYLOAD ¡ú CRC16 ¡ú TAIL ÒÀ´ÎÀÛ»ý
+ *          - ADDR/TYPE_INFO/LEN ±ßÊÕ±ßÔçÆÚ¹ýÂË£¬²»Æ¥Åä¼´ÆúÖ¡ÖØÐÂËÑÍ·
+ *          - PAYLOAD/CRC16 ×ß×ªÒå£¨ESC + marker£©£¬TAIL ÎªÂã 0x00
+ *          - ÊÕÆëºóÐ£Ñé CRC16£º³É¹¦ ¡ú PROTO_RX_DONE£¬Ê§°Ü ¡ú PROTO_RX_ERROR
  */
 void proto_rx_feed_bit(uint8_t bit);
 
 /**
- * @brief   æ‰¹é‡å–‚å…¥ bit æµï¼ˆå†…éƒ¨é€ bit è°ƒç”¨ proto_rx_feed_bitï¼‰
- * @param   bit_buf     bit ç¼“å†²ï¼ˆæ¯ä¸ªå…ƒç´ å­˜ 0 æˆ– 1ï¼Œbit_buf[i] ä¸ºç¬¬ i ä¸ª bitï¼‰
- * @param   bit_count   bit æ•°ï¼ˆæ— éœ€ 8 çš„å€æ•°ï¼‰
- * @return  proto_err_t PROTO_ERR_OK è¡¨ç¤ºå·²å¤„ç†ï¼›å¸§çŠ¶æ€è§ proto_rx_get_state()
+ * @brief   ÅúÁ¿Î¹Èë bit Á÷£¨ÄÚ²¿Öð bit µ÷ÓÃ proto_rx_feed_bit£©
+ * @param   bit_buf     bit »º³å£¨Ã¿¸öÔªËØ´æ 0 »ò 1£¬bit_buf[i] ÎªµÚ i ¸ö bit£©
+ * @param   bit_count   bit Êý£¨ÎÞÐè 8 µÄ±¶Êý£©
+ * @return  proto_err_t PROTO_ERR_OK ±íÊ¾ÒÑ´¦Àí£»Ö¡×´Ì¬¼û proto_rx_get_state()
  */
 proto_err_t proto_rx_feed_bits(const uint8_t *bit_buf, uint16_t bit_count);
 
 /**
- * @brief   èŽ·å–æŽ¥æ”¶çŠ¶æ€
- * @return  proto_rx_state_t å½“å‰çŠ¶æ€
+ * @brief   »ñÈ¡½ÓÊÕ×´Ì¬
+ * @return  proto_rx_state_t µ±Ç°×´Ì¬
  */
 proto_rx_state_t proto_rx_get_state(void);
 
 /**
- * @brief   å–å‡ºè§£æžå¥½çš„å¸§ï¼ˆä»… PROTO_RX_DONE çŠ¶æ€æœ‰æ•ˆï¼‰
- * @param[out] out  è¾“å‡ºå¸§å¯¹è±¡
- * @return  proto_err_t å–å‡ºç»“æžœ
+ * @brief   È¡³ö½âÎöºÃµÄÖ¡£¨½ö PROTO_RX_DONE ×´Ì¬ÓÐÐ§£©
+ * @param[out] out  Êä³öÖ¡¶ÔÏó
+ * @return  proto_err_t È¡³ö½á¹û
  * 
- * @note    è°ƒç”¨åŽçŠ¶æ€æœºè‡ªåŠ¨å›žåˆ° IDLE
+ * @note    µ÷ÓÃºó×´Ì¬»ú×Ô¶¯»Øµ½ IDLE
  */
 proto_err_t proto_rx_take_frame(proto_frame_t *out);
 
 /**
- * @brief   èŽ·å–æœ€åŽä¸€æ¬¡æŽ¥æ”¶é”™è¯¯ç ï¼ˆä»… PROTO_RX_ERROR çŠ¶æ€æœ‰æ•ˆï¼‰
- * @return  proto_err_t é”™è¯¯ç 
+ * @brief   »ñÈ¡×îºóÒ»´Î½ÓÊÕ´íÎóÂë£¨½ö PROTO_RX_ERROR ×´Ì¬ÓÐÐ§£©
+ * @return  proto_err_t ´íÎóÂë
  */
 proto_err_t proto_rx_get_last_error(void);
 

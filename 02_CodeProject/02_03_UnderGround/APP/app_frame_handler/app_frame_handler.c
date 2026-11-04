@@ -14,7 +14,7 @@
  *   - _handle_query_frame()    QUERY 类型查询处理（函数表，4 项）
  *     - PROTO_QUERY_VERSION    版本号查询（? 已完成）
  *     - PROTO_QUERY_TEMP_PRESS 温压查询（? 已完成）
- *     - PROTO_QUERY_BATTERY    电池查询（? 待实现）
+ *     - PROTO_QUERY_BATTERY    电池查询（? 预留，采集未接线暂回 NACK）
  *     - PROTO_QUERY_FAULT      故障查询（? 待实现）
  *
  *   - _handle_control_frame()  CONTROL 类型控制帧（函数表，5 项）
@@ -53,6 +53,7 @@
 #include "bsw_proto.h"
 #include "bsw_version.h"
 #include "bsw_node_id.h"
+#include "bsw_log.h"
 #include "app_sensor.h"
 #include "app_msg_send.h"
 #include "app_msg_freq.h"
@@ -60,7 +61,7 @@
 #include "app_node_fsm.h"
 #include "app_scan_listen.h"
 #include "app_scan.h"
-#include "app_console.h"
+#include "app_remote_cmd.h"
 
 /* ========== 配置宏定义 ========== */
 
@@ -439,7 +440,7 @@ frame_handler_ret_t app_frame_handler_dispatch(const proto_frame_t *frame,
         if (((frame->type_info.type == PROTO_TYPE_QUERY) && (frame->payload_len > 0U))
             || (frame->type_info.type == PROTO_TYPE_ALARM))
         {
-            app_console_on_frame(frame);
+            app_remote_cmd_on_frame(frame);
             return FRAME_HANDLER_OK;
         }
 
@@ -644,20 +645,27 @@ static frame_handler_ret_t _handle_query_temp_press(const proto_frame_t *frame,
 }
 
 /**
- * @brief 处理电池查询（TODO）
+ * @brief 处理电池查询（预留接口，电池采集未接线暂回 NACK）
  * @param frame 查询帧
  * @param p_reply_buf 回复帧缓冲区
  * @param p_reply_count 输出：回复帧数量
  * @return 处理结果
+ *
+ * @details
+ * 电池电压采集通道与放电曲线尚未标定，本函数暂以 NACK 兜底，
+ * 避免上报虚假电量误导上位机。硬件就绪后在此替换为真实采集链路：
+ *   1. 读 VBAT 电压
+ *   2. 按电压-放电曲线换算成百分比 batt_pct（0 ~ 100）
+ *   3. 组装 ACK + 单字节 [batt_pct(1)] 数据帧（见 proto_battery_payload_t）
  */
 static frame_handler_ret_t _handle_query_battery(const proto_frame_t *frame,
                                                  proto_frame_t *p_reply_buf,
                                                  uint8_t *p_reply_count)
 {
-    (void)frame;
-    (void)p_reply_buf;
-    (void)p_reply_count;
-    /* TODO: 读取电池电压并组装回复 */
+    bsw_log("WARN battery query: source not wired, reply NACK\r\n");
+
+    _make_nack_frame(frame, &p_reply_buf[0]);
+    *p_reply_count = 1;
     return FRAME_HANDLER_OK;
 }
 

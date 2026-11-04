@@ -1,17 +1,17 @@
 /**
  * @file    bsw_node_id.h
- * @brief   节点设备地址模块 - BSW 层
+ * @brief   �ڵ��豸��ַģ�� - BSW ��
  *
- * 4 位地址固定分配表（协议 §4.3，井下次序 ground → underground）：
- *   0000         井上主机
- *   0001~1101    中继 1 ~ 中继 13
- *   1110         井下底节
- *   1111         广播地址（用于握手阶段，目的地址未知时）
+ * 4 λ��ַ�̶��������Э�� ��4.3�����´��� ground �� underground����
+ *   0000         ��������
+ *   0001~1101    �м� 1 ~ �м� 13
+ *   1110         ���µ׽�
+ *   1111         �㲥��ַ���������ֽ׶Σ�Ŀ�ĵ�ַδ֪ʱ��
  *
- * 应答槽时序（用户描述协议）：
- *   槽间距 = 200 ms    →  本节点槽起点 = my_id × 200
+ * Ӧ���ʱ���û�����Э�飩��
+ *   �ۼ�� = 200 ms    ��  ���ڵ����� = my_id �� 200
  *
- * 本机地址：改下面 LOCAL_ADDRESS 一行即可。
+ * ������ַ��Ĭ��ȡ LOCAL_ADDRESS���ϵ�ʱ���ȴ� Flash �ָ������� id �������ã���
  */
 
 #ifndef BSW_NODE_ID_H
@@ -24,9 +24,9 @@
 extern "C" {
 #endif
 
-/* ========== 地址分配表（ground → underground，固定 16 格） ========== */
+/* ========== ��ַ�������ground �� underground���̶� 16 �� ========== */
 
-#define BSW_NODE_ADDR_GROUND          0x0u   /* 井上主机     */
+#define BSW_NODE_ADDR_GROUND          0x0u   /* ��������     */
 #define BSW_NODE_ADDR_RELAY_1         0x1u
 #define BSW_NODE_ADDR_RELAY_2         0x2u
 #define BSW_NODE_ADDR_RELAY_3         0x3u
@@ -40,24 +40,26 @@ extern "C" {
 #define BSW_NODE_ADDR_RELAY_11        0xBu
 #define BSW_NODE_ADDR_RELAY_12        0xCu
 #define BSW_NODE_ADDR_RELAY_13        0xDu
-#define BSW_NODE_ADDR_UNDERGROUND     0xEu   /* 井下底节     */
-#define BSW_NODE_ADDR_BROADCAST       0xFu   /* 广播地址（握手阶段）*/
+#define BSW_NODE_ADDR_UNDERGROUND     0xEu   /* ���µ׽�     */
+#define BSW_NODE_ADDR_BROADCAST       0xFu   /* �㲥��ַ�����ֽ׶Σ�*/
 
 #define BSW_NODE_ID_BITS         4u
 #define BSW_NODE_ID_ADDR_MAX     ((1u << BSW_NODE_ID_BITS) - 1u)   /* 15 */
 #define BSW_NODE_ID_INVALID      0xFFu
 
-/* ========== 本机地址（单点配置：build 时改这一行） ========== */
+/* ========== ������ַĬ��ֵ��build ʱ����һ�У� ==========
+ * �ϵ�ʱ app_main ���ȳ��Դ� Flash �ָ�������ַ������ id �����ѱ��棩��
+ * �ָ�ʧ�ܲŻ��˵���Ĭ��ֵ�� */
 #define LOCAL_ADDRESS    BSW_NODE_ADDR_UNDERGROUND
 
-/* ========== 邻居节点地址常量 ========== */
+/* ========== �ھӽڵ��ַ���� ========== */
 
-/** 邻居地址未知时的哨兵值 */
+/** �ھӵ�ַδ֪ʱ���ڱ�ֵ */
 #define BSW_NODE_ADDR_UNKNOWN    0xFFu
 
-/* ========== 应答槽时序常量 ========== */
+/* ========== Ӧ���ʱ���� ========== */
 
-/** 槽间距：本节点槽起点 = my_id × BSW_NODE_REPLY_STEP_MS (单位 ms) */
+/** �ۼ�ࣺ���ڵ����� = my_id �� BSW_NODE_REPLY_STEP_MS (��λ ms) */
 #define BSW_NODE_REPLY_STEP_MS   200u
 
 /* ========== API ========== */
@@ -66,55 +68,55 @@ void bsw_node_id_init(uint8_t hard_id);
 uint8_t bsw_node_id_get(void);
 
 /**
- * @brief   设置上级节点地址（向井上方向，ground 方向）
- * @param   addr  上级地址（0~15），或 BSW_NODE_ADDR_UNKNOWN 表示清除
+ * @brief   �����ϼ��ڵ��ַ�����Ϸ���ground ����
+ * @param   addr  �ϼ���ַ��0~15������ BSW_NODE_ADDR_UNKNOWN ��ʾ���
  */
 void bsw_node_id_set_upstream(uint8_t addr);
 
 /**
- * @brief   获取上级节点地址
- * @return  上级地址，BSW_NODE_ADDR_UNKNOWN 表示未知
+ * @brief   ��ȡ�ϼ��ڵ��ַ
+ * @return  �ϼ���ַ��BSW_NODE_ADDR_UNKNOWN ��ʾδ֪
  */
 uint8_t bsw_node_id_get_upstream(void);
 
 /**
- * @brief   设置下级节点地址（向井下方向，underground 方向）
- * @param   addr  下级地址（0~15），或 BSW_NODE_ADDR_UNKNOWN 表示清除
+ * @brief   �����¼��ڵ��ַ�����·���underground ����
+ * @param   addr  �¼���ַ��0~15������ BSW_NODE_ADDR_UNKNOWN ��ʾ���
  */
 void bsw_node_id_set_downstream(uint8_t addr);
 
 /**
- * @brief   获取下级节点地址
- * @return  下级地址，BSW_NODE_ADDR_UNKNOWN 表示未知
+ * @brief   ��ȡ�¼��ڵ��ַ
+ * @return  �¼���ַ��BSW_NODE_ADDR_UNKNOWN ��ʾδ֪
  */
 uint8_t bsw_node_id_get_downstream(void);
 
 /**
- * @brief   上级地址是否已学到（来自 ACK / FREQ_PAIR 回复帧的 SRC 字段）
- * @return  true = 已知，false = 仍为 BSW_NODE_ADDR_UNKNOWN
+ * @brief   �ϼ���ַ�Ƿ���ѧ�������� ACK / FREQ_PAIR �ظ�֡�� SRC �ֶΣ�
+ * @return  true = ��֪��false = ��Ϊ BSW_NODE_ADDR_UNKNOWN
  */
 bool bsw_node_id_has_upstream(void);
 
 /**
- * @brief   下级地址是否已学到（来自 ACK / FREQ_PAIR 回复帧的 SRC 字段）
- * @return  true = 已知，false = 仍为 BSW_NODE_ADDR_UNKNOWN
+ * @brief   �¼���ַ�Ƿ���ѧ�������� ACK / FREQ_PAIR �ظ�֡�� SRC �ֶΣ�
+ * @return  true = ��֪��false = ��Ϊ BSW_NODE_ADDR_UNKNOWN
  */
 bool bsw_node_id_has_downstream(void);
 
 /**
- * @brief   判断当前是否可以接收广播地址的帧
- * @return  true = 可以接收广播（上级或下级地址未知）
- *          false = 不接收广播（上下级地址都已知）
+ * @brief   �жϵ�ǰ�Ƿ���Խ��չ㲥��ַ��֡
+ * @return  true = ���Խ��չ㲥���ϼ����¼���ַδ֪��
+ *          false = �����չ㲥�����¼���ַ����֪��
  */
 bool bsw_node_id_can_accept_broadcast(void);
 
-/** 槽点未初始化时的哨兵值（表示"永不轮到"）*/
+/** �۵�δ��ʼ��ʱ���ڱ�ֵ����ʾ"�����ֵ�"��*/
 #define BSW_NODE_ID_SLOT_INVALID    0xFFFFFFFFUL
 
 /**
- * @brief   取本节点槽起点（相对扫频结束时刻的延迟，单位 ms）
- * @return  LOCAL_ADDRESS × BSW_NODE_REPLY_STEP_MS
- * @note    未 init 时返回 BSW_NODE_ID_SLOT_INVALID（哨兵：永不轮到）
+ * @brief   ȡ���ڵ����㣨���ɨƵ����ʱ�̵��ӳ٣���λ ms��
+ * @return  LOCAL_ADDRESS �� BSW_NODE_REPLY_STEP_MS
+ * @note    δ init ʱ���� BSW_NODE_ID_SLOT_INVALID���ڱ��������ֵ���
  */
 uint32_t bsw_node_id_get_reply_delay_ms(void);
 

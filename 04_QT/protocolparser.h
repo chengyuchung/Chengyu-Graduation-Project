@@ -1,0 +1,65 @@
+#ifndef PROTOCOLPARSER_H
+#define PROTOCOLPARSER_H
+
+#include <QString>
+#include <QtGlobal>
+
+/**
+ * @brief 单条串口回显的结构化解析结果。
+ *
+ * 井上节点回显均为 ASCII 文本行，格式约定：
+ *   VERSION sw=%u hw=%u
+ *   TEMPPRESS temp=%d press=%u      (temp: int16, 0.01°C; press: uint32, 0.01MPa)
+ *   BATTERY pct=%u%%
+ *   CMD: v=version t=temp/press b=battery id=<1..14> h=help
+ *   OK ... / ERR ...
+ */
+struct QueryResult
+{
+    enum class Type {
+        Version,
+        TempPress,
+        Battery,
+        Alarm,
+        Help,
+        Ok,
+        Error,
+        Unknown
+    };
+
+    Type type = Type::Unknown;
+    QString raw;   // 去回车后的原始行
+
+    // 源节点地址（回显帧的 addr.src）。
+    // 哨兵 0xFF = 回显无 src 字段（旧固件）；0 是合法地址（井上主机）。
+    quint8 src = 0xFF;
+
+    // VERSION
+    quint32 sw = 0;
+    quint32 hw = 0;
+
+    // TEMPPRESS（原始值）
+    qint16  tempRaw  = 0;   // 0.01°C
+    quint32 pressRaw = 0;   // 0.01MPa
+
+    // BATTERY
+    quint8 batteryPct = 0;  // 0~100
+
+    // ALARM
+    quint8 alarmMsg = 0;    // 告警子类型
+
+    // CMD/OK/ERR/未知 的文本
+    QString message;
+
+    // 便捷换算
+    double tempCelsius() const { return tempRaw / 100.0; }   // °C
+    double pressMPa()    const { return pressRaw / 100.0; }  // MPa
+};
+
+class ProtocolParser
+{
+public:
+    static QueryResult parse(const QString &line);
+};
+
+#endif // PROTOCOLPARSER_H

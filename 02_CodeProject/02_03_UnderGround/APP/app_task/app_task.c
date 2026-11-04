@@ -25,7 +25,7 @@
 #include "bsw_bfsk_mod.h"
 #include "app_msg_send.h"
 #include "app_node_fsm.h"
-#include "app_console.h"
+#include "app_remote_cmd.h"
 
 /* ========== 任务句柄（集中管理） ========== */
 
@@ -68,7 +68,7 @@ static void entry_com(void const *arg)
         bsw_bfsk_mod_run(now);
 
         /* 2. 串口命令控制台：取字节累积成行，井上节点解析并触发下行查询 */
-        app_console_run(now);
+        app_remote_cmd_run(now);
 
         /* 3. 调制器回 IDLE 后逐帧发出暂存帧（单帧串行） */
         app_msg_send_pump(now);

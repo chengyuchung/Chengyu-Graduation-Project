@@ -1,14 +1,15 @@
 /**
- * @file    app_console.c
+ * @file    app_remote_cmd.c
  * @brief   井上节点串口命令控制台实现
  */
 
-#include "app_console.h"
+#include "app_remote_cmd.h"
 
 #include <string.h>
 #include "mcal_uart.h"
 #include "bsw_log.h"
 #include "bsw_node_id.h"
+#include "bsw_freq_storage.h"
 #include "app_node_fsm.h"
 #include "app_link.h"
 
@@ -17,9 +18,9 @@
 /* ============================================================================ */
 
 /** 命令行长缓冲（含末尾 NUL） */
-#define APP_CONSOLE_LINE_MAX  (32u)
+#define APP_REMOTE_CMD_LINE_MAX  (32u)
 
-static char    s_line_buf[APP_CONSOLE_LINE_MAX];
+static char    s_line_buf[APP_REMOTE_CMD_LINE_MAX];
 static uint8_t s_line_len = 0;
 
 /* ============================================================================ */
@@ -55,6 +56,58 @@ static void _send_query(proto_query_msg_t msg, uint32_t now_tick)
 }
 
 /**
+ * @brief 解析并执行本机地址设置命令（id <十进制 0~14>）
+ *
+ * @details
+ * 命令仅写 Flash，不改变当前运行中的 s_node_id：改地址会打乱链路状态机、
+ * 频点方向与邻居关系，必须重启后统一重算。故打印"重启生效"提示。
+ */
+static void _parse_set_id(void)
+{
+    const char *p = s_line_buf + 2;   /* 跳过 "id" */
+
+    while (*p == ' ' || *p == '\t')
+    {
+        ++p;
+    }
+
+    uint16_t val = 0;
+    bool has_digit = false;
+    while (*p >= '0' && *p <= '9')
+    {
+        has_digit = true;
+        val = val * 10u + (uint16_t)(*p - '0');
+        if (val > 15u)
+        {
+            bsw_log("ERR addr out of range (0..14)\r\n");
+            return;
+        }
+        ++p;
+    }
+
+    while (*p == ' ' || *p == '\t')
+    {
+        ++p;
+    }
+
+    if (!has_digit || *p != '\0' || val > 14u)
+    {
+        bsw_log("ERR usage: id <0..14>\r\n");
+        return;
+    }
+
+    uint8_t new_id = (uint8_t)val;
+    if (bsw_freq_storage_save_local_addr(new_id) != 0)
+    {
+        bsw_log("ERR save addr to flash failed\r\n");
+        return;
+    }
+
+    bsw_log("OK local addr=%u saved; current=%u (reboot to apply)\r\n",
+            (unsigned)new_id, (unsigned)bsw_node_id_get());
+}
+
+/**
  * @brief 解析一条完整命令行
  * @param now_tick 当前时刻（ms）
  */
@@ -64,20 +117,42 @@ static void _parse_line(uint32_t now_tick)
 
     switch (s_line_buf[0])
     {
-    case 'v':
-    case 'V':
-        _send_query(PROTO_QUERY_VERSION, now_tick);
+    case 'i':
+    case 'I':
+        /* 本机地址设置：所有节点（井上/中继/井下）现场均可用 */
+        _parse_set_id();
         break;
 
+    case 'v':
+    case 'V':
     case 't':
     case 'T':
-        _send_query(PROTO_QUERY_TEMP_PRESS, now_tick);
+    case 'b':
+    case 'B':
+        /* 查询命令仅井上节点可用 */
+        if (app_node_fsm_get_role() != NODE_ROLE_SURFACE)
+        {
+            bsw_log("ERR query cmd only for surface node\r\n");
+            break;
+        }
+        if ((s_line_buf[0] == 'v') || (s_line_buf[0] == 'V'))
+        {
+            _send_query(PROTO_QUERY_VERSION, now_tick);
+        }
+        else if ((s_line_buf[0] == 't') || (s_line_buf[0] == 'T'))
+        {
+            _send_query(PROTO_QUERY_TEMP_PRESS, now_tick);
+        }
+        else
+        {
+            _send_query(PROTO_QUERY_BATTERY, now_tick);
+        }
         break;
 
     case 'h':
     case 'H':
     case '?':
-        bsw_log("CMD: v=version t=temp/press h=help\r\n");
+        bsw_log("CMD: v=version t=temp/press b=battery id=<0..14> h=help\r\n");
         break;
 
     default:
@@ -105,7 +180,8 @@ static void _print_query_response(const proto_frame_t *p_frame)
                         | ((uint32_t)p_frame->payload[5] << 8)
                         | ((uint32_t)p_frame->payload[6] << 16)
                         | ((uint32_t)p_frame->payload[7] << 24);
-            bsw_log("VERSION sw=%u hw=%u\r\n", (unsigned)sw, (unsigned)hw);
+            bsw_log("VERSION src=%u sw=%u hw=%u\r\n",
+                    (unsigned)p_frame->addr.src, (unsigned)sw, (unsigned)hw);
         }
         break;
 
@@ -118,7 +194,16 @@ static void _print_query_response(const proto_frame_t *p_frame)
                            | ((uint32_t)p_frame->payload[3] << 8)
                            | ((uint32_t)p_frame->payload[4] << 16)
                            | ((uint32_t)p_frame->payload[5] << 24);
-            bsw_log("TEMPPRESS temp=%d press=%u\r\n", (int)temp, (unsigned)press);
+            bsw_log("TEMPPRESS src=%u temp=%d press=%u\r\n",
+                    (unsigned)p_frame->addr.src, (int)temp, (unsigned)press);
+        }
+        break;
+
+    case PROTO_QUERY_BATTERY:
+        if (p_frame->payload_len >= PROTO_BATTERY_PAYLOAD_SIZE)
+        {
+            bsw_log("BATTERY src=%u pct=%u%%\r\n",
+                    (unsigned)p_frame->addr.src, (unsigned)p_frame->payload[0]);
         }
         break;
 
@@ -132,24 +217,18 @@ static void _print_query_response(const proto_frame_t *p_frame)
 /* 公开 API 实现                                                                 */
 /* ============================================================================ */
 
-void app_console_init(void)
+void app_remote_cmd_init(void)
 {
     s_line_len = 0;
     s_line_buf[0] = '\0';
 }
 
-void app_console_run(uint32_t now_tick)
+void app_remote_cmd_run(uint32_t now_tick)
 {
     int16_t c;
 
     while ((c = mcal_uart_rx_getc(UART_ID_DEBUG)) >= 0)
     {
-        /* 非井上节点没有上位机命令源，仅清空缓冲不解析 */
-        if (app_node_fsm_get_role() != NODE_ROLE_SURFACE)
-        {
-            continue;
-        }
-
         uint8_t b = (uint8_t)c;
 
         if ((b == '\r') || (b == '\n'))
@@ -160,7 +239,7 @@ void app_console_run(uint32_t now_tick)
                 s_line_len = 0;
             }
         }
-        else if (s_line_len < (APP_CONSOLE_LINE_MAX - 1u))
+        else if (s_line_len < (APP_REMOTE_CMD_LINE_MAX - 1u))
         {
             s_line_buf[s_line_len++] = (char)b;
         }
@@ -168,7 +247,7 @@ void app_console_run(uint32_t now_tick)
     }
 }
 
-void app_console_on_frame(const proto_frame_t *p_frame)
+void app_remote_cmd_on_frame(const proto_frame_t *p_frame)
 {
     if (p_frame == NULL)
     {
@@ -182,7 +261,8 @@ void app_console_on_frame(const proto_frame_t *p_frame)
         break;
 
     case PROTO_TYPE_ALARM:
-        bsw_log("ALARM msg=%u\r\n", (unsigned)p_frame->type_info.msg_num);
+        bsw_log("ALARM src=%u msg=%u\r\n",
+                (unsigned)p_frame->addr.src, (unsigned)p_frame->type_info.msg_num);
         break;
 
     default:

@@ -28,6 +28,7 @@
 #include "bsw_ad9833.h"
 #include "bsw_adc_ringbuf.h"
 #include "bsw_node_id.h"            /* LOCAL_ADDRESS 宏 */
+#include "bsw_freq_storage.h"       /* 本机地址 Flash 持久化 */
 #include "bsw_bfsk_mod.h"
 #include "bsw_bfsk_demod.h"
 
@@ -39,7 +40,7 @@
 #include "app_link.h"
 #include "app_scan.h"
 #include "app_scan_listen.h"
-#include "app_console.h"   
+#include "app_remote_cmd.h"   
 
 /* ========== APP 层初始化入口 ========== */
 
@@ -97,13 +98,21 @@ void app_main_init(void)
     app_link_init();
     app_scan_init();
     app_scan_listen_init();
-    app_console_init();
+    app_remote_cmd_init();
+
+    /* 从 Flash 恢复本机地址（串口可配 + 掉电保存）：
+     * Flash 中有有效本机地址则沿用，否则回退编译期默认 LOCAL_ADDRESS。 */
+    bsw_freq_storage_init();
+    uint8_t local_id = LOCAL_ADDRESS;
+    if (bsw_freq_storage_load_local_addr(&local_id) != 0) {
+        local_id = LOCAL_ADDRESS;
+    }
 
     /* 节点状态机初始化（必须在所有外设就绪之后）
-     * 本机地址由 LOCAL_ADDRESS 单点配置（见 bsw_node_id.h），
+     * 本机地址优先取 Flash 恢复值，缺省用 LOCAL_ADDRESS（见 bsw_node_id.h），
      * init() 会立即触发 NODE_SCAN_LISTEN 转移，
      * 同步启动 TIM6 + DMA，ADC 链路正式通电。 */
-    app_node_fsm_init(LOCAL_ADDRESS, 0);  /* 初始化阶段使用 0，FreeRTOS 尚未启动 */
+    app_node_fsm_init(local_id, 0);  /* 初始化阶段使用 0，FreeRTOS 尚未启动 */
 
     /* ============ BSW 日志首发（验证 MCAL UART → BSW log 链路） ============ */
     bsw_log("UnderGround node boot OK (RTOS online)\r\n");
