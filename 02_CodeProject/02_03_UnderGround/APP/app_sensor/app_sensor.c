@@ -1,16 +1,16 @@
 /**
  * @file    app_sensor.c
- * @brief   ä¼ æ„Ÿå™¨èšåˆ - APP å±‚å®ç°
+ * @brief   ´«¸ĞÆ÷¾ÛºÏ - APP ²ãÊµÏÖ
  *
- * èŒè´£ï¼š
- *   - å‘¨æœŸæ€§è§¦å‘ DS18B20 æµ‹æ¸© + è¯»å– BMP280 æ°”å‹
- *   - ç»´æŠ¤æœ€æ–°å¿«ç…§ï¼ˆæ¸©åº¦ + æ°”å‹ + æ—¶é—´æˆ³ + per-field validï¼‰
- *   - å¯¹å¤–æä¾›å•ä¸ª get_data() å¿«ç…§æ¥å£
+ * Ö°Ôğ£º
+ *   - ÖÜÆÚĞÔ´¥·¢ DS18B20 ²âÎÂ + ¶ÁÈ¡ BMP280 ÆøÑ¹
+ *   - Î¬»¤×îĞÂ¿ìÕÕ£¨ÎÂ¶È + ÆøÑ¹ + Ê±¼ä´Á + per-field valid£©
+ *   - ¶ÔÍâÌá¹©µ¥¸ö get_data() ¿ìÕÕ½Ó¿Ú
  *
- * æ³¨ï¼š
- *   - BSW å±‚çš„ init ç”± app_main.c å®Œæˆï¼ˆä¾èµ– MCAL åˆå§‹åŒ–é¡ºåºï¼‰
- *   - æœ¬æ¨¡å—ä¸åšç‰©ç†é‡èŒƒå›´æ ¡éªŒï¼ˆäº•ä¸‹æ¸©å‹å¯èƒ½è¿œè¶…å•†ä¸šçº§ï¼‰
- *   - per-field validï¼šæ¸©åº¦ / æ°”å‹ ä»»æ„ä¸€æ–¹å¤±è´¥ä¸å½±å“å¦ä¸€æ–¹ç¼“å­˜
+ * ×¢£º
+ *   - BSW ²ãµÄ init ÓÉ app_main.c Íê³É£¨ÒÀÀµ MCAL ³õÊ¼»¯Ë³Ğò£©
+ *   - ±¾Ä£¿é²»×öÎïÀíÁ¿·¶Î§Ğ£Ñé£¨¾®ÏÂÎÂÑ¹¿ÉÄÜÔ¶³¬ÉÌÒµ¼¶£©
+ *   - per-field valid£ºÎÂ¶È / ÆøÑ¹ ÈÎÒâÒ»·½Ê§°Ü²»Ó°ÏìÁíÒ»·½»º´æ
  */
 
 #include "app_sensor.h"
@@ -22,22 +22,22 @@
 #include <string.h>
 #include <stdio.h>
 
-/* ========== å†…éƒ¨çŠ¶æ€ ========== */
-static app_sensor_data_t s_data       = {0};   /* å½“å‰å¿«ç…§ï¼ˆinit åå…¨ 0ï¼‰ */
-static uint32_t          s_next_due   = 0U;    /* ä¸‹æ¬¡é‡‡æ ·æ—¶åˆ»ï¼ˆHAL_GetTickï¼‰*/
+/* ========== ÄÚ²¿×´Ì¬ ========== */
+static app_sensor_data_t s_data       = {0};   /* µ±Ç°¿ìÕÕ£¨init ºóÈ« 0£© */
+static uint32_t          s_next_due   = 0U;    /* ÏÂ´Î²ÉÑùÊ±¿Ì£¨HAL_GetTick£©*/
 
-/* ========== é‡‡æ · ========== */
+/* ========== ²ÉÑù ========== */
 
 /**
- * @brief   æ‰§è¡Œä¸€æ¬¡å®Œæ•´é‡‡é›†ï¼šæ¸©åº¦ + æ°”å‹
- * @note    per-field validï¼š
- *              - æ¸©åº¦ BSW å¤±è´¥ï¼štemp_valid = 0ï¼Œæ¸©åº¦å­—æ®µä¿ç•™æ—§å€¼
- *              - æ°”å‹ BSW å¤±è´¥ï¼špress_valid = 0ï¼Œæ°”å‹å­—æ®µä¿ç•™æ—§å€¼
- *            ä¸äº’ç›¸å½±å“ã€‚
+ * @brief   Ö´ĞĞÒ»´ÎÍêÕû²É¼¯£ºÎÂ¶È + ÆøÑ¹
+ * @note    per-field valid£º
+ *              - ÎÂ¶È BSW Ê§°Ü£ºtemp_valid = 0£¬ÎÂ¶È×Ö¶Î±£Áô¾ÉÖµ
+ *              - ÆøÑ¹ BSW Ê§°Ü£ºpress_valid = 0£¬ÆøÑ¹×Ö¶Î±£Áô¾ÉÖµ
+ *            ²»»¥ÏàÓ°Ïì¡£
  */
 static void do_collect(void)
 {
-    /* â€”â€” æ¸©åº¦ï¼šDS18B20 â€”â€” */
+    /* ¡ª¡ª ÎÂ¶È£ºDS18B20 ¡ª¡ª */
     bsw_ds18b20_data_t t = {0};
     if (bsw_ds18b20_get_result(&t) == 0) {
         s_data.temperature_centi_c = t.raw_value;
@@ -46,10 +46,10 @@ static void do_collect(void)
         s_data.temp_valid          = 0U;
     }
 
-    /* â€”â€” æ°”å‹ï¼šBMP280 â€”â€” */
+    /* ¡ª¡ª ÆøÑ¹£ºBMP280 ¡ª¡ª */
     bsw_bmp280_data_t p = {0};
     if (bsw_bmp280_read(&p) == BSW_BMP280_OK) {
-        s_data.pressure_pa = p.pressure_pa;
+        s_data.pressure_kpa = (uint16_t)(p.pressure_pa / 1000u);  /* Pa ¡ú kPa */
         s_data.press_valid = 1U;
     } else {
         s_data.press_valid = 0U;
@@ -57,32 +57,32 @@ static void do_collect(void)
 }
 
 /* ================================================================ */
-/*                           å…¬å…±æ¥å£å®ç°                              */
+/*                           ¹«¹²½Ó¿ÚÊµÏÖ                              */
 /* ================================================================ */
 
 void app_sensor_init(void)
 {
     memset(&s_data, 0, sizeof(s_data));
-    s_next_due = 0U;   /* ç¬¬ä¸€æ¬¡ task è°ƒç”¨ç«‹å³é‡‡æ ·ï¼Œé¿å…å¯åŠ¨åç­‰ 5s */
+    s_next_due = 0U;   /* µÚÒ»´Î task µ÷ÓÃÁ¢¼´²ÉÑù£¬±ÜÃâÆô¶¯ºóµÈ 5s */
 }
 
 void app_sensor_task(uint32_t now)
 {
-    /* å‘¨æœŸæœªåˆ°ï¼Œä¸åšäº‹ï¼›ç”¨å‡æ³•é˜²æ­¢ now å›ç»•ï¼ˆå·®å¼‚è¶…è¿‡ int32 èŒƒå›´æ—¶ä¹Ÿå®‰å…¨ï¼‰ */
+    /* ÖÜÆÚÎ´µ½£¬²»×öÊÂ£»ÓÃ¼õ·¨·ÀÖ¹ now »ØÈÆ£¨²îÒì³¬¹ı int32 ·¶Î§Ê±Ò²°²È«£© */
     if ((int32_t)(now - s_next_due) < 0) {
         return;
     }
     s_next_due = now + APP_SENSOR_SAMPLE_PERIOD_MS;
 
-    /* è®°å½•é‡‡æ ·æ—¶åˆ»ï¼ˆå“ªæ€•ä¸¤è¾¹éƒ½å¤±è´¥ï¼Œä¹Ÿç®—"é‡‡äº†ä¸€å¸§"ï¼‰ */
+    /* ¼ÇÂ¼²ÉÑùÊ±¿Ì£¨ÄÄÅÂÁ½±ß¶¼Ê§°Ü£¬Ò²Ëã"²ÉÁËÒ»Ö¡"£© */
     s_data.last_update = now;
 
     do_collect();
 
-    /* è¯Šæ–­æ—¥å¿—å·²å…³é—­ï¼ˆäº•ä¸‹åœºæ™¯æ— äººä¸²å£è§‚å¯Ÿï¼Œçœ printf æ ˆæ¶ˆè€—ï¼‰ã€‚
-     * è°ƒè¯•æœŸå¦‚éœ€è§‚å¯Ÿæ¸©å‹ï¼Œå¯åœ¨ä¸Šä½æœº/äº•ä¸Šè¯·æ±‚å‘½ä»¤åˆ°è¾¾åï¼Œç”±é€šä¿¡æ¨¡å—
-     * è°ƒç”¨ app_sensor_get_str() æ‹¿åˆ°æ ¼å¼åŒ–å­—ç¬¦ä¸²å†èµ°å¦ä¸€æ¡è¾“å‡ºè·¯å¾„ï¼Œ
-     * è¿™æ ·åªåœ¨"è¢«æŸ¥è¯¢"æ—¶æ‰ä»˜ä¸€æ¬¡ printf æ ˆä»£ä»·ã€‚ */
+    /* Õï¶ÏÈÕÖ¾ÒÑ¹Ø±Õ£¨¾®ÏÂ³¡¾°ÎŞÈË´®¿Ú¹Û²ì£¬Ê¡ printf Õ»ÏûºÄ£©¡£
+     * µ÷ÊÔÆÚÈçĞè¹Û²ìÎÂÑ¹£¬¿ÉÔÚÉÏÎ»»ú/¾®ÉÏÇëÇóÃüÁîµ½´ïºó£¬ÓÉÍ¨ĞÅÄ£¿é
+     * µ÷ÓÃ app_sensor_get_str() ÄÃµ½¸ñÊ½»¯×Ö·û´®ÔÙ×ßÁíÒ»ÌõÊä³öÂ·¾¶£¬
+     * ÕâÑùÖ»ÔÚ"±»²éÑ¯"Ê±²Å¸¶Ò»´Î printf Õ»´ú¼Û¡£ */
     // bsw_log("app_sensor: %s\r\n", app_sensor_get_str());
 }
 
@@ -99,22 +99,20 @@ const char *app_sensor_get_str(void)
 {
     static char buf[48];
 
-    /* æ¸©åº¦æ ¼å¼åŒ–ï¼ˆç»å¯¹å€¼æ‹†åˆ†é¿å…è´Ÿå· + %u ä¸å…¼å®¹ï¼‰ */
+    /* ÎÂ¶È¸ñÊ½»¯£¨¾ø¶ÔÖµ²ğ·Ö±ÜÃâ¸ººÅ + %u ²»¼æÈİ£© */
     int16_t raw_t = s_data.temperature_centi_c;
     int16_t abs_t = (raw_t < 0) ? (int16_t)(-raw_t) : raw_t;
     int     t_int = abs_t / 100;
     int     t_dec = abs_t % 100;
 
-    /* æ°”å‹å•ä½ï¼šPa â†’ kPaï¼ˆä¿ç•™ 3 ä½å°æ•° = Pa ç²¾åº¦ï¼‰ */
-    uint32_t p_pa = s_data.pressure_pa;
-    uint32_t p_kpa_int = p_pa / 1000U;
-    uint32_t p_kpa_dec = p_pa % 1000U;
+    /* ÆøÑ¹µ¥Î»£ºkPa£¨1 kPa ¾«¶È£¬Pa ÒÑÔÚ²É¼¯Ê±³ı 1000£© */
+    unsigned p_kpa = (unsigned)s_data.pressure_kpa;
 
     snprintf(buf, sizeof(buf),
-             "T=%s%d.%02d C  P=%lu.%03lu kPa%s%s",
+             "T=%s%d.%02d C  P=%u kPa%s%s",
              (raw_t < 0) ? "-" : "",
              t_int, t_dec,
-             (unsigned long)p_kpa_int, (unsigned long)p_kpa_dec,
+             p_kpa,
              s_data.temp_valid  ? "" : " (T-NA)",
              s_data.press_valid ? "" : " (P-NA)");
 

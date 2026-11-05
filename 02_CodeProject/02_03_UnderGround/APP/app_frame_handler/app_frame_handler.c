@@ -388,18 +388,20 @@ frame_handler_ret_t app_frame_handler_dispatch(const proto_frame_t *frame,
         p_route->from_uplink = (frame->addr.src < local_addr) ? 1U : 0U;
     }
     
-    /* 中继跨侧分支：仅中继、且为业务帧（QUERY/CONTROL/ALARM）时进入。
-     * 用载荷路由头判定：CMD 且目标=本机 → 本地业务处理（落到下方分发）；
-     * 其余（无路由头/目标非本机/ALARM）→ 跨侧透传，帧头 dst/src 逐跳改写，
-     * 路由头原样保留，端到端不丢失。端点节点不进入此分支。 */
+    /* 中继跨侧分支：仅中继、且为业务帧（QUERY/CONTROL/RESPOND/ALARM）时进入。
+     * 命令帧（QUERY/CONTROL）用载荷首字节判定：payload[0]=本机 → 本地业务处理
+     * （落到下方分发）；其余（目标非本机 / RESPOND / ALARM）→ 跨侧透传，
+     * 帧头 dst/src 逐跳改写，payload[0]（端到端地址）原样保留不丢失。
+     * 端点节点不进入此分支。 */
     if (app_node_fsm_is_relay() && _is_forwardable_frame(frame))
     {
-        proto_route_kind_t route_kind;
-        uint8_t            route_node;
-        const bool has_route = proto_route_get(frame, &route_kind, &route_node);
-        const bool is_local_cmd = has_route
-                               && (route_kind == PROTO_ROUTE_KIND_CMD)
-                               && (route_node == local_addr);
+        bool is_local_cmd = false;
+        if ((frame->type_info.type == PROTO_TYPE_QUERY)
+            || (frame->type_info.type == PROTO_TYPE_CONTROL))
+        {
+            is_local_cmd = (frame->payload_len > 0U)
+                        && (frame->payload[0] == local_addr);
+        }
 
         if (!is_local_cmd)
         {
@@ -443,13 +445,12 @@ frame_handler_ret_t app_frame_handler_dispatch(const proto_frame_t *frame,
         /* is_local_cmd：落到下方本地业务处理（与井下同一路径） */
     }
 
-    /* 端点路由保护：带 CMD 路由头但目标非本机的业务帧不应到达端点，丢弃 */
+    /* 端点路由保护：命令帧（QUERY/CONTROL）目标非本机的帧不应到达端点，丢弃 */
     {
-        proto_route_kind_t route_kind;
-        uint8_t            route_node;
-        if (proto_route_get(frame, &route_kind, &route_node)
-            && (route_kind == PROTO_ROUTE_KIND_CMD)
-            && (route_node != local_addr))
+        if (((frame->type_info.type == PROTO_TYPE_QUERY)
+             || (frame->type_info.type == PROTO_TYPE_CONTROL))
+            && (frame->payload_len > 0U)
+            && (frame->payload[0] != local_addr))
         {
             return FRAME_HANDLER_ERR_ADDR_MISMATCH;
         }
@@ -461,22 +462,24 @@ frame_handler_ret_t app_frame_handler_dispatch(const proto_frame_t *frame,
     if (role == NODE_ROLE_SURFACE)
     {
         /* 井上端点只消费上行回包/告警，不生成业务回包（井上主动发起查询）：
-         * - QUERY 带载荷 = 查询回复，ALARM = 告警 → 回显串口
-         * - 空载荷 QUERY / CONTROL = 井上不应收到的请求 → 拒绝
+         * - RESPOND = 查询回复，ALARM = 告警 → 回显串口
+         * - QUERY / CONTROL = 命令帧，井上不应收到请求 → 拒绝
          * - ASK（ACK/NACK/心跳/频对）落到下方正常分发 */
-        if (((frame->type_info.type == PROTO_TYPE_QUERY) && (frame->payload_len > 0U))
+        if ((frame->type_info.type == PROTO_TYPE_RESPOND)
             || (frame->type_info.type == PROTO_TYPE_ALARM))
         {
-            /* 带 CMD 路由头的 QUERY 是命令帧（如误查井上自身），不应被回显，拒绝 */
-            proto_route_kind_t route_kind;
-            uint8_t            route_node;
-            if ((frame->type_info.type == PROTO_TYPE_QUERY)
-                && proto_route_get(frame, &route_kind, &route_node)
-                && (route_kind == PROTO_ROUTE_KIND_CMD))
-            {
-                return FRAME_HANDLER_ERR_ROLE_MISMATCH;
-            }
             app_remote_cmd_on_frame(frame);
+
+            /* 端点终接 ACK：端到端回包/告警逐跳可靠传输到最后一跳后，末级中继的
+             * app_msg_send_frame 仍停在"等待 ACK"；井上是终点，不回 ACK 会让其按
+             * 5s×3 空转重传并重复回显。此处回一句下一跳 ACK 闭环放行。 */
+            proto_frame_t ack_frame;
+            _make_ack_frame(frame, &ack_frame);
+            if (app_msg_send_ack(&ack_frame) != MSG_SEND_OK)
+            {
+                return FRAME_HANDLER_ERR_SEND_FAIL;
+            }
+
             return FRAME_HANDLER_OK;
         }
 
@@ -620,27 +623,23 @@ static frame_handler_ret_t _handle_query_temp_press(const proto_frame_t *frame,
     /* 第1个帧：ACK 确认收到 */
     _make_ack_frame(frame, &p_reply_buf[0]);
     
-    /* 第2个帧：温压数据帧（QUERY 类型，带数据载荷）*/
+    /* 第2个帧：温压数据帧（RESPOND 类型，payload 首字节=真实来源）*/
     proto_frame_t *p_data_frame = &p_reply_buf[1];
-    p_data_frame->addr.dst = frame->addr.src;  /* 回复给查询方 */
+    p_data_frame->addr.dst = frame->addr.src;  /* 回复给查询方（下一跳）*/
     p_data_frame->addr.src = bsw_node_id_get();
-    p_data_frame->type_info.type = PROTO_TYPE_QUERY;
-    p_data_frame->type_info.msg_num = PROTO_QUERY_TEMP_PRESS;
-    p_data_frame->payload_len = PROTO_TEMP_PRESS_PAYLOAD_SIZE;
+    p_data_frame->type_info.type = PROTO_TYPE_RESPOND;
+    p_data_frame->type_info.msg_num = PROTO_RESPOND_TEMP_PRESS;
+    p_data_frame->payload_len = PROTO_RESPOND_TEMP_PRESS_PAYLOAD_SIZE;  /* 5 */
     
     /* 打包温压数据（小端格式）*/
-    int16_t temp = sensor_data.temp_valid ? sensor_data.temperature_centi_c : 0;
-    uint32_t press = sensor_data.press_valid ? sensor_data.pressure_pa : 0;
-    
-    p_data_frame->payload[0] = (uint8_t)((temp >>  0) & 0xFFU);
-    p_data_frame->payload[1] = (uint8_t)((temp >>  8) & 0xFFU);
-    p_data_frame->payload[2] = (uint8_t)((press >>  0) & 0xFFU);
-    p_data_frame->payload[3] = (uint8_t)((press >>  8) & 0xFFU);
-    p_data_frame->payload[4] = (uint8_t)((press >> 16) & 0xFFU);
-    p_data_frame->payload[5] = (uint8_t)((press >> 24) & 0xFFU);
+    int16_t  temp = sensor_data.temp_valid ? sensor_data.temperature_centi_c : 0;
+    uint16_t pkpa = sensor_data.press_valid ? sensor_data.pressure_kpa : 0u;
 
-    /* 追加 DATA 路由头：真实来源节点 = 本机（端到端不被中继改写） */
-    proto_route_append(p_data_frame, PROTO_ROUTE_KIND_DATA, bsw_node_id_get());
+    p_data_frame->payload[0] = bsw_node_id_get();   /* 真实来源节点 */
+    p_data_frame->payload[1] = (uint8_t)((temp >> 0) & 0xFFU);
+    p_data_frame->payload[2] = (uint8_t)((temp >> 8) & 0xFFU);
+    p_data_frame->payload[3] = (uint8_t)(pkpa & 0xFFU);
+    p_data_frame->payload[4] = (uint8_t)((pkpa >> 8) & 0xFFU);
 
     *p_reply_count = 2;  /* 回复 ACK + 数据帧 */
     return FRAME_HANDLER_OK;
@@ -682,7 +681,7 @@ static frame_handler_ret_t _handle_query_battery(const proto_frame_t *frame,
  * 流程：
  * 1. 从 app_msg_freq 读取本机上/下行频对（唯一权威源）
  * 2. 先组装 ACK 确认帧
- * 3. 再组装频点数据帧（8 字节载荷 + DATA 路由头）
+ * 3. 再组装频点数据帧（RESPOND 类型，载荷 source(1) + 频对 8 字节）
  * 4. 返回 2 个帧（由上层统一发送）
  * 未锁定的频对字段按 0 上报（APP_FREQ_NOT_LOCKED）。
  */
@@ -696,31 +695,24 @@ static frame_handler_ret_t _handle_query_freq(const proto_frame_t *frame,
     /* 第1个帧：ACK 确认收到 */
     _make_ack_frame(frame, &p_reply_buf[0]);
 
-    /* 第2个帧：频点数据帧（QUERY 类型，带数据载荷）*/
+    /* 第2个帧：频点数据帧（RESPOND 类型，payload 首字节=真实来源）*/
     proto_frame_t *p_data_frame = &p_reply_buf[1];
-    p_data_frame->addr.dst = frame->addr.src;  /* 回复给查询方 */
+    p_data_frame->addr.dst = frame->addr.src;  /* 回复给查询方（下一跳）*/
     p_data_frame->addr.src = bsw_node_id_get();
-    p_data_frame->type_info.type = PROTO_TYPE_QUERY;
-    p_data_frame->type_info.msg_num = PROTO_QUERY_FREQ;
-    p_data_frame->payload_len = PROTO_FREQ_PAYLOAD_SIZE;
+    p_data_frame->type_info.type = PROTO_TYPE_RESPOND;
+    p_data_frame->type_info.msg_num = PROTO_RESPOND_FREQ;
+    p_data_frame->payload_len = PROTO_RESPOND_FREQ_PAYLOAD_SIZE;  /* 9 */
 
-    /* 打包频对（小端格式）：[up_f0][up_f1][dn_f0][dn_f1] */
-    p_data_frame->payload[0] = (uint8_t)((p_up->f0_hz >> 0) & 0xFFU);
-    p_data_frame->payload[1] = (uint8_t)((p_up->f0_hz >> 8) & 0xFFU);
-    p_data_frame->payload[2] = (uint8_t)((p_up->f1_hz >> 0) & 0xFFU);
-    p_data_frame->payload[3] = (uint8_t)((p_up->f1_hz >> 8) & 0xFFU);
-    p_data_frame->payload[4] = (uint8_t)((p_dn->f0_hz >> 0) & 0xFFU);
-    p_data_frame->payload[5] = (uint8_t)((p_dn->f0_hz >> 8) & 0xFFU);
-    p_data_frame->payload[6] = (uint8_t)((p_dn->f1_hz >> 0) & 0xFFU);
-    p_data_frame->payload[7] = (uint8_t)((p_dn->f1_hz >> 8) & 0xFFU);
-
-    /* 追加 DATA 路由头：真实来源节点 = 本机（端到端不被中继改写） */
-    if (!proto_route_append(p_data_frame, PROTO_ROUTE_KIND_DATA, bsw_node_id_get()))
-    {
-        /* 载荷超限（理论不可达）：仅回 ACK */
-        *p_reply_count = 1;
-        return FRAME_HANDLER_OK;
-    }
+    /* 打包频对（小端）：[source(1)][up_f0][up_f1][dn_f0][dn_f1] */
+    p_data_frame->payload[0] = bsw_node_id_get();   /* 真实来源节点 */
+    p_data_frame->payload[1] = (uint8_t)((p_up->f0_hz >> 0) & 0xFFU);
+    p_data_frame->payload[2] = (uint8_t)((p_up->f0_hz >> 8) & 0xFFU);
+    p_data_frame->payload[3] = (uint8_t)((p_up->f1_hz >> 0) & 0xFFU);
+    p_data_frame->payload[4] = (uint8_t)((p_up->f1_hz >> 8) & 0xFFU);
+    p_data_frame->payload[5] = (uint8_t)((p_dn->f0_hz >> 0) & 0xFFU);
+    p_data_frame->payload[6] = (uint8_t)((p_dn->f0_hz >> 8) & 0xFFU);
+    p_data_frame->payload[7] = (uint8_t)((p_dn->f1_hz >> 0) & 0xFFU);
+    p_data_frame->payload[8] = (uint8_t)((p_dn->f1_hz >> 8) & 0xFFU);
 
     *p_reply_count = 2;  /* 回复 ACK + 数据帧 */
     return FRAME_HANDLER_OK;
@@ -1543,6 +1535,7 @@ static bool _is_forwardable_frame(const proto_frame_t *p_frame)
 
     return (p_frame->type_info.type == PROTO_TYPE_QUERY)
         || (p_frame->type_info.type == PROTO_TYPE_CONTROL)
+        || (p_frame->type_info.type == PROTO_TYPE_RESPOND)
         || (p_frame->type_info.type == PROTO_TYPE_ALARM);
 }
 

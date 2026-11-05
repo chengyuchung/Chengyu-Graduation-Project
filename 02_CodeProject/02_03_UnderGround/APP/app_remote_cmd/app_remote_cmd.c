@@ -35,8 +35,8 @@ static uint8_t s_line_len = 0;
  * @param now_tick 当前时刻（ms）
  *
  * @details
- * 帧头 dst 填下一跳（逐跳转发/ACK 用），载荷尾部追加 CMD 路由头
- * （kind=CMD, node=真实目标），中继逐跳转发时路由头不被改写。
+ * 帧头 dst 填下一跳（逐跳转发/ACK 用），载荷首字节填真实目标节点
+ * （端到端，中继逐跳转发时不改写）。
  */
 static void _send_query(proto_query_msg_t msg, uint8_t target, uint32_t now_tick)
 {
@@ -57,14 +57,8 @@ static void _send_query(proto_query_msg_t msg, uint8_t target, uint32_t now_tick
     frame.addr.src        = bsw_node_id_get();
     frame.type_info.type  = PROTO_TYPE_QUERY;
     frame.type_info.msg_num = (uint8_t)msg;
-    frame.payload_len     = 0;
-
-    /* 载荷尾部追加 CMD 路由头：真实目标节点，端到端不丢失 */
-    if (!proto_route_append(&frame, PROTO_ROUTE_KIND_CMD, target))
-    {
-        bsw_log("ERR route hdr fail\r\n");
-        return;
-    }
+    frame.payload_len     = PROTO_CMD_PAYLOAD_SIZE;  /* [target(1)] */
+    frame.payload[0]      = target;                  /* 真实目标节点 */
 
     if (!app_link_request_tx(&frame, now_tick))
     {
@@ -79,8 +73,8 @@ static void _send_query(proto_query_msg_t msg, uint8_t target, uint32_t now_tick
  * @param now_tick 当前时刻（ms）
  *
  * @details
- * 帧头 dst 填下一跳（逐跳转发/ACK 用），载荷尾部追加 CMD 路由头
- * （kind=CMD, node=真实目标），中继逐跳转发时路由头不被改写。
+ * 帧头 dst 填下一跳（逐跳转发/ACK 用），载荷首字节填真实目标节点
+ * （端到端，中继逐跳转发时不改写）。
  */
 static void _send_control(proto_control_msg_t msg, uint8_t target, uint32_t now_tick)
 {
@@ -101,14 +95,8 @@ static void _send_control(proto_control_msg_t msg, uint8_t target, uint32_t now_
     frame.addr.src        = bsw_node_id_get();
     frame.type_info.type  = PROTO_TYPE_CONTROL;
     frame.type_info.msg_num = (uint8_t)msg;
-    frame.payload_len     = 0;
-
-    /* 载荷尾部追加 CMD 路由头：真实目标节点，端到端不丢失 */
-    if (!proto_route_append(&frame, PROTO_ROUTE_KIND_CMD, target))
-    {
-        bsw_log("ERR route hdr fail\r\n");
-        return;
-    }
+    frame.payload_len     = PROTO_CMD_PAYLOAD_SIZE;  /* [target(1)] */
+    frame.payload[0]      = target;                  /* 真实目标节点 */
 
     if (!app_link_request_tx(&frame, now_tick))
     {
@@ -285,64 +273,61 @@ static void _parse_line(uint32_t now_tick)
 }
 
 /**
- * @brief 格式化并回显一条 QUERY 回复帧
+ * @brief 格式化并回显一条 RESPOND 回复帧
  * @param p_frame 收到的帧
+ *
+ * @details
+ * RESPOND 帧载荷首字节为真实来源节点（端到端，中继透传不改写），
+ * 其后为业务数据：
+ *   TEMP_PRESS: [source(1)][temp_centi_c(2)][pressure_kpa(2)]
+ *   BATTERY   : [source(1)][batt_pct(1)]
+ *   FREQ      : [source(1)][up_f0(2)][up_f1(2)][dn_f0(2)][dn_f1(2)]
  */
 static void _print_query_response(const proto_frame_t *p_frame)
 {
-    /* 真实来源节点：优先取 DATA 路由头（端到端不被中继改写），
-     * 旧固件无路由头时回退帧头 src（逐跳地址） */
-    proto_route_kind_t route_kind;
-    uint8_t            route_node = p_frame->addr.src;
-    if (proto_route_get(p_frame, &route_kind, &route_node)
-        && (route_kind != PROTO_ROUTE_KIND_DATA))
-    {
-        route_node = p_frame->addr.src;
-    }
+    uint8_t src = p_frame->payload[0];   /* 真实来源节点 */
 
     switch (p_frame->type_info.msg_num)
     {
-    case PROTO_QUERY_TEMP_PRESS:
-        if (p_frame->payload_len >= PROTO_TEMP_PRESS_PAYLOAD_SIZE)
+    case PROTO_RESPOND_TEMP_PRESS:
+        if (p_frame->payload_len >= PROTO_RESPOND_TEMP_PRESS_PAYLOAD_SIZE)
         {
-            int16_t  temp  = (int16_t)((uint16_t)p_frame->payload[0]
-                                     | ((uint16_t)p_frame->payload[1] << 8));
-            uint32_t press = (uint32_t)p_frame->payload[2]
-                           | ((uint32_t)p_frame->payload[3] << 8)
-                           | ((uint32_t)p_frame->payload[4] << 16)
-                           | ((uint32_t)p_frame->payload[5] << 24);
-            bsw_log("TEMPPRESS src=%u temp=%d press=%u\r\n",
-                    (unsigned)route_node, (int)temp, (unsigned)press);
+            int16_t  temp = (int16_t)((uint16_t)p_frame->payload[1]
+                                    | ((uint16_t)p_frame->payload[2] << 8));
+            uint16_t pkpa = (uint16_t)((uint16_t)p_frame->payload[3]
+                                    | ((uint16_t)p_frame->payload[4] << 8));
+            bsw_log("TEMPPRESS src=%u temp=%d press=%u kPa\r\n",
+                    (unsigned)src, (int)temp, (unsigned)pkpa);
         }
         break;
 
-    case PROTO_QUERY_BATTERY:
-        if (p_frame->payload_len >= PROTO_BATTERY_PAYLOAD_SIZE)
+    case PROTO_RESPOND_BATTERY:
+        if (p_frame->payload_len >= PROTO_RESPOND_BATTERY_PAYLOAD_SIZE)
         {
             bsw_log("BATTERY src=%u pct=%u%%\r\n",
-                    (unsigned)route_node, (unsigned)p_frame->payload[0]);
+                    (unsigned)src, (unsigned)p_frame->payload[1]);
         }
         break;
 
-    case PROTO_QUERY_FREQ:
-        if (p_frame->payload_len >= PROTO_FREQ_PAYLOAD_SIZE)
+    case PROTO_RESPOND_FREQ:
+        if (p_frame->payload_len >= PROTO_RESPOND_FREQ_PAYLOAD_SIZE)
         {
-            uint16_t up_f0 = (uint16_t)((uint16_t)p_frame->payload[0]
-                                      | ((uint16_t)p_frame->payload[1] << 8));
-            uint16_t up_f1 = (uint16_t)((uint16_t)p_frame->payload[2]
-                                      | ((uint16_t)p_frame->payload[3] << 8));
-            uint16_t dn_f0 = (uint16_t)((uint16_t)p_frame->payload[4]
-                                      | ((uint16_t)p_frame->payload[5] << 8));
-            uint16_t dn_f1 = (uint16_t)((uint16_t)p_frame->payload[6]
-                                      | ((uint16_t)p_frame->payload[7] << 8));
+            uint16_t up_f0 = (uint16_t)((uint16_t)p_frame->payload[1]
+                                      | ((uint16_t)p_frame->payload[2] << 8));
+            uint16_t up_f1 = (uint16_t)((uint16_t)p_frame->payload[3]
+                                      | ((uint16_t)p_frame->payload[4] << 8));
+            uint16_t dn_f0 = (uint16_t)((uint16_t)p_frame->payload[5]
+                                      | ((uint16_t)p_frame->payload[6] << 8));
+            uint16_t dn_f1 = (uint16_t)((uint16_t)p_frame->payload[7]
+                                      | ((uint16_t)p_frame->payload[8] << 8));
             bsw_log("FREQ src=%u up=%u,%u dn=%u,%u\r\n",
-                    (unsigned)route_node, (unsigned)up_f0, (unsigned)up_f1,
+                    (unsigned)src, (unsigned)up_f0, (unsigned)up_f1,
                     (unsigned)dn_f0, (unsigned)dn_f1);
         }
         break;
 
     default:
-        bsw_log("QUERY msg=%u\r\n", (unsigned)p_frame->type_info.msg_num);
+        bsw_log("RESPOND msg=%u\r\n", (unsigned)p_frame->type_info.msg_num);
         break;
     }
 }
@@ -390,7 +375,7 @@ void app_remote_cmd_on_frame(const proto_frame_t *p_frame)
 
     switch (p_frame->type_info.type)
     {
-    case PROTO_TYPE_QUERY:
+    case PROTO_TYPE_RESPOND:
         _print_query_response(p_frame);
         break;
 

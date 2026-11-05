@@ -29,7 +29,7 @@
 #include "bsw_led.h"         /* LED 指示 */
 #include "bsw_ad9833.h"      /* DDS 发射频率配置 */
 #include "bsw_node_id.h"     /* 应答时间槽 */
-#include "bsw_bfsk_demod.h"  /* BFSK 解调器 */
+#include "app_msg_receive.h"  /* 解调接收 */
 #include "bsw_bfsk_mod.h"    /* 调制器状态查询（等回复帧发完）*/
 #include "app_msg_send.h"    /* 发送握手回复帧 */
 #include "bsw_proto.h"       /* 协议层接口 */
@@ -665,7 +665,7 @@ static void _run_quiet_observe(uint32_t now_tick)
      * 停解调：总控超时重发路径（WAIT_ASK → QUIET_OBSERVE）进来时解调器
      * 可能仍在运行，发 1010 前必须停掉，否则发射期间解调器会采到自己的波形。 */
     bsw_adc_ringbuf_disable();
-    (void)bsw_bfsk_demod_stop();
+    app_msg_receive_stop();
 
     (void)bsw_ad9833_sleep(false);
     (void)bsw_ad9833_set_freq(BSW_AD9833_REG_0, s_ctx.hs_f0_hz);
@@ -680,21 +680,18 @@ static void _run_quiet_observe(uint32_t now_tick)
  * @param now_tick 当前时刻（ms）
  *
  * @note SELF_REPLY 结束、以及解调出错/静默未成帧后的重启都走这里，
- *       统一 proto_rx_init + stop + start。
+ *       统一走 app_msg_receive_start()（内部复位协议层 + 停解调 + 启动解调）。
  */
 static void _restart_rx_demod(uint32_t now_tick)
 {
-    proto_rx_init(bsw_node_id_get());
-    (void)bsw_bfsk_demod_stop();
-
     /* timeout_ms 传 8000：须 > 最坏转义帧长 5460（ASK 帧），否则静默模式下
      * 正常帧未收完即被截断；常开模式下该参数惰性，仅存不用 */
-    bsw_bfsk_demod_start(s_ctx.hs_f0_hz,
-                         s_ctx.hs_f1_hz,
-                         APP_BFSK_BIT_PERIOD_MS,
-                         8000U,
-                         app_node_fsm_get_ctx()->hard_id,
-                         now_tick);
+    app_msg_receive_start(s_ctx.hs_f0_hz,
+                          s_ctx.hs_f1_hz,
+                          APP_BFSK_BIT_PERIOD_MS,
+                          8000U,
+                          app_node_fsm_get_ctx()->hard_id,
+                          now_tick);
 }
 
 /**
@@ -753,23 +750,13 @@ static void _run_self_reply(uint32_t now_tick)
  */
 static ScanListenEvent_t _run_wait_ask_freq_pair(uint32_t now_tick)
 {
-    /* 驱动解调器：推进载波静默采集结束(DONE_OK)/缓冲满(DONE_ERR)/超时(DONE_TIMEOUT)判定 */
-    bsw_bfsk_demod_run(now_tick);
-
-    /* 流式取走新增 bit，喂给协议层；帧收齐由 proto 用 HEAD/TAIL/CRC 判定 */
-    uint8_t bits[BSW_BFSK_DEMOD_BIT_BUF_SIZE];
-    uint16_t n_bits = 0;
-    if ((bsw_bfsk_demod_drain_bits(bits, sizeof(bits), &n_bits) == BSW_BFSK_DEMOD_OK)
-        && (n_bits > 0u))
-    {
-        (void)proto_rx_feed_bits(bits, n_bits);
-    }
+    msg_receive_event_t ev = app_msg_receive_run(now_tick);
 
     /* 协议层帧收齐 → 取帧统一分派 */
-    if (proto_rx_get_state() == PROTO_RX_DONE)
+    if (ev == MSG_RECEIVE_EVENT_FRAME)
     {
         proto_frame_t frame;
-        if (proto_rx_take_frame(&frame) == PROTO_ERR_OK)
+        if (app_msg_receive_take_frame(&frame) == PROTO_ERR_OK)
         {
             /* ASK_FREQ_PAIR：frame_handler 学上游地址并回传 FREQ_PAIR（调制器转 SENDING），
              * 阶段门禁在 frame_handler 内靠 WAIT_ASK_FREQ_PAIR 过滤，无关帧不会误推进。*/
@@ -779,7 +766,7 @@ static ScanListenEvent_t _run_wait_ask_freq_pair(uint32_t now_tick)
              * 停解调、记录发完兜底时刻，切 SEND_FREQ_PAIR 等调制器回 IDLE。*/
             if (bsw_bfsk_mod_get_state() != BSW_BFSK_MOD_IDLE)
             {
-                (void)bsw_bfsk_demod_stop();
+                app_msg_receive_stop();
                 s_ctx.send_freq_pair_tx_done_deadline = now_tick
                                                       + LISTEN_SEND_FREQ_PAIR_TX_DONE_MAX_MS;
                 _set_phase(LISTEN_PHASE_SEND_ASK_FREQ_PAIR, now_tick);
@@ -789,9 +776,9 @@ static ScanListenEvent_t _run_wait_ask_freq_pair(uint32_t now_tick)
     }
 
     /* 协议层解析出错（CRC 等）→ 丢弃半帧并重启解调，继续等下一帧（截止不变） */
-    if (proto_rx_get_state() == PROTO_RX_ERROR)
+    if (ev == MSG_RECEIVE_EVENT_ERROR)
     {
-        (void)proto_rx_get_last_error();
+        (void)app_msg_receive_last_error();
         _restart_rx_demod(now_tick);
         return SCAN_LISTEN_EVENT_NONE;
     }
@@ -799,7 +786,7 @@ static ScanListenEvent_t _run_wait_ask_freq_pair(uint32_t now_tick)
     /* ② 握手总控超时（发完 1010 起 14s，跨解调重启累计）→ 重发 1010 或放弃 */
     if ((int32_t)(now_tick - s_ctx.handshake_total_deadline) >= 0)
     {
-        (void)bsw_bfsk_demod_stop();
+        app_msg_receive_stop();
 
         if (_try_retry())
         {
@@ -816,8 +803,7 @@ static ScanListenEvent_t _run_wait_ask_freq_pair(uint32_t now_tick)
 
     /* 解调器采集已停（载波静默 DONE_OK / 缓冲满 DONE_ERR / 内部超时 DONE_TIMEOUT）
      * 但总控尚未截止 → 重启解调继续监听，总控截止保持不变 */
-    bsw_bfsk_demod_state_t demod_state = bsw_bfsk_demod_get_state();
-    if (demod_state != BSW_BFSK_DEMOD_RUNNING)
+    if (ev == MSG_RECEIVE_EVENT_SESSION_END)
     {
         _restart_rx_demod(now_tick);
     }

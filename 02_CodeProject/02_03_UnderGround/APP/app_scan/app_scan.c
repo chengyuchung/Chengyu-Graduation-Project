@@ -22,7 +22,7 @@
 #include "app_msg_freq.h"
 #include "bsw_adc_ringbuf.h"
 #include "bsw_ad9833.h"
-#include "bsw_bfsk_demod.h"
+#include "app_msg_receive.h"
 #include "bsw_bfsk_mod.h"
 #include "bsw_led.h"
 #include "bsw_node_id.h"
@@ -281,7 +281,7 @@ static void _abandon_scan(void)
     _clear_reply_detect();
 
     /* 解调器必须显式回 IDLE，否则残留 RUNNING 会挡住下一次 start */
-    (void)bsw_bfsk_demod_stop();
+    app_msg_receive_stop();
 
     /* 停 AD9833 / ADC / 输入捕获，清活动标志 */
     app_scan_stop();
@@ -343,14 +343,12 @@ static void _arm_rx(uint32_t now_tick, bool reset_deadline)
     }
 
     /* 丢弃残留半帧后重启解调（与 app_link / app_scan_listen 一致） */
-    proto_rx_init(local_addr);
-    (void)bsw_bfsk_demod_stop();
-    (void)bsw_bfsk_demod_start(p_pair->f0_hz,
-                               p_pair->f1_hz,
-                               APP_MSG_FREQ_BIT_PERIOD_MS,
-                               SCAN_WAITE_ASK_FREQ_PAIR_TIMEOUT_MS,
-                               local_addr,
-                               now_tick);
+    app_msg_receive_start(p_pair->f0_hz,
+                          p_pair->f1_hz,
+                          APP_MSG_FREQ_BIT_PERIOD_MS,
+                          SCAN_WAITE_ASK_FREQ_PAIR_TIMEOUT_MS,
+                          local_addr,
+                          now_tick);
 
     if (reset_deadline)
     {
@@ -370,7 +368,7 @@ static void _arm_rx(uint32_t now_tick, bool reset_deadline)
 static void _enter_send_ask_freq_pair(uint32_t now_tick)
 {
     bsw_adc_ringbuf_disable();
-    (void)bsw_bfsk_demod_stop();
+    app_msg_receive_stop();
 
     s_ctx.scan_phase              = SCAN_PHASE_SEND_ASK_FREQ_PAIR;
     s_ctx.ask_send_deadline       = now_tick + SCAN_1010_TAIL_MS;
@@ -460,20 +458,12 @@ static ScanEvent_t _run_send_ask_freq_pair(uint32_t now_tick)
  */
 static ScanEvent_t _run_wait_freq_pair(uint32_t now_tick)
 {
-    bsw_bfsk_demod_run(now_tick);
+    msg_receive_event_t ev = app_msg_receive_run(now_tick);
 
-    uint8_t bits[BSW_BFSK_DEMOD_BIT_BUF_SIZE];
-    uint16_t n_bits = 0;
-    if ((bsw_bfsk_demod_drain_bits(bits, sizeof(bits), &n_bits) == BSW_BFSK_DEMOD_OK)
-        && (n_bits > 0u))
-    {
-        (void)proto_rx_feed_bits(bits, n_bits);
-    }
-
-    if (proto_rx_get_state() == PROTO_RX_DONE)
+    if (ev == MSG_RECEIVE_EVENT_FRAME)
     {
         proto_frame_t frame;
-        if (proto_rx_take_frame(&frame) == PROTO_ERR_OK)
+        if (app_msg_receive_take_frame(&frame) == PROTO_ERR_OK)
         {
             /* 统一分派：frame_handler 在 NODE_SCAN + WAIT_FREQ_PAIR 收到 FREQ_PAIR
              * 时会写下级地址、落盘，并调 app_scan_on_freq_pair_accepted() 置起
@@ -483,7 +473,7 @@ static ScanEvent_t _run_wait_freq_pair(uint32_t now_tick)
             /* FREQ_PAIR 已受理：停解调，直接上报 LINKED（无 ACK 需等发完） */
             if (s_ctx.link_ready)
             {
-                (void)bsw_bfsk_demod_stop();
+                app_msg_receive_stop();
                 return SCAN_EVENT_LINKED;
             }
         }
@@ -491,9 +481,9 @@ static ScanEvent_t _run_wait_freq_pair(uint32_t now_tick)
     }
 
     /* 协议层解析出错（CRC 等）→ 丢半帧重启，收包窗口截止不变 */
-    if (proto_rx_get_state() == PROTO_RX_ERROR)
+    if (ev == MSG_RECEIVE_EVENT_ERROR)
     {
-        (void)proto_rx_get_last_error();
+        (void)app_msg_receive_last_error();
         _arm_rx(now_tick, false);
         return SCAN_EVENT_NONE;
     }
@@ -504,12 +494,12 @@ static ScanEvent_t _run_wait_freq_pair(uint32_t now_tick)
      * 等不到 1010 → 由 _small_loop_failed 升级大循环或 GIVEUP */
     if ((int32_t)(now_tick - s_ctx.peer_reply_deadline) >= 0)
     {
-        (void)bsw_bfsk_demod_stop();
+        app_msg_receive_stop();
         return _small_loop_failed(now_tick);
     }
 
     /* 解调器停了（载波静默/缓冲满）但窗口未到 → 重启继续等，截止不变 */
-    if (bsw_bfsk_demod_get_state() != BSW_BFSK_DEMOD_RUNNING)
+    if (ev == MSG_RECEIVE_EVENT_SESSION_END)
     {
         _arm_rx(now_tick, false);
     }

@@ -21,7 +21,7 @@
 #include "mcal_timer.h"
 #include "bsw_proto.h"
 #include "bsw_log.h"
-#include "bsw_bfsk_demod.h"
+#include "app_msg_receive.h"
 #include "bsw_bfsk_mod.h"
 #include "bsw_led.h"
 
@@ -124,16 +124,13 @@ static void _set_phase(link_phase_t phase, uint32_t now_tick)
  */
 static void _restart_demod(uint32_t now_tick)
 {
-    proto_rx_init(s_ctx.hard_id);
-    (void)bsw_bfsk_demod_stop();
-
     const app_freq_pair_t *p_rx = app_msg_freq_rx_pair();
-    (void)bsw_bfsk_demod_start(p_rx->f0_hz,
-                               p_rx->f1_hz,
-                               APP_BFSK_BIT_PERIOD_MS,
-                               APP_LINK_DEMOD_TIMEOUT_MS,
-                               s_ctx.hard_id,
-                               now_tick);
+    app_msg_receive_start(p_rx->f0_hz,
+                          p_rx->f1_hz,
+                          APP_BFSK_BIT_PERIOD_MS,
+                          APP_LINK_DEMOD_TIMEOUT_MS,
+                          s_ctx.hard_id,
+                          now_tick);
 }
 
 /**
@@ -158,52 +155,44 @@ static void _set_link_dir(app_freq_dir_t dir)
  */
 static void _run_demod(uint32_t now_tick)
 {
-    /* 驱动解调器：推进载波静默采集结束(DONE_OK)/超时(DONE_TIMEOUT)判定 */
-    bsw_bfsk_demod_run(now_tick);
+    msg_receive_event_t ev = app_msg_receive_run(now_tick);
 
-    /* 流式取走新增的完整字节 bit，喂给协议层；帧收齐由 proto 用 HEAD/TAIL 判定 */
-    uint8_t bits[BSW_BFSK_DEMOD_BIT_BUF_SIZE];
-    uint16_t n_bits = 0;
-    if ((bsw_bfsk_demod_drain_bits(bits, sizeof(bits), &n_bits) == BSW_BFSK_DEMOD_OK)
-        && (n_bits > 0u))
+    /* 整帧收齐 → 取帧、停解调、转 PROCESS（对齐"先取帧"，取后再停） */
+    if (ev == MSG_RECEIVE_EVENT_FRAME)
     {
-        (void)proto_rx_feed_bits(bits, n_bits);
-    }
-
-    /* 协议层帧收齐 → 停解调，取帧，转 PROCESS */
-    if (proto_rx_get_state() == PROTO_RX_DONE)
-    {
-        (void)bsw_bfsk_demod_stop();
-
         proto_frame_t frame;
-        if (proto_rx_take_frame(&frame) == PROTO_ERR_OK)
+        const proto_err_t take_err = app_msg_receive_take_frame(&frame);
+
+        /* 离开接收：进入 PROCESS 可能触发调制发射，半双工共享线必须先停收 */
+        app_msg_receive_stop();
+
+        if (take_err == PROTO_ERR_OK)
         {
             s_ctx.pending_frame       = frame;
             s_ctx.pending_frame_valid = true;
             _set_phase(LINK_PHASE_PROCESS, now_tick);
         }
+        else
+        {
+            /* 理论不可达（proto 已 DONE）；兜底重启继续监听 */
+            _restart_demod(now_tick);
+        }
         return;
     }
 
     /* 协议层解析出错（CRC 等）→ 记录错误码并重启解调等下一帧 */
-    if (proto_rx_get_state() == PROTO_RX_ERROR)
+    if (ev == MSG_RECEIVE_EVENT_ERROR)
     {
-        (void)proto_rx_get_last_error();
+        (void)app_msg_receive_last_error();
         _restart_demod(now_tick);
         return;
     }
 
     /* 解调会话已结束（静默/超时/错误），但帧仍未凑齐 → 丢弃半帧，重启等下一帧 */
-    bsw_bfsk_demod_state_t demod_state = bsw_bfsk_demod_get_state();
-    if ((demod_state == BSW_BFSK_DEMOD_DONE_OK)
-        || (demod_state == BSW_BFSK_DEMOD_DONE_TIMEOUT)
-        || (demod_state == BSW_BFSK_DEMOD_DONE_ERR))
+    if (ev == MSG_RECEIVE_EVENT_SESSION_END)
     {
         _restart_demod(now_tick);
-        return;
     }
-
-    /* 其余情况：继续接收 */
 }
 
 /**
@@ -418,7 +407,7 @@ bool app_link_request_tx(const proto_frame_t *frame, uint32_t now_tick)
     }
 
     /* 暂存成功后才停解调释放 DDS，为发前能量检测与后续发送做准备 */
-    (void)bsw_bfsk_demod_stop();
+    app_msg_receive_stop();
 
     /* 临时开 ADC 采样：进入发前能量检测子阶段（确认总线静默才发送） */
     if (bsw_adc_ringbuf_enable() != BSW_ADC_RINGBUF_OK)

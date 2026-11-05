@@ -43,9 +43,10 @@
  *
  *   TYPE     | 枚举名           | 用途           | 子类型分类
  *   ---------|------------------|----------------|-----------------------------------------------
- *   0x0      | PROTO_TYPE_QUERY   | 查询帧（请求上报）| 3 种（TEMP_PRESS、BATTERY、FAULT）
- *   0x1      | PROTO_TYPE_CONTROL | 控制帧（设置参数）| 6 种（SET_SLEEP_DUR、SLEEP、WAKE、SET_TEMP_THRESH、SET_PRESS_THRESH、SCAN）
- *   0x2      | PROTO_TYPE_ASK     | 询问/应答帧（握手）| 询问：HEARTBEAT(0x0) / 应答：ALIVE(0x8)、ACK(0x9)、NACK(0xA)、FREQ_PAIR(0xB)
+ *   0x0      | PROTO_TYPE_QUERY   | 查询帧（命令，请求上报）| TEMP_PRESS、BATTERY、FAULT、FREQ
+ *   0x1      | PROTO_TYPE_CONTROL | 控制帧（命令，设置参数/状态）| SET_SLEEP_DUR、SLEEP、WAKE、SET_TEMP_THRESH、SET_PRESS_THRESH、SCAN
+ *   0x2      | PROTO_TYPE_ASK     | 询问/应答帧（逐跳握手）| 询问：HEARTBEAT(0x0) / 应答：ALIVE(0x8)、ACK(0x9)、NACK(0xA)、FREQ_PAIR(0xB)
+ *   0x3      | PROTO_TYPE_RESPOND | 响应帧（查询数据，上行回复）| TEMP_PRESS、BATTERY、FREQ
  *   0x4      | PROTO_TYPE_ALARM   | 警报帧（告警）    | 5 种（LOW_BATT、TEMP_OVER、PRESS_OVER、SENSOR_FAULT、LINK_FAIL）
  *   其他     | PROTO_TYPE_RESERVED | 保留              | -
  *
@@ -57,7 +58,7 @@
  *   场景 1：查询温压（井上 → 井下）
  *      1. 井上 → 井下: QUERY_TEMP_PRESS（查询温压）
  *      2. 井下 → 井上: REPLY_ACK（确认收到）
- *      3. 井下 → 井上: QUERY_TEMP_PRESS + 数据（回复温压数据）
+ *      3. 井下 → 井上: RESPOND_TEMP_PRESS + 数据（回复温压数据）
  *
  *   场景 2：握手（井上 → 井下）
  *      1. 井上 → 井下: ASK_HEARTBEAT（心跳查询：你还活着吗？）
@@ -141,9 +142,10 @@ extern "C" {
 
 typedef enum
 {
-    PROTO_TYPE_QUERY      = 0x0,    /* 查询帧：请求对方上报数据 */
-    PROTO_TYPE_CONTROL    = 0x1,    /* 控制帧：设置参数/状态 */
-    PROTO_TYPE_ASK        = 0x2,    /* 询问/应答帧：握手协议（MSG_NUM 0x0-0x7 为询问，0x8-0xF 为应答）*/
+    PROTO_TYPE_QUERY      = 0x0,    /* 查询帧：命令，请求对方上报数据 */
+    PROTO_TYPE_CONTROL    = 0x1,    /* 控制帧：命令，设置参数/状态 */
+    PROTO_TYPE_ASK        = 0x2,    /* 询问/应答帧：逐跳握手协议（MSG_NUM 0x0-0x7 为询问，0x8-0xF 为应答）*/
+    PROTO_TYPE_RESPOND    = 0x3,    /* 响应帧：查询命令的数据回复（上行） */
     PROTO_TYPE_ALARM      = 0x4,    /* 警报帧：主动告警 */
     PROTO_TYPE_RESERVED   = 0xF,    /* 保留 */
 } proto_type_t;
@@ -179,6 +181,18 @@ typedef enum
     PROTO_CONTROL_SET_PRESS_THRESH = 0x4,   /* 载荷 [press_low(2)][press_high(2)] 0.01MPa */
     PROTO_CONTROL_SCAN             = 0x5,   /* (空) 命令下级节点进入扫频状态（仅由上级下发，节点不得自行进入） */
 } proto_control_msg_t;
+
+/**
+ * @brief RESPOND - 响应帧子类型（查询命令的数据回复，上行）
+ * @details 与 QUERY 子类型一一对应：井上发起 QUERY_*，目标节点以 RESPOND_* 回数据。
+ *          载荷首字节为真实来源节点（端到端，不被中继改写），其后为业务数据。
+ */
+typedef enum
+{
+    PROTO_RESPOND_TEMP_PRESS = 0x0,   /* 温压查询回复：载荷 [source(1)][temperature_centi_c(2)][pressure_kpa(2)] */
+    PROTO_RESPOND_BATTERY    = 0x1,   /* 电池查询回复：载荷 [source(1)][batt_pct(1)] */
+    PROTO_RESPOND_FREQ       = 0x4,   /* 频点查询回复：载荷 [source(1)][up_f0(2)][up_f1(2)][dn_f0(2)][dn_f1(2)] */
+} proto_respond_msg_t;
 
 /**
  * @brief ASK - 询问/应答帧子类型（§6.3 + §6.4 合并）
@@ -280,27 +294,28 @@ typedef enum
  * @brief   温压数据载荷（用于 QUERY 温压查询的回复）
  * 
  * @details
- * 载荷格式（共 6 字节）：
- *   [temperature_centi_c(2)] + [pressure_pa(4)]
+ * 载荷格式（共 4 字节）：
+ *   [temperature_centi_c(2)] + [pressure_kpa(2)]
  * 
  * 数据单位：
  *   - temperature_centi_c: int16_t，单位 0.01°C（例如 2550 表示 25.50°C）
- *   - pressure_pa:         uint32_t，单位 Pa（例如 101325 表示 101.325 kPa）
+ *   - pressure_kpa:        uint16_t，单位 0.001 MPa（即 1 kPa）
+ *                          （例如 101 表示 101 kPa = 0.101 MPa）
  * 
  * @note    小端传输（低字节在前）
  * 
  * @example
- *   温度：25.50°C  → temperature_centi_c = 2550 → [0xF6, 0x09]
- *   气压：101325Pa → pressure_pa = 101325 → [0xCD, 0x8B, 0x01, 0x00]
+ *   温度：25.50°C     → temperature_centi_c = 2550 → [0xF6, 0x09]
+ *   气压：101.325 kPa → pressure_kpa = 101 → [0x65, 0x00]
  */
 typedef struct
 {
     int16_t  temperature_centi_c;  /* 温度，单位 0.01°C，有符号（支持负温）*/
-    uint32_t pressure_pa;          /* 气压，单位 Pa，无符号 */
+    uint16_t pressure_kpa;         /* 气压，单位 0.001 MPa（= 1 kPa），无符号 */
 } proto_temp_press_payload_t;
 
 /** 温压载荷字节数 */
-#define PROTO_TEMP_PRESS_PAYLOAD_SIZE  (6u)
+#define PROTO_TEMP_PRESS_PAYLOAD_SIZE  (4u)
 
 /* ============================================================================
  * 载荷结构定义 - 电池电量
@@ -356,38 +371,33 @@ typedef struct
 #define PROTO_FREQ_PAYLOAD_SIZE  (8u)
 
 /* ============================================================================
- * 载荷路由头（payload 尾部 2 字节，端到端语义）
+ * 载荷端到端地址（payload 首字节，方案 A）
  * ============================================================================
  *
  * 帧头 dst/src 仅承担逐跳转发与 ACK 重传语义（中继每跳改写），
- * 业务层的"命令/数据 + 真实目标/来源节点"由载荷尾部的路由头承载，
- * 中继透传时不改动路由头，因此端到端不丢失。
+ * 业务层的"真实目标 / 真实来源节点"由 payload 首字节承载，中继透传时原样保留，
+ * 端到端不丢失。命令 / 数据的语义由帧类型区分：QUERY/CONTROL = 命令，RESPOND = 数据回复。
  *
- * 布局（payload 最后 2 字节）：
- *   [payload_len-2] = kind  0x01=命令(CMD) 0x02=数据(DATA)
- *   [payload_len-1] = node  真实目标节点（CMD）/ 真实来源节点（DATA），0..14
+ * 布局约定（payload 首 1 字节）：
+ *   - 命令帧（QUERY/CONTROL）：payload[0] = 真实目标节点，0..14，其后无业务数据
+ *   - 响应帧（RESPOND）      ：payload[0] = 真实来源节点，0..14，其后跟业务数据
  *
  * 兼容性约定：
- *   - 仅 QUERY/CONTROL 业务帧携带路由头；ASK/ALARM 等帧不带（无此设计需求）
- *   - 旧固件/旧上位机不带路由头：接收方按"无路由头"回退
- *     （CMD 视为发往井下底节，DATA 的 src 取帧头 src）
- *   - 路由头置于尾部，既有 payload 数据索引全部不变
+ *   - 仅 QUERY/CONTROL/RESPOND 业务帧携带端到端地址；ASK/ACK 为逐跳握手不携带
+ *   - 旧固件/旧上位机无端到端地址字节：接收方按"无地址"回退
+ *     （命令视为发往井下底节，响应的来源取帧头 src）
  */
 
-/** 路由头种类 */
-typedef enum
-{
-    PROTO_ROUTE_KIND_CMD  = 0x01u,  /* 命令帧：node = 真实目标节点 */
-    PROTO_ROUTE_KIND_DATA = 0x02u,  /* 数据帧：node = 真实来源节点 */
-} proto_route_kind_t;
+/** 端到端目标/来源地址字节数（payload 首字节） */
+#define PROTO_E2E_ADDR_SIZE  (1u)
 
-/** 路由头长度（字节） */
-#define PROTO_ROUTE_HDR_SIZE  (2u)
+/** 命令帧载荷大小：仅端到端目标地址 [target(1)] */
+#define PROTO_CMD_PAYLOAD_SIZE  (PROTO_E2E_ADDR_SIZE)  /* 1 */
 
-/** 携带路由头后各查询载荷的总长（原数据 + 路由头，均 <= PROTO_PAYLOAD_MAX） */
-#define PROTO_TEMP_PRESS_RPAYLOAD_SIZE (PROTO_TEMP_PRESS_PAYLOAD_SIZE + PROTO_ROUTE_HDR_SIZE) /* 8 */
-#define PROTO_BATTERY_RPAYLOAD_SIZE    (PROTO_BATTERY_PAYLOAD_SIZE + PROTO_ROUTE_HDR_SIZE)    /* 3 */
-#define PROTO_FREQ_RPAYLOAD_SIZE       (PROTO_FREQ_PAYLOAD_SIZE + PROTO_ROUTE_HDR_SIZE)       /* 10 */
+/** 响应帧载荷大小：端到端来源地址(1) + 业务数据（均 <= PROTO_PAYLOAD_MAX） */
+#define PROTO_RESPOND_TEMP_PRESS_PAYLOAD_SIZE (PROTO_E2E_ADDR_SIZE + PROTO_TEMP_PRESS_PAYLOAD_SIZE) /* 5 */
+#define PROTO_RESPOND_BATTERY_PAYLOAD_SIZE    (PROTO_E2E_ADDR_SIZE + PROTO_BATTERY_PAYLOAD_SIZE)    /* 2 */
+#define PROTO_RESPOND_FREQ_PAYLOAD_SIZE       (PROTO_E2E_ADDR_SIZE + PROTO_FREQ_PAYLOAD_SIZE)       /* 9 */
 
 /* ============================================================================
  * 帧对象结构定义
@@ -407,7 +417,7 @@ typedef struct
  */
 typedef struct
 {
-    proto_type_t type;     /* 大类（QUERY、CONTROL、ASK、REPLY、ALARM、SCAN） */
+    proto_type_t type;     /* 大类（QUERY、CONTROL、ASK、RESPOND、ALARM） */
     uint8_t      msg_num;  /* 子类型 0..15，对应 proto_*_msg_t 枚举 */
 } proto_type_info_t;
 
@@ -421,28 +431,6 @@ typedef struct
     uint8_t           payload_len;                /* 载荷长度 0..PROTO_PAYLOAD_MAX */
     uint8_t           payload[PROTO_PAYLOAD_MAX]; /* 载荷数据 */
 } proto_frame_t;
-
-/**
- * @brief   读取帧载荷尾部的路由头
- * @param   p_frame  帧指针
- * @param[out] p_kind  输出路由头种类（可为 NULL）
- * @param[out] p_node  输出真实目标/来源节点（可为 NULL）
- * @return  true = 载荷尾部存在合法路由头；false = 无路由头（旧格式帧）
- */
-bool proto_route_get(const proto_frame_t *p_frame,
-                     proto_route_kind_t *p_kind,
-                     uint8_t *p_node);
-
-/**
- * @brief  在帧载荷尾部追加路由头（payload_len 同步 +2）
- * @param  p_frame  帧指针（调用前 payload 数据已填好）
- * @param  kind     路由头种类
- * @param  node     真实目标/来源节点 0..14
- * @return true = 追加成功；false = 载荷超限未追加
- */
-bool proto_route_append(proto_frame_t *p_frame,
-                        proto_route_kind_t kind,
-                        uint8_t node);
 
 /* ============================================================================
  * 地址/类型编解码函数
@@ -549,7 +537,8 @@ proto_err_t proto_frame_validate(const uint8_t *buf, uint32_t buf_len);
 /** 判断某 TYPE 是否已知 */
 #define PROTO_TYPE_IS_VALID(t) \
     ((t) == PROTO_TYPE_QUERY  || (t) == PROTO_TYPE_CONTROL || \
-     (t) == PROTO_TYPE_ASK    || (t) == PROTO_TYPE_ALARM)
+     (t) == PROTO_TYPE_ASK    || (t) == PROTO_TYPE_RESPOND || \
+     (t) == PROTO_TYPE_ALARM)
 
 /** 判断某地址 4 位值是否合法 */
 #define PROTO_ADDR_IS_VALID(a)  ((a) <= PROTO_ADDR_NIBBLE_MASK)
