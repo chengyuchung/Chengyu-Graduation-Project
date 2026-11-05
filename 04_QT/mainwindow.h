@@ -7,11 +7,16 @@
 
 #include "protocolparser.h"
 
+/** 采样字段无值哨兵（温压与电量分时到达，按字段过滤绘图） */
+constexpr double kSampleNoValue = -1e9;
+
 class SerialManager;
 class WellboreView;
+class SparkLine;
 
 QT_BEGIN_NAMESPACE
 class QComboBox;
+class QTableWidget;
 class QPushButton;
 class QSpinBox;
 class QLabel;
@@ -78,6 +83,10 @@ private:
     /** 按回显源地址更新井筒示意图节点（src=0 时兼容旧固件，落到井下末端节点）
      *  @return 映射后的节点索引 */
     int updateNodeBySrc(quint8 src, const QString &info, int state);
+    /** 刷新节点信息表（名称/编号/深度/状态） */
+    void refreshNodeTable();
+    /** 刷新温度/压力卡片迷你火花线 */
+    void refreshSparkLines();
     /** 按当前节点数重建各节点深度编辑行 */
     void rebuildDepthEditors();
     /** 按当前节点数重建 监控页/曲线页 节点选择下拉框与命令页查询目标下拉框 */
@@ -98,6 +107,8 @@ private:
 
     // 井筒示意图
     WellboreView *m_wellView = nullptr;
+    QTableWidget *m_nodeTable = nullptr;   // 节点信息表（名称/编号/深度/状态）
+    QLabel *m_linkStateLabel = nullptr;    // 顶栏连接状态（绿点已连接/灰点未连接）
     QSpinBox *m_nodeCountSpin = nullptr;
     QSpinBox *m_depthSpin = nullptr;
     QTimer *m_staleTimer = nullptr;
@@ -122,6 +133,8 @@ private:
     QPushButton *m_btnSetId = nullptr;
 
     // 数据卡片
+    SparkLine *m_tempSpark = nullptr;          // 温度卡片迷你火花线
+    SparkLine *m_pressSpark = nullptr;         // 压力卡片迷你火花线
     QComboBox *m_monitorNodeCombo = nullptr;   // 监控页展示节点选择
     QComboBox *m_tempUnitMonitorCombo = nullptr;   // 监控页温度单位
     QComboBox *m_pressUnitMonitorCombo = nullptr;  // 监控页压力单位
@@ -138,19 +151,25 @@ private:
     // 日志
     QPlainTextEdit *m_log = nullptr;
 
-    // 曲线（温度/压力分离双图）
+    // 曲线（温度/压力/电量分离三图）
     QChart *m_tempChart = nullptr;
     QChart *m_pressChart = nullptr;
+    QChart *m_battChart = nullptr;
     QChartView *m_tempView = nullptr;
     QChartView *m_pressView = nullptr;
+    QChartView *m_battView = nullptr;
     QLineSeries *m_tempSeries = nullptr;
     QLineSeries *m_pressSeries = nullptr;
+    QLineSeries *m_battSeries = nullptr;
     QScatterSeries *m_tempScatter = nullptr;
     QScatterSeries *m_pressScatter = nullptr;
+    QScatterSeries *m_battScatter = nullptr;
     QDateTimeAxis *m_axisXTemp = nullptr;
     QDateTimeAxis *m_axisXPress = nullptr;
+    QDateTimeAxis *m_axisXBatt = nullptr;
     QValueAxis *m_axisYTemp = nullptr;
     QValueAxis *m_axisYPress = nullptr;
+    QValueAxis *m_axisYBatt = nullptr;
 
     // 曲线设置
     QLabel *m_dateLabel = nullptr;
@@ -166,13 +185,19 @@ private:
     QDoubleSpinBox *m_pressYMax = nullptr;
     QPushButton *m_exportBtn = nullptr;
 
-    // 采样数据（曲线重绘与导出用，保留最近 24 小时）
+    // 采样数据（曲线重绘与导出用，磁盘持久化保留最近 365 天）
     struct Sample {
         QDateTime time;
-        double tempC = 0.0;     // 原始温度 ℃
-        double pressMPa = 0.0;  // 原始压力 MPa
+        double tempC = kSampleNoValue;      // 原始温度 ℃（无值=哨兵）
+        double pressMPa = kSampleNoValue;   // 原始压力 MPa（无值=哨兵）
+        double batteryPct = kSampleNoValue; // 电量 %（无值=哨兵）
     };
     QVector<QVector<Sample>> m_samples;   // 外层索引 = 节点索引（与示意图一致）
+
+    /** 从磁盘载入历史采样（按节点 CSV），并裁剪超过保留期的数据 */
+    void loadSamples();
+    /** 单条采样追加写入节点 CSV */
+    void appendSampleFile(int nodeIndex, const Sample &sample);
 
     // 各节点最近一次查询数据（卡片展示用）
     struct NodeData {

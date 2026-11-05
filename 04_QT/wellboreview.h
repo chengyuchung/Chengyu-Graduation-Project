@@ -26,7 +26,7 @@ struct WellNodeInfo
  *   - 索引 0 为井上节点（画在井口旁）
  *   - 中间索引为中继节点（中继1、中继2...）
  *   - 最后一个索引为井下节点（画在配置的井深处）
- * 节点颜色表示状态：灰=未知、绿=在线、红=告警。
+ * 节点颜色表示状态：灰蓝=休眠、绿=在线、红=故障。
  */
 class WellboreView : public QWidget
 {
@@ -36,6 +36,9 @@ public:
 
     /** 节点显示名称：井上节点 / 中继N / 井下节点 */
     QString nodeName(int index) const;
+
+    /** 读取指定节点显示信息（主窗口节点信息表用） */
+    WellNodeInfo nodeInfo(int index) const { return m_nodes.value(index); }
 
 public slots:
     /** 设置节点总数（含井上/井下节点，范围 2~14） */
