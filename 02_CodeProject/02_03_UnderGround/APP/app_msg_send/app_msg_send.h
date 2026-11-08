@@ -73,17 +73,12 @@ typedef enum
 /* ========== 配置常量 ========== */
 
 /**
- * @brief 最大重传次数
- * @rationale: 控制重传行为，防止无限重试
+ * @brief ACK / ALIVE 等待统一超时（毫秒）
+ * @details 三种等待共用：等业务帧 ACK、等心跳 ALIVE、ALIVE 后重传的 ACK。
+ * @value 4000ms（4 秒）- ACK/ALIVE 帧约 7~9 字节 ≈ 2.26~2.90s（40ms/bit），
+ *        留约 1s 余量覆盖对方处理时间、功放预热/冷却与时钟漂移
  */
-#define MSG_SEND_MAX_RETRY          (3)
-
-/**
- * @brief 默认超时时间（毫秒）
- * @rationale: 等待 ACK/NACK 的时间，从帧发送完毕后开始计时，超时则自动重传
- * @value 5000ms（5 秒）- 考虑物理链路延迟 + 对方处理时间 + 回复传输时间
- */
-#define MSG_SEND_DEFAULT_TIMEOUT_MS (5000U)
+#define MSG_SEND_DEFAULT_TIMEOUT_MS (4000U)
 
 /* ========== 公共 API ========== */
 
@@ -100,7 +95,7 @@ typedef enum
 void app_msg_send_init(void);
 
 /**
- * @brief 发送一个协议帧（带重传保护）
+ * @brief 发送一个协议帧（心跳确认制投递保障）
  * @param p_frame 待发送的帧指针
  * @return msg_send_ret_t - 成功返回 MSG_SEND_OK
  *
@@ -109,22 +104,19 @@ void app_msg_send_init(void);
  *
  * @details
  * 功能：
- * - 打包帧到内部缓冲区
- * - 立即调用调制器发送帧
- * - 记录序列号、发送时间戳
- * - 等待 ACK/NACK 回复（超时时间固定为 MSG_SEND_DEFAULT_TIMEOUT_MS）
- * - 设置 is_waiting_ack 标志
+ * - 打包帧到内部缓冲区（只暂存，物理发送由 pump 执行）
+ * - 进入确认流程（等 ACK，超时时间固定为 MSG_SEND_DEFAULT_TIMEOUT_MS）
  *
  * 超时计时：
- * - 起点：bsw_bfsk_mod_send() 返回 OK（帧发送完毕）
+ * - 起点：调制器把波形发完回到 IDLE 之后
  * - 等待对象：ACK 或 NACK 回复
- * - 超时处理：自动重传（最多 MSG_SEND_MAX_RETRY 次）
+ * - 超时处理：发心跳探测 → 无 ALIVE 上报链路故障；
+ *   有 ALIVE 重发一次，仍无 ACK 再上报（详见 tick 文档）
  *
  * 失败情况：
- * - MSG_SEND_ERR_BUSY：上一个帧还在等待 ACK
- * - MSG_SEND_ERR_MOD_FAIL：调制器拒绝发送
+ * - MSG_SEND_ERR_BUSY：上一个帧还在确认流程中
  * - MSG_SEND_ERR_NOT_INIT：模块未初始化
- * - MSG_SEND_ERR_PARAM：参数无效（p_frame==NULL）
+ * - MSG_SEND_ERR_PARAM：参数无效（p_frame==NULL）或打包失败
  *
  * 线程安全：仅从主任务调用，不支持中断或多任务并发
  */
@@ -179,21 +171,30 @@ void app_msg_send_notify_ack(void);
 
 /**
  * @brief 通知发送模块收到 NACK
- * @note NACK 帧不携带错误码（payload_len = 0），收到即重传
+ * @details NACK = 帧到达对端但被噪声打坏（CRC 校验失败）：
+ *          最多按 2 次 NACK 重传业务帧，封顶后不再重传并丢弃事务
+ *          （封顶后的处理逻辑待讨论）。
  */
 void app_msg_send_notify_nack(void);
 
 /**
- * @brief 周期调用此函数检测超时并自动重传
+ * @brief 通知发送模块收到心跳 ALIVE 应答
+ * @details 仅在"业务帧 ACK 超时 → 已发心跳探测"阶段有效：
+ *          发送模块在下一个 tick 重发业务帧一次，若仍无 ACK 则上报链路故障。
+ */
+void app_msg_send_notify_alive(void);
+
+/**
+ * @brief 周期调用此函数检测超时并推进确认流程
  * @param now_tick 当前时刻（毫秒计数）
  * @return void
  *
  * @details
- * 功能（仅在 is_waiting_ack==true 时）：
- * - 计算已等待时间：now_tick - last_send_time_ms
- * - 若超过 timeout_ms 则：
- *   - 若 retry_count < MAX_RETRY：重发并增加计数
- *   - 若 retry_count >= MAX_RETRY：放弃，清空缓冲区，记录错误
+ * 确认流程（无盲重传，心跳确认制）：
+ * - 等业务帧 ACK 超时 → 发 ASK_HEARTBEAT 探测，转等 ALIVE
+ * - 等 ALIVE 超时 → 确认断链，上报 ALARM_LINK_FAIL
+ * - 等 ALIVE 期间收到 ALIVE → 重发业务帧一次，再等 ACK
+ * - 重发后仍超时 → 上报 ALARM_LINK_FAIL
  *
  * 调用频率：
  * - 建议每 10-50ms 调用一次
@@ -201,16 +202,6 @@ void app_msg_send_notify_nack(void);
  * - 不从 ISR 调用（过于耗时）
  *
  * 线程安全：仅从主任务调用
- *
- * @example
- *   // 在 app_task 中
- *   void app_task_main(void) {
- *       while (1) {
- *           uint32_t tick = xTaskGetTickCount();
- *           app_msg_send_tick(tick);
- *           vTaskDelay(pdMS_TO_TICKS(10));  // 10ms 周期
- *       }
- *   }
  */
 void app_msg_send_tick(uint32_t now_tick);
 
@@ -249,6 +240,25 @@ bool app_msg_send_has_pending(void);
  * @note 调制器兜底超时 / 复位前调用，避免残留 staged 帧被误发
  */
 void app_msg_send_flush(void);
+
+/**
+ * @brief 冻结物理发送（暂存帧与等 ACK 帧均保留）
+ *
+ * @details
+ * 冻结后 pump / tick 停止一切物理发送与重传，但缓冲内容保留，
+ * 待链路重建后由 app_msg_send_permit() 解冻续传（断点续传）。
+ * app_msg_send_ack() 即时通道（ASK_FREQ_PAIR 等握手帧）不受冻结影响。
+ *
+ * 何时调用：进入 NODE_SCAN 等"绝不可向总线发波形"的状态时
+ * （与 bsw_bfsk_mod_stop() 配套使用）。
+ */
+void app_msg_send_hold(void);
+
+/**
+ * @brief 解除冻结，恢复 pump / 重传
+ * @note 进入 NODE_LINKED 时调用，与 app_msg_send_hold() 配对
+ */
+void app_msg_send_permit(void);
 
 /**
  * @brief 获取当前缓冲区中的帧副本（已废弃）

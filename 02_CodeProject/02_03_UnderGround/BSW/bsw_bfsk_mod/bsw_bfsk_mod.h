@@ -1,43 +1,43 @@
 /**
  * @file    bsw_bfsk_mod.h
- * @brief   BFSK è°ƒåˆ¶å™¨ - BSW å±‚
+ * @brief   BFSK µ÷ÖÆÆ÷ - BSW ²ã
  *
- * @note    ä¸ bsw_bfsk_demodï¼ˆè§£è°ƒæ¥æ”¶ï¼‰é…å¯¹ï¼Œæ„æˆäº•ä¸‹èŠ‚ç‚¹çš„åŒå‘é€šä¿¡ï¼š
- *              bsw_bfsk_mod    â”€â”€ ä¸Šè¡Œå‘é€å¸§ï¼ˆå›å¤æŸ¥è¯¢ / ä¸»åŠ¨å‘Šè­¦ï¼‰
- *              bsw_bfsk_demod  â”€â”€ ä¸‹è¡Œæ¥æ”¶å¸§ï¼ˆæŸ¥è¯¢ / æ§åˆ¶ï¼‰
+ * @note    Óë bsw_bfsk_demod£¨½âµ÷½ÓÊÕ£©Åä¶Ô£¬¹¹³É¾®ÏÂ½ÚµãµÄË«ÏòÍ¨ĞÅ£º
+ *              bsw_bfsk_mod    ©¤©¤ ÉÏĞĞ·¢ËÍÖ¡£¨»Ø¸´²éÑ¯ / Ö÷¶¯¸æ¾¯£©
+ *              bsw_bfsk_demod  ©¤©¤ ÏÂĞĞ½ÓÊÕÖ¡£¨²éÑ¯ / ¿ØÖÆ£©
  *
- * è°ƒåˆ¶é“¾è·¯ï¼š
- *   1. æ¥æ”¶å­—èŠ‚æµï¼ˆå·²æ‰“åŒ…çš„å¸§ï¼šbsw_proto.c::proto_frame_pack è¾“å‡ºï¼‰
- *   2. å­—èŠ‚ â†’ bit æµï¼ˆMSB firstï¼Œåè®®å±‚å®šä¹‰ï¼‰
- *   3. bit æµ â†’ é¢‘ç‡åˆ‡æ¢åºåˆ—ï¼ˆbit=0 â†’ f0ï¼Œbit=1 â†’ f1ï¼‰
- *   4. é€šè¿‡ bsw_ad9833 åˆ‡æ¢ FREQ0/FREQ1 è¾“å‡º
- *   5. æ¯ä¸ª bit æŒç»­ bit_period_msï¼ˆåè®®å±‚ç»Ÿä¸€é…ç½®ï¼‰
+ * µ÷ÖÆÁ´Â·£º
+ *   1. ½ÓÊÕ×Ö½ÚÁ÷£¨ÒÑ´ò°üµÄÖ¡£ºbsw_proto.c::proto_frame_pack Êä³ö£©
+ *   2. ×Ö½Ú ¡ú bit Á÷£¨MSB first£¬Ğ­Òé²ã¶¨Òå£©
+ *   3. bit Á÷ ¡ú ÆµÂÊÇĞ»»ĞòÁĞ£¨bit=0 ¡ú f0£¬bit=1 ¡ú f1£©
+ *   4. Í¨¹ı bsw_ad9833 ÇĞ»» FREQ0/FREQ1 Êä³ö
+ *   5. Ã¿¸ö bit ³ÖĞø bit_period_ms£¨Ğ­Òé²ãÍ³Ò»ÅäÖÃ£©
  *
- * åŠŸæ”¾ç¡¬ä»¶æ—¶åºï¼š
- *   - å‘é€å‰ï¼šå¼€å¯åŠŸæ”¾ â†’ ç­‰å¾… 10ms é¢„çƒ­ â†’ å¼€å§‹å‘é€ bit æµ
- *   - å‘é€ä¸­ï¼šé€ bit åˆ‡æ¢é¢‘ç‡ï¼ˆæ¯ä¸ª bit 40msï¼‰
- *   - å‘é€åï¼šç­‰å¾… 10ms å†·å´ â†’ å…³é—­åŠŸæ”¾ â†’ å›åˆ°ç©ºé—²
- *   æ—¶åºå›¾ï¼š
- *     PA_OFF â†’ [10ms] â†’ SENDING (NÃ—40ms) â†’ [10ms] â†’ PA_OFF
+ * ¹¦·ÅÓ²¼şÊ±Ğò£º
+ *   - ·¢ËÍÇ°£º¿ªÆô¹¦·Å ¡ú µÈ´ı 10ms Ô¤ÈÈ ¡ú ¿ªÊ¼·¢ËÍ bit Á÷
+ *   - ·¢ËÍÖĞ£ºÖğ bit ÇĞ»»ÆµÂÊ£¨Ã¿¸ö bit 40ms£©
+ *   - ·¢ËÍºó£ºµÈ´ı 10ms ÀäÈ´ ¡ú ¹Ø±Õ¹¦·Å ¡ú »Øµ½¿ÕÏĞ
+ *   Ê±ĞòÍ¼£º
+ *     PA_OFF ¡ú [10ms] ¡ú SENDING (N¡Á40ms) ¡ú [10ms] ¡ú PA_OFF
  *             PA_ON                        PA_OFF
  *
- * é¢‘ç‡å¯¹æ¥æºï¼š
- *   - ä» app_node_fsm çš„ s_ctx.cur_freq æ³¨å…¥ f0_hz / f1_hz
- *   - ä¸ bsw_bfsk_demod ä½¿ç”¨ç›¸åŒçš„é¢‘ç‡å¯¹
+ * ÆµÂÊ¶ÔÀ´Ô´£º
+ *   - ´Ó app_node_fsm µÄ s_ctx.cur_freq ×¢Èë f0_hz / f1_hz
+ *   - Óë bsw_bfsk_demod Ê¹ÓÃÏàÍ¬µÄÆµÂÊ¶Ô
  *
- * @dependency  bsw_ad9833     (é¢‘ç‡è¾“å‡ºç¡¬ä»¶æŠ½è±¡)
- *              bsw_power_ctrl (åŠŸæ”¾ç”µæºæ§åˆ¶)
- *              mcal_timer     (å®šæ—¶å™¨ï¼Œæ§åˆ¶ bit æŒç»­æ—¶é—´)
+ * @dependency  bsw_ad9833     (ÆµÂÊÊä³öÓ²¼ş³éÏó)
+ *              bsw_power_ctrl (¹¦·ÅµçÔ´¿ØÖÆ)
+ *              mcal_timer     (¶¨Ê±Æ÷£¬¿ØÖÆ bit ³ÖĞøÊ±¼ä)
  *
  * @usage
  *   bsw_bfsk_mod_init();
- *   // è®¾ç½®å½“å‰é¢‘ç‡å¯¹ï¼ˆFSM é”é¢‘åï¼‰
+ *   // ÉèÖÃµ±Ç°ÆµÂÊ¶Ô£¨FSM ËøÆµºó£©
  *   bsw_bfsk_mod_set_freq(f0_hz, f1_hz, bit_period_ms);
- *   // å‘é€ä¸€å¸§
+ *   // ·¢ËÍÒ»Ö¡
  *   bsw_bfsk_mod_send(tx_buf, tx_len);
- *   // ä¸»å¾ªç¯ä¸­æŸ¥è¯¢çŠ¶æ€
+ *   // Ö÷Ñ­»·ÖĞ²éÑ¯×´Ì¬
  *   if (bsw_bfsk_mod_get_state() == BSW_BFSK_MOD_IDLE) {
- *       // å‘é€å®Œæˆï¼ˆåŠŸæ”¾å·²å…³é—­ï¼‰ï¼Œå¯ä»¥å‘ä¸‹ä¸€å¸§
+ *       // ·¢ËÍÍê³É£¨¹¦·ÅÒÑ¹Ø±Õ£©£¬¿ÉÒÔ·¢ÏÂÒ»Ö¡
  *   }
  */
 
@@ -51,105 +51,120 @@ extern "C" {
 #include <stdint.h>
 #include <stdbool.h>
 
-/* ========== è°ƒåˆ¶å™¨çŠ¶æ€æœº ========== */
+/* ========== µ÷ÖÆÆ÷×´Ì¬»ú ========== */
 typedef enum
 {
-    BSW_BFSK_MOD_IDLE        = 0,   /**< ç©ºé—²ï¼Œå¯ä»¥å‘é€ï¼ˆåŠŸæ”¾å·²å…³é—­ï¼‰*/
-    BSW_BFSK_MOD_WARMUP      = 1,   /**< é¢„çƒ­ä¸­ï¼ˆåŠŸæ”¾å¼€å¯ï¼Œç­‰å¾… 10ms åŠŸæ”¾è¾“å‡ºç¨³å®šï¼‰*/
-    BSW_BFSK_MOD_SENDING     = 2,   /**< æ­£åœ¨å‘é€ bit æµï¼ˆåŠŸæ”¾å¼€å¯ï¼Œé€ bit åˆ‡é¢‘ç‡ 40ms/bitï¼‰*/
-    BSW_BFSK_MOD_COOLDOWN    = 3,   /**< å†·å´ä¸­ï¼ˆæ‰€æœ‰ bit å·²å‘å®Œï¼Œç­‰å¾… 10ms é¢‘ç‡ç¨³å®šåå…³é—­åŠŸæ”¾ï¼‰*/
-    BSW_BFSK_MOD_DONE_OK     = 4,   /**< å‘é€å®Œæˆï¼ˆå·²è¿‡æœŸï¼Œç°åœ¨ç›´æ¥å›åˆ° IDLEï¼‰*/
-    BSW_BFSK_MOD_DONE_ERR    = 5,   /**< å‘é€å¤±è´¥ï¼ˆç¡¬ä»¶é”™è¯¯ï¼‰*/
+    BSW_BFSK_MOD_IDLE        = 0,   /**< ¿ÕÏĞ£¬¿ÉÒÔ·¢ËÍ£¨¹¦·ÅÒÑ¹Ø±Õ£©*/
+    BSW_BFSK_MOD_LISTEN      = 6,   /**< ·¢Ç°¼àÌı£¨ADC ²É×ÜÏßÄÜÁ¿£º°²¾²Ôò·¢£¬Ã¦ÔòµÈ´ı£¬ÉÏÏŞºóÇ¿ÖÆ£©*/
+    BSW_BFSK_MOD_WARMUP      = 1,   /**< Ô¤ÈÈÖĞ£¨¹¦·Å¿ªÆô£¬µÈ´ı 10ms ¹¦·ÅÊä³öÎÈ¶¨£©*/
+    BSW_BFSK_MOD_SENDING     = 2,   /**< ÕıÔÚ·¢ËÍ bit Á÷£¨¹¦·Å¿ªÆô£¬Öğ bit ÇĞÆµÂÊ 40ms/bit£©*/
+    BSW_BFSK_MOD_COOLDOWN    = 3,   /**< ÀäÈ´ÖĞ£¨ËùÓĞ bit ÒÑ·¢Íê£¬µÈ´ı 10ms ÆµÂÊÎÈ¶¨ºó¹Ø±Õ¹¦·Å£©*/
+    BSW_BFSK_MOD_DONE_OK     = 4,   /**< ·¢ËÍÍê³É£¨ÒÑ¹ıÆÚ£¬ÏÖÔÚÖ±½Ó»Øµ½ IDLE£©*/
+    BSW_BFSK_MOD_DONE_ERR    = 5,   /**< ·¢ËÍÊ§°Ü£¨Ó²¼ş´íÎó£©*/
 } bsw_bfsk_mod_state_t;
 
-/* ========== è¿”å›ç  ========== */
+/* ========== ·µ»ØÂë ========== */
 typedef enum {
     BSW_BFSK_MOD_OK        =  0,
-    BSW_BFSK_MOD_ERR_PARAM = -1,   /**< å‚æ•°éæ³•ï¼ˆNULL / é•¿åº¦æº¢å‡ºï¼‰*/
-    BSW_BFSK_MOD_ERR_STATE = -2,   /**< çŠ¶æ€ä¸å…è®¸ï¼ˆæ­£åœ¨å‘é€æ—¶é‡å¤è°ƒç”¨ï¼‰*/
-    BSW_BFSK_MOD_ERR_HW    = -3,   /**< ç¡¬ä»¶é”™è¯¯ï¼ˆAD9833 æ•…éšœï¼‰*/
+    BSW_BFSK_MOD_ERR_PARAM = -1,   /**< ²ÎÊı·Ç·¨£¨NULL / ³¤¶ÈÒç³ö£©*/
+    BSW_BFSK_MOD_ERR_STATE = -2,   /**< ×´Ì¬²»ÔÊĞí£¨ÕıÔÚ·¢ËÍÊ±ÖØ¸´µ÷ÓÃ£©*/
+    BSW_BFSK_MOD_ERR_HW    = -3,   /**< Ó²¼ş´íÎó£¨AD9833 ¹ÊÕÏ£©*/
 } bsw_bfsk_mod_ret_t;
 
-/* ========== å‘é€ç¼“å†²åŒºå¤§å° ========== */
-#define BSW_BFSK_MOD_MAX_BYTES  64u   /**< æœ€å¤§æ”¯æŒ 64 å­—èŠ‚å¸§ï¼ˆåè®®å±‚ä¸Šé™ï¼‰*/
+/* ========== ·¢ËÍ»º³åÇø´óĞ¡ ========== */
+#define BSW_BFSK_MOD_MAX_BYTES  64u   /**< ×î´óÖ§³Ö 64 ×Ö½ÚÖ¡£¨Ğ­Òé²ãÉÏÏŞ£©*/
 
-/* ========== å‡½æ•°å£°æ˜ ========== */
+/* ========== º¯ÊıÉùÃ÷ ========== */
 
 /**
- * @brief   åˆå§‹åŒ– BFSK è°ƒåˆ¶å™¨
- * @note    1) åˆå§‹åŒ–å†…éƒ¨çŠ¶æ€æœºä¸º IDLE
- *          2) æ³¨å†Œå®šæ—¶å™¨å›è°ƒï¼ˆç”¨äº bit å®šæ—¶ï¼‰
- *          3) ä¸å¯åŠ¨ç¡¬ä»¶
+ * @brief   ³õÊ¼»¯ BFSK µ÷ÖÆÆ÷
+ * @note    1) ³õÊ¼»¯ÄÚ²¿×´Ì¬»úÎª IDLE
+ *          2) ×¢²á¶¨Ê±Æ÷»Øµ÷£¨ÓÃÓÚ bit ¶¨Ê±£©
+ *          3) ²»Æô¶¯Ó²¼ş
  * @retval  BSW_BFSK_MOD_OK
  */
 bsw_bfsk_mod_ret_t bsw_bfsk_mod_init(void);
 
 /**
- * @brief   è®¾ç½®è°ƒåˆ¶é¢‘ç‡å¯¹å’Œ bit å‘¨æœŸ
- * @param   f0_hz         ä½é¢‘ç‚¹ï¼ˆHzï¼‰ï¼Œå¯¹åº” bit=0
- * @param   f1_hz         é«˜é¢‘ç‚¹ï¼ˆHzï¼‰ï¼Œå¯¹åº” bit=1
- * @param   bit_period_ms æ¯ä¸ª bit æŒç»­æ—¶é—´ï¼ˆmsï¼‰
+ * @brief   ÉèÖÃµ÷ÖÆÆµÂÊ¶ÔºÍ bit ÖÜÆÚ
+ * @param   f0_hz         µÍÆµµã£¨Hz£©£¬¶ÔÓ¦ bit=0
+ * @param   f1_hz         ¸ßÆµµã£¨Hz£©£¬¶ÔÓ¦ bit=1
+ * @param   bit_period_ms Ã¿¸ö bit ³ÖĞøÊ±¼ä£¨ms£©
  * @retval  BSW_BFSK_MOD_OK / ERR_PARAM
- * @note    å¿…é¡»åœ¨ send ä¹‹å‰è°ƒç”¨
- *          é¢‘ç‡å¯¹åº”ä¸ bsw_ad9833 çš„ FREQ0/FREQ1 å¯„å­˜å™¨
+ * @note    ±ØĞëÔÚ send Ö®Ç°µ÷ÓÃ
+ *          ÆµÂÊ¶ÔÓ¦Óë bsw_ad9833 µÄ FREQ0/FREQ1 ¼Ä´æÆ÷
  */
 bsw_bfsk_mod_ret_t bsw_bfsk_mod_set_freq(uint16_t f0_hz,
                                          uint16_t f1_hz,
                                          uint32_t bit_period_ms);
 
 /**
- * @brief   å‘é€ä¸€å¸§ï¼ˆå¼‚æ­¥ï¼Œéé˜»å¡ï¼‰
- * @param   data     å¸§å­—èŠ‚æµï¼ˆå·²æ‰“åŒ…ï¼Œå«è½¬ä¹‰ï¼‰
- * @param   len      å­—èŠ‚æ•°ï¼ˆ1 ~ BSW_BFSK_MOD_MAX_BYTESï¼‰
- * @retval  BSW_BFSK_MOD_OK           å¯åŠ¨å‘é€ï¼ˆçŠ¶æ€è¿›å…¥ WARMUPï¼‰
+ * @brief   ·¢ËÍÒ»Ö¡£¨Òì²½£¬·Ç×èÈû£©
+ * @param   data     Ö¡×Ö½ÚÁ÷£¨ÒÑ´ò°ü£¬º¬×ªÒå£©
+ * @param   len      ×Ö½ÚÊı£¨1 ~ BSW_BFSK_MOD_MAX_BYTES£©
+ * @retval  BSW_BFSK_MOD_OK           Æô¶¯·¢ËÍ£¨×´Ì¬½øÈë LISTEN£©
  *          BSW_BFSK_MOD_ERR_PARAM    data=NULL / len=0 / len>MAX
- *          BSW_BFSK_MOD_ERR_STATE    ä¸Šä¸€å¸§è¿˜åœ¨å¤„ç†ä¸­ï¼ˆæœªå›åˆ° IDLEï¼‰
- *          BSW_BFSK_MOD_ERR_HW       åŠŸæ”¾æ§åˆ¶å¤±è´¥
+ *          BSW_BFSK_MOD_ERR_STATE    ÉÏÒ»Ö¡»¹ÔÚ´¦ÀíÖĞ£¨Î´»Øµ½ IDLE£©
  * 
- * @note    1) æ‹·è´æ•°æ®åˆ°å†…éƒ¨ç¼“å†²åŒº
- *          2) å¼€å¯åŠŸæ”¾
- *          3) çŠ¶æ€ç½® WARMUPï¼ˆè¿›å…¥é¢„çƒ­é˜¶æ®µï¼‰
- *          4) bsw_bfsk_mod_run() ä¼šè‡ªåŠ¨æ¨è¿›ï¼šWARMUP â†’ SENDING â†’ COOLDOWN â†’ IDLE
- *          5) åº”ç”¨å±‚é€šè¿‡ bsw_bfsk_mod_get_state() æŸ¥è¯¢ä½•æ—¶å®Œå…¨å›åˆ° IDLE
+ * @note    1) ¿½±´Êı¾İµ½ÄÚ²¿»º³åÇø
+ *          2) ×´Ì¬ÖÃ LISTEN£¨·¢Ç°¼àÌı£º×ÜÏß°²¾²²Å¿ª¹¦·Å£¬Ã¦ÔòµÈ´ı£¬ÉÏÏŞºóÇ¿ÖÆ£©
+ *          3) bsw_bfsk_mod_run() »á×Ô¶¯ÍÆ½ø£ºLISTEN ¡ú WARMUP ¡ú SENDING ¡ú COOLDOWN ¡ú IDLE
+ *          4) Ó¦ÓÃ²ãÍ¨¹ı bsw_bfsk_mod_get_state() ²éÑ¯ºÎÊ±ÍêÈ«»Øµ½ IDLE
  */
 bsw_bfsk_mod_ret_t bsw_bfsk_mod_send(const uint8_t *data, uint16_t len);
 
 /**
- * @brief   ä¸»å¾ªç¯é’©å­ï¼šå®šæ—¶å™¨ä»»åŠ¡ + çŠ¶æ€æœºæ¨è¿›
- * @param   now_tick    ç³»ç»Ÿæ—¶åˆ»ï¼ˆmsï¼‰ï¼Œæ¥è‡ª xTaskGetTickCount() åœ¨ä»»åŠ¡ä¸­æˆ– xTaskGetTickCountFromISR() åœ¨ ISR ä¸­
- * @note    éœ€åœ¨ app_task ä¸­å‘¨æœŸè°ƒç”¨ï¼ˆå»ºè®® 1~10msï¼‰
+ * @brief   Ö÷Ñ­»·¹³×Ó£º¶¨Ê±Æ÷ÈÎÎñ + ×´Ì¬»úÍÆ½ø
+ * @param   now_tick    ÏµÍ³Ê±¿Ì£¨ms£©£¬À´×Ô xTaskGetTickCount() ÔÚÈÎÎñÖĞ»ò xTaskGetTickCountFromISR() ÔÚ ISR ÖĞ
+ * @note    ĞèÔÚ app_task ÖĞÖÜÆÚµ÷ÓÃ£¨½¨Òé 1~10ms£©
  * 
- * @details FreeRTOS å…¼å®¹æ€§ï¼š
- *          ä½¿ç”¨ FreeRTOS æä¾›çš„æ—¶é—´æˆ³è€Œé HAL_GetTick()ï¼Œé¿å… SysTick å†²çª
- *          ç¤ºä¾‹ï¼šbsw_bfsk_mod_run(xTaskGetTickCount());
+ * @details FreeRTOS ¼æÈİĞÔ£º
+ *          Ê¹ÓÃ FreeRTOS Ìá¹©µÄÊ±¼ä´Á¶ø·Ç HAL_GetTick()£¬±ÜÃâ SysTick ³åÍ»
+ *          Ê¾Àı£ºbsw_bfsk_mod_run(xTaskGetTickCount());
  */
 void bsw_bfsk_mod_run(uint32_t now_tick);
 
 /**
- * @brief   æŸ¥è¯¢è°ƒåˆ¶å™¨çŠ¶æ€
+ * @brief   ²éÑ¯µ÷ÖÆÆ÷×´Ì¬
  */
 bsw_bfsk_mod_state_t bsw_bfsk_mod_get_state(void);
 
 /**
- * @brief   ä¸»åŠ¨åœæ­¢å‘é€ï¼ˆå¼‚å¸¸æ¢å¤ / FSM çŠ¶æ€åˆ‡æ¢æ—¶ç”¨ï¼‰
- * @note    1) ç«‹å³å…³é—­åŠŸæ”¾ï¼ˆæ— è®ºå½“å‰å¤„äºå“ªä¸ªé˜¶æ®µï¼‰
- *          2) å…³é—­å®šæ—¶å™¨
- *          3) æ¸…ç©ºç¼“å†²
- *          4) çŠ¶æ€ç½® IDLE
+ * @brief   Ö÷¶¯Í£Ö¹·¢ËÍ£¨Òì³£»Ö¸´ / FSM ×´Ì¬ÇĞ»»Ê±ÓÃ£©
+ * @note    1) Á¢¼´¹Ø±Õ¹¦·Å£¨ÎŞÂÛµ±Ç°´¦ÓÚÄÄ¸ö½×¶Î£©
+ *          2) ¹Ø±Õ¶¨Ê±Æ÷
+ *          3) Çå¿Õ»º³å
+ *          4) ×´Ì¬ÖÃ IDLE
  */
 bsw_bfsk_mod_ret_t bsw_bfsk_mod_stop(void);
 
-/* ========== å†…éƒ¨å›è°ƒï¼ˆå®šæ—¶å™¨è°ƒç”¨ï¼Œä¸è¦åœ¨åº”ç”¨å±‚ç›´æ¥è°ƒï¼‰========== */
+/**
+ * @brief   Ê¹ÄÜ/¹Ø±Õ·¢Ç°¼àÌı»úÖÆ
+ * @param   enabled  true = ·¢ËÍÇ°ÏÈ¼àÌı×ÜÏß£¨Ä¬ÈÏ£©£»
+ *                   false = Ö±½Ó·¢ËÍ£¨É¨Æµ/ÎÕÊÖµÈÊ±Ğò¾«ÃÜ½×¶ÎÓÃ£©
+ * @note    ÓÉ×´Ì¬ entry ÇĞ»»£ºapp_scan_enter / app_scan_listen_enter ¹Ø±Õ£¬
+ *          app_link_enter »Ö¸´¿ªÆô
+ */
+void bsw_bfsk_mod_enable_listen(bool enabled);
 
 /**
- * @brief   å®šæ—¶å™¨å›è°ƒï¼šæ¯ä¸ª bit_period_ms è§¦å‘ä¸€æ¬¡
- * @param   now_tick ISR ä¸­è·å–çš„å½“å‰æ—¶åˆ»ï¼ˆæ¥è‡ª xTaskGetTickCountFromISR() æˆ–ç­‰æ•ˆå€¼ï¼‰
- * @note    ç”± mcal_timer ISR æ³¨å†Œ
- *          æœ¬å‡½æ•°è´Ÿè´£ï¼šå–ä¸‹ä¸€ä¸ª bit â†’ åˆ‡æ¢ AD9833 é¢‘ç‡ â†’ æ¨è¿›çŠ¶æ€æœº
+ * @brief   ²éÑ¯·¢Ç°¼àÌı»úÖÆµ±Ç°ÊÇ·ñÊ¹ÄÜ
+ * @return  true = Ê¹ÄÜ£»false = ¹Ø±Õ
+ * @note    ¹©µ÷ÓÃ·½×ö"ÁÙÊ±¹Ø±Õ ¡ú ·¢ËÍ ¡ú »Ö¸´"µÄ±£´æ/»Ö¸´Ä£Ê½
+ */
+bool bsw_bfsk_mod_listen_enabled(void);
+
+/* ========== ÄÚ²¿»Øµ÷£¨¶¨Ê±Æ÷µ÷ÓÃ£¬²»ÒªÔÚÓ¦ÓÃ²ãÖ±½Óµ÷£©========== */
+
+/**
+ * @brief   ¶¨Ê±Æ÷»Øµ÷£ºÃ¿¸ö bit_period_ms ´¥·¢Ò»´Î
+ * @param   now_tick ISR ÖĞ»ñÈ¡µÄµ±Ç°Ê±¿Ì£¨À´×Ô xTaskGetTickCountFromISR() »òµÈĞ§Öµ£©
+ * @note    ÓÉ mcal_timer ISR ×¢²á
+ *          ±¾º¯Êı¸ºÔğ£ºÈ¡ÏÂÒ»¸ö bit ¡ú ÇĞ»» AD9833 ÆµÂÊ ¡ú ÍÆ½ø×´Ì¬»ú
  * 
- * @details FreeRTOS å…¼å®¹æ€§ï¼š
- *          è°ƒç”¨è€…éœ€ä» FreeRTOS API è·å–æ—¶é—´ï¼Œé¿å…åœ¨ ISR ä¸­è°ƒç”¨ HAL_GetTick()
- *          ç¤ºä¾‹ï¼šbsw_bfsk_mod_on_bit_timer(xTaskGetTickCountFromISR());
+ * @details FreeRTOS ¼æÈİĞÔ£º
+ *          µ÷ÓÃÕßĞè´Ó FreeRTOS API »ñÈ¡Ê±¼ä£¬±ÜÃâÔÚ ISR ÖĞµ÷ÓÃ HAL_GetTick()
+ *          Ê¾Àı£ºbsw_bfsk_mod_on_bit_timer(xTaskGetTickCountFromISR());
  */
 void bsw_bfsk_mod_on_bit_timer(uint32_t now_tick);
 

@@ -11,7 +11,7 @@
  *
  * 加任务时改三处：
  *   1. 加句柄变量
- *   2. 加 entry_xxx() 任务入口
+ *   2. 加 app_task_xxx() 任务入口
  *   3. 在 s_task_table[] 追加一行
  */
 
@@ -30,10 +30,11 @@
 /* ========== 任务句柄（集中管理） ========== */
 
 static osThreadId h_task_sensor = NULL;
-static osThreadId h_task_com = NULL;
+static osThreadId h_task_cmd = NULL;
+static osThreadId h_task_fsm = NULL;
+static osThreadId h_task_tx = NULL;
 /* TODO: 加任务时在这里追加句柄：
  *  static osThreadId h_task_link = NULL;
- *  static osThreadId h_task_tx   = NULL;
  */
 
 /* ========== 任务入口函数 ==========
@@ -47,7 +48,8 @@ static osThreadId h_task_com = NULL;
  * 复杂业务逻辑交给业务模块，任务层只做调度。
  */
 
-static void entry_sensor(void const *arg)
+/** Sensor 任务：每隔 APP_TASK_SENSOR_TICK_MS ms（100ms）采样一次 */
+static void app_task_sensor(void const *arg)
 {
     (void)arg;
     for (;;) {
@@ -58,7 +60,36 @@ static void entry_sensor(void const *arg)
     }
 }
 
-static void entry_com(void const *arg)
+/** Cmd 任务：每隔 APP_TASK_CMD_TICK_MS ms（10ms）跑一次串口命令控制台 */
+static void app_task_cmd(void const *arg)
+{
+    (void)arg;
+    for (;;) {
+        uint32_t now = xTaskGetTickCount();
+
+        /* 串口命令控制台：取字节累积成行，井上节点解析并触发下行查询 */
+        app_remote_cmd_run(now);
+
+        osDelay(APP_TASK_CMD_TICK_MS);
+    }
+}
+
+/** Fsm 任务：每隔 APP_TASK_FSM_TICK_MS ms（10ms）跑一次节点主状态机 */
+static void app_task_fsm(void const *arg)
+{
+    (void)arg;
+    for (;;) {
+        uint32_t now = xTaskGetTickCount();
+
+        /* 驱动节点主状态机（含 app_link 解调流水线） */
+        app_node_fsm_run(now);
+
+        osDelay(APP_TASK_FSM_TICK_MS);
+    }
+}
+
+/** Tx 任务：每隔 APP_TASK_TX_TICK_MS ms（10ms）跑一次发送链路 */
+static void app_task_tx(void const *arg)
 {
     (void)arg;
     for (;;) {
@@ -67,25 +98,19 @@ static void entry_com(void const *arg)
         /* 1. 推进调制器状态机（WARMUP → SENDING → COOLDOWN → IDLE） */
         bsw_bfsk_mod_run(now);
 
-        /* 2. 串口命令控制台：取字节累积成行，井上节点解析并触发下行查询 */
-        app_remote_cmd_run(now);
-
-        /* 3. 调制器回 IDLE 后逐帧发出暂存帧（单帧串行） */
+        /* 2. 调制器回 IDLE 后逐帧发出暂存帧（单帧串行） */
         app_msg_send_pump(now);
 
-        /* 4. 发送缓冲超时重传结算 */
+        /* 3. 发送缓冲超时重传结算 */
         app_msg_send_tick(now);
 
-        /* 5. 驱动节点主状态机（含 app_link 解调流水线） */
-        app_node_fsm_run(now);
-
-        osDelay(APP_TASK_COM_TICK_MS);
+        osDelay(APP_TASK_TX_TICK_MS);
     }
 }
 
 /* TODO: 加任务时在这里追加入口函数，例如：
  *
- *  static void entry_link(void const *arg)
+ *  static void app_task_link(void const *arg)
  *  {
  *      (void)arg;
  *      for (;;) {
@@ -105,14 +130,20 @@ static void entry_com(void const *arg)
  * 宏会展开成 "const" 变量（非 static），所以名字必须在本编译单元内唯一。
  */
 
-osThreadDef(Sensor, entry_sensor,
+osThreadDef(Sensor, app_task_sensor,
              APP_TASK_SENSOR_PRIORITY, 1, APP_TASK_SENSOR_STACK_BYTES);
 
-osThreadDef(Com, entry_com,
-             APP_TASK_COM_PRIORITY, 1, APP_TASK_COM_STACK_BYTES);
+osThreadDef(Cmd, app_task_cmd,
+             APP_TASK_CMD_PRIORITY, 1, APP_TASK_CMD_STACK_BYTES);
+
+osThreadDef(Fsm, app_task_fsm,
+             APP_TASK_FSM_PRIORITY, 1, APP_TASK_FSM_STACK_BYTES);
+
+osThreadDef(Tx, app_task_tx,
+             APP_TASK_TX_PRIORITY, 1, APP_TASK_TX_STACK_BYTES);
 
 /* TODO: 加任务时在这里追加，例如：
- *  osThreadDef(Link, entry_link, osPriorityNormal, 1, 512);
+ *  osThreadDef(Link, app_task_link, osPriorityNormal, 1, 512);
  */
 
 /* ========== 任务注册表 ==========
@@ -131,7 +162,9 @@ typedef struct {
 
 static const task_desc_t s_task_table[] = {
     { "Sensor", osThread(Sensor), &h_task_sensor },
-    { "Com",    osThread(Com),    &h_task_com    },
+    { "Cmd",    osThread(Cmd),    &h_task_cmd    },
+    { "Fsm",    osThread(Fsm),    &h_task_fsm    },
+    { "Tx",     osThread(Tx),     &h_task_tx     },
 };
 
 /* ========== 对外接口 ========== */

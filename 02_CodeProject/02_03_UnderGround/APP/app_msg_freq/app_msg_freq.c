@@ -31,13 +31,11 @@ static const uint16_t s_freq_table[APP_MSG_FREQ_COUNT] = {
 
 int32_t app_msg_freq_get_array(const uint16_t **p_freq_array, uint8_t *p_count)
 {
-    /* 参数检查 */
     if (p_freq_array == NULL || p_count == NULL)
     {
         return -1;
     }
     
-    /* 返回频点表指针和个数 */
     *p_freq_array = s_freq_table;
     *p_count = APP_MSG_FREQ_COUNT;
     
@@ -46,7 +44,6 @@ int32_t app_msg_freq_get_array(const uint16_t **p_freq_array, uint8_t *p_count)
 
 uint16_t app_msg_freq_from_index(uint8_t index)
 {
-    /* 索引范围检查 */
     if (index >= APP_MSG_FREQ_COUNT)
     {
         return 0;
@@ -81,7 +78,6 @@ uint8_t app_msg_freq_to_index(uint16_t f_hz)
         offset = (int32_t)APP_MSG_FREQ_STEP - offset;
     }
 
-    /* 索引范围检查 */
     if (idx < 0 || idx >= (int32_t)APP_MSG_FREQ_COUNT)
     {
         return APP_MSG_FREQ_INVALID_INDEX;
@@ -98,7 +94,6 @@ uint8_t app_msg_freq_to_index(uint16_t f_hz)
 
 bool app_msg_freq_is_valid(uint16_t f_hz)
 {
-    /* 校验频点是否在有效频点表内 */
     return (app_msg_freq_to_index(f_hz) != APP_MSG_FREQ_INVALID_INDEX);
 }
 

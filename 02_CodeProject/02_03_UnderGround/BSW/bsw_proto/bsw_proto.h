@@ -224,7 +224,7 @@ typedef enum
     PROTO_ALARM_TEMP_OVER   = 0x1,  /* 载荷 [current_temp(2)][limit_type(1)] 温度超限 */
     PROTO_ALARM_PRESS_OVER  = 0x2,  /* 载荷 [current_press(2)][limit_type(1)] 压力超限 */
     PROTO_ALARM_SENSOR_FAULT = 0x3, /* 载荷 [fault_code(1)][fault_data(2)] 传感器故障 */
-    PROTO_ALARM_LINK_FAIL   = 0x4,  /* 载荷 [retry_count(1)] 链路失败 */
+    PROTO_ALARM_LINK_FAIL   = 0x4,  /* 载荷 [node_addr(4bit)|downstream_addr(4bit)] 链路失败（断点位置） */
 } proto_alarm_msg_t;
 
 
@@ -398,6 +398,9 @@ typedef struct
 #define PROTO_RESPOND_TEMP_PRESS_PAYLOAD_SIZE (PROTO_E2E_ADDR_SIZE + PROTO_TEMP_PRESS_PAYLOAD_SIZE) /* 5 */
 #define PROTO_RESPOND_BATTERY_PAYLOAD_SIZE    (PROTO_E2E_ADDR_SIZE + PROTO_BATTERY_PAYLOAD_SIZE)    /* 2 */
 #define PROTO_RESPOND_FREQ_PAYLOAD_SIZE       (PROTO_E2E_ADDR_SIZE + PROTO_FREQ_PAYLOAD_SIZE)       /* 9 */
+
+/** 链路失败告警载荷大小：1 字节打包双地址 (本机地址<<4)|下级地址 */
+#define PROTO_ALARM_LINK_FAIL_PAYLOAD_SIZE    (1u)
 
 /* ============================================================================
  * 帧对象结构定义
@@ -609,6 +612,16 @@ proto_rx_state_t proto_rx_get_state(void);
  * @note    调用后状态机自动回到 IDLE
  */
 proto_err_t proto_rx_take_frame(proto_frame_t *out);
+
+/**
+ * @brief   取 CRC 失败帧的来源地址（仅 PROTO_RX_ERROR 状态有效）
+ * @param[out] p_src  输出：失败帧的 SRC 地址（4 bit）
+ * @return  proto_err_t 取址结果
+ *
+ * @note    尽力而为：帧本身 CRC 失败，SRC 字段也可能被噪声打坏；
+ *          调用后状态自动回到 IDLE
+ */
+proto_err_t proto_rx_take_failed_src(uint8_t *p_src);
 
 /**
  * @brief   获取最后一次接收错误码（仅 PROTO_RX_ERROR 状态有效）

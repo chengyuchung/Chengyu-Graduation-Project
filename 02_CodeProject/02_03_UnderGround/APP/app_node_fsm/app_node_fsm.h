@@ -65,15 +65,15 @@ typedef enum {
  * @brief 4 标志位事务上下文
  * @details 用于跟踪链路活动状态：
  *  - flag_rx_up_ok:  收到上级信号
- *  - flag_fwd_dn_ok: 成功转发给下级
+ *  - flag_tx_dn_ok: 成功转发给下级
  *  - flag_rx_dn_ok:  收到下级信号
- *  - flag_fwd_up_ok: 成功转发给上级
+ *  - flag_tx_up_ok: 成功转发给上级
  */
 typedef struct {
-    uint8_t flag_rx_up_ok  : 1;  // 上行接收标志
-    uint8_t flag_fwd_dn_ok : 1;  // 下行转发标志
-    uint8_t flag_rx_dn_ok  : 1;  // 下行接收标志
-    uint8_t flag_fwd_up_ok : 1;  // 上行转发标志
+    uint8_t flag_rx_up_ok  : 1;  // 接收上级信号成功
+    uint8_t flag_tx_dn_ok : 1;  // 成功转发给下级
+    uint8_t flag_rx_dn_ok  : 1;  // 接收下级信号成功
+    uint8_t flag_tx_up_ok : 1;  // 成功转发给上级
 } node_xact_flags_t;
 
 // ============================================================================

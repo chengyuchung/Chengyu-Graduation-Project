@@ -316,6 +316,10 @@ void app_scan_listen_init(void)
 void app_scan_listen_enter(uint32_t now_tick)
 {
     (void)now_tick;  /* 暂未使用，预留给未来扩展 */
+
+    /* 握手时序精密（时隙/1010 窗口/ASK 互发窗口），关闭发前监听机制，
+     * 避免监听等待打乱握手时序（与 app_scan_enter 同策略） */
+    bsw_bfsk_mod_enable_listen(false);
     
     /* 为什么：清空幅度表，准备新一轮监听 */
     memset(s_ctx.amp_table, 0, sizeof(s_ctx.amp_table));

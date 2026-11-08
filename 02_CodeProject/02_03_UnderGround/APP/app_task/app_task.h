@@ -49,23 +49,61 @@ extern "C" {
 #endif
 
 
-/* ---- Com 任务：周期驱动调制器 / 发送泵 / 超时重传 / 状态机 ---- */
+/* ---- Cmd 任务：串口命令控制台 ---- */
 
 /** 任务优先级 */
-#ifndef APP_TASK_COM_PRIORITY
-#define APP_TASK_COM_PRIORITY       osPriorityNormal
+#ifndef APP_TASK_CMD_PRIORITY
+#define APP_TASK_CMD_PRIORITY       osPriorityNormal
 #endif
 
-/** 任务栈大小（字节）。Com 任务跑 app_link 解调流水线，
+/** 任务栈大小（字节）。噪声底调试监测（命令 n）调用 bsw_adc_ringbuf_calc_rms_sq()，
+ *  其栈上快照约 800B，原 512B 会爆栈，取 1536B 留足余量。 */
+#ifndef APP_TASK_CMD_STACK_BYTES
+#define APP_TASK_CMD_STACK_BYTES    1536U
+#endif
+
+/** Cmd 任务调度 tick：串口命令解析，10ms 粒度足够。 */
+#ifndef APP_TASK_CMD_TICK_MS
+#define APP_TASK_CMD_TICK_MS        10U
+#endif
+
+
+/* ---- Fsm 任务：节点主状态机（含 app_link 解调流水线） ---- */
+
+/** 任务优先级 */
+#ifndef APP_TASK_FSM_PRIORITY
+#define APP_TASK_FSM_PRIORITY       osPriorityNormal
+#endif
+
+/** 任务栈大小（字节）。FSM 任务跑 app_link 解调流水线，
  *  _run_demod 内部有 256B 的 bit 缓冲局部数组，栈需留足余量。 */
-#ifndef APP_TASK_COM_STACK_BYTES
-#define APP_TASK_COM_STACK_BYTES    1024U
+#ifndef APP_TASK_FSM_STACK_BYTES
+#define APP_TASK_FSM_STACK_BYTES    1024U
 #endif
 
-/** Com 任务调度 tick：调制器逐 bit 40ms、发送缓冲超时 5s，
- *  10ms 粒度足以精细驱动调制器状态机与状态机分派。 */
-#ifndef APP_TASK_COM_TICK_MS
-#define APP_TASK_COM_TICK_MS        10U
+/** Fsm 任务调度 tick：主状态机分派 + 解调流水线，10ms 粒度。 */
+#ifndef APP_TASK_FSM_TICK_MS
+#define APP_TASK_FSM_TICK_MS        10U
+#endif
+
+
+/* ---- Tx 任务：专职波形发送 + ACK 超时重传 ---- */
+
+/** 任务优先级 */
+#ifndef APP_TASK_TX_PRIORITY
+#define APP_TASK_TX_PRIORITY        osPriorityNormal
+#endif
+
+/** 任务栈大小（字节）。调制器发前监听调用 bsw_adc_ringbuf_calc_rms_sq()，
+ *  其栈上快照约 800B，原 512B 会爆栈，取 1536B 留足余量。 */
+#ifndef APP_TASK_TX_STACK_BYTES
+#define APP_TASK_TX_STACK_BYTES     1536U
+#endif
+
+/** Tx 任务调度 tick：覆盖 10ms 预热/冷却；40ms/bit 由 bsw_bfsk_mod_run()
+ *  内部按时间精确控制，无需任务对齐到 40ms。 */
+#ifndef APP_TASK_TX_TICK_MS
+#define APP_TASK_TX_TICK_MS         10U
 #endif
 
 

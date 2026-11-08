@@ -14,6 +14,7 @@
 #include "app_link.h"
 #include <stdbool.h>
 #include "app_node_fsm.h"       /* 节点上下文、hard_id、APP_BFSK_BIT_PERIOD_MS */
+#include "bsw_node_id.h"        /* 本机地址：NACK 回复寻址 */
 #include "app_msg_freq.h"       /* 频点唯一权威源 */
 #include "app_frame_handler.h"  /* 帧业务处理（LINKED 接收流水线） */
 #include "app_msg_send.h"       /* 发送缓冲 pending 判定与 flush */
@@ -180,10 +181,29 @@ static void _run_demod(uint32_t now_tick)
         return;
     }
 
-    /* 协议层解析出错（CRC 等）→ 记录错误码并重启解调等下一帧 */
+    /* 协议层解析出错：仅 CRC 失败回 NACK（帧到达但被噪声打坏，供发送方快速重传）；
+     * 其余错误（转义/长度等）按噪声帧处理，静默重启解调等下一帧 */
     if (ev == MSG_RECEIVE_EVENT_ERROR)
     {
-        (void)app_msg_receive_last_error();
+        if (app_msg_receive_last_error() == PROTO_ERR_BAD_CRC)
+        {
+            uint8_t bad_src = 0;
+            if (app_msg_receive_take_failed_src(&bad_src) == PROTO_ERR_OK)
+            {
+                proto_frame_t nack;
+                nack.addr.dst = bad_src;   /* 尽力而为：SRC 本身也可能被噪声打坏 */
+                nack.addr.src = bsw_node_id_get();
+                nack.type_info.type = PROTO_TYPE_ASK;
+                nack.type_info.msg_num = PROTO_ASK_NACK;
+                nack.payload_len = 0;
+
+                /* 沿帧来源方向回复（地址越小越靠井上） */
+                app_msg_freq_set_tx_dir((bad_src < bsw_node_id_get())
+                                        ? APP_FREQ_DIR_UPLINK : APP_FREQ_DIR_DOWNLINK);
+                (void)app_msg_send_ack(&nack);
+            }
+        }
+
         _restart_demod(now_tick);
         return;
     }
@@ -258,9 +278,9 @@ static void _run_process(uint32_t now_tick)
             /* 事务闭环：fwd_up 置位且四标志全 1 → 一次性清 0 全部，回空闲上行监听 */
             const node_xact_flags_t *f = &app_node_fsm_get_ctx()->flags;
             if ((f->flag_rx_up_ok  == FLAG_SET)
-             && (f->flag_fwd_dn_ok == FLAG_SET)
+             && (f->flag_tx_dn_ok == FLAG_SET)
              && (f->flag_rx_dn_ok  == FLAG_SET)
-             && (f->flag_fwd_up_ok == FLAG_SET))
+             && (f->flag_tx_up_ok == FLAG_SET))
             {
                 app_node_fsm_flag_clear_all();
             }
@@ -432,6 +452,14 @@ void app_link_enter(uint32_t now_tick)
 {
     const app_node_ctx_t *p_ctx = app_node_fsm_get_ctx();
 
+    /* 为什么：回到 LINKED 时解除 SCAN 期设置的发送冻结，
+     * 保留帧可在新链路上断点续传（与 app_scan_enter 的 hold 配对） */
+    app_msg_send_permit();
+
+    /* LINKED 常规通信态：恢复发前监听机制（避碰撞/避噪声），
+     * 与扫频/握手阶段的关闭动作配对 */
+    bsw_bfsk_mod_enable_listen(true);
+
     /* 复位子状态机上下文：静默计时、待处理帧、本机地址，并回到解调子阶段 */
     s_ctx.no_activity_since   = QUIET_NOT_STARTED;
     s_ctx.pending_frame_valid = false;
@@ -512,9 +540,9 @@ static LinkEvent_t _detect_link_failure(uint32_t now_tick)
     }
 
     bool all_clear = (f->flag_rx_up_ok  == 0)
-                  && (f->flag_fwd_dn_ok == 0)
+                  && (f->flag_tx_dn_ok == 0)
                   && (f->flag_rx_dn_ok  == 0)
-                  && (f->flag_fwd_up_ok == 0);
+                  && (f->flag_tx_up_ok == 0);
 
     /* 场景 A：全静默，计时超时则判定上行断裂 */
     if (all_clear)
@@ -535,9 +563,9 @@ static LinkEvent_t _detect_link_failure(uint32_t now_tick)
 
     /* 场景 B：仅向上转发失败（此时其余三项均为 1），仅对存在上级的节点有效 */
     if ((f->flag_rx_up_ok  == FLAG_SET)
-        && (f->flag_fwd_dn_ok == FLAG_SET)
+        && (f->flag_tx_dn_ok == FLAG_SET)
         && (f->flag_rx_dn_ok  == FLAG_SET)
-        && (f->flag_fwd_up_ok == FLAG_CLEARED)
+        && (f->flag_tx_up_ok == FLAG_CLEARED)
         && app_node_fsm_has_uplink())
     {
         return LINK_EVENT_NEED_LISTEN;

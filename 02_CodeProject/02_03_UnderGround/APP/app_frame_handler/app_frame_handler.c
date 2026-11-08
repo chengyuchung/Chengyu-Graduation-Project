@@ -990,11 +990,10 @@ static frame_handler_ret_t _handle_ask_heartbeat(const proto_frame_t *frame,
  * 
  * @details
  * 流程：
- * 1. 收到 ALIVE 应答，说明对方还活着
- * 2. 更新心跳时间戳，标记链路存活
+ * 1. 收到 ALIVE 应答，说明对端链路活着
+ * 2. 通知发送模块：若正处于"业务帧 ACK 超时 → 已发心跳探测"阶段，
+ *    发送模块会在下一 tick 重发业务帧一次
  * 3. 不需要回复
- * 
- * 待实现：通知状态机"链路心跳正常"
  */
 static frame_handler_ret_t _handle_ask_alive(const proto_frame_t *frame,
                                               proto_frame_t *p_reply_buf,
@@ -1006,9 +1005,8 @@ static frame_handler_ret_t _handle_ask_alive(const proto_frame_t *frame,
     /* 无需回复 */
     *p_reply_count = 0;
     
-    /* TODO: 更新心跳时间戳，标记链路存活 */
-    /* 示例：g_last_heartbeat_time = get_current_time(); */
-    /* 示例：g_link_alive = true; */
+    /* 通知发送模块消费 ALIVE（内部按确认阶段判定是否有效） */
+    app_msg_send_notify_alive();
     
     return FRAME_HANDLER_OK;
 }
@@ -1447,17 +1445,28 @@ static frame_handler_ret_t _handle_alarm_sensor_fault(const proto_frame_t *frame
  * @return 处理结果
  * 
  * @details
- * 待实现：收到链路失败告警，响应处理
- * 载荷格式：[retry_count(1)]
+ * 载荷格式：1 字节打包双地址 (上报节点<<4)|其下级节点
+ *
+ * 主路径说明：ALARM 帧通常不经本函数——中继由跨侧透传分支逐跳转发
+ * （并回 ACK），井上由角色门禁交 app_remote_cmd_on_frame 回显并回 ACK。
+ * 本实现为兜底：解析断点位置并记录日志。
  */
 static frame_handler_ret_t _handle_alarm_link_fail(const proto_frame_t *frame,
                                                     proto_frame_t *p_reply_buf,
                                                     uint8_t *p_reply_count)
 {
-    (void)frame;
     (void)p_reply_buf;
-    (void)p_reply_count;
-    /* TODO: 实现 LINK_FAIL 告警处理 */
+
+    /* 无需回复（ACK 由角色门禁/透传分支负责） */
+    *p_reply_count = 0;
+
+    if (frame->payload_len >= PROTO_ALARM_LINK_FAIL_PAYLOAD_SIZE)
+    {
+        unsigned node_addr = (unsigned)((frame->payload[0] >> 4) & PROTO_ADDR_NIBBLE_MASK);
+        unsigned dn_addr   = (unsigned)(frame->payload[0] & PROTO_ADDR_NIBBLE_MASK);
+        bsw_log("LINK_FAIL: between node %u and %u\r\n", node_addr, dn_addr);
+    }
+
     return FRAME_HANDLER_OK;
 }
 

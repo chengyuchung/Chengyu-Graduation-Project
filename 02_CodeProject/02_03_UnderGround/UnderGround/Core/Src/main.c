@@ -34,7 +34,7 @@ int main(void)
     /* 1. HAL 基础初始化（Flash 接口、SysTick 寄存器、NVIC 优先级分组等） */
     HAL_Init();
 
-    /* 2. APP 层入口（内部按层级调用 mcal_clock_init → mcal_xxx_init → bsw_xxx_init → app_xxx_init） */
+    /* 2. APP 层入口（内部按层级调用 mcal_init_all → bsw_init_all → app_init_all） */
     app_main_init();
 
     /* 3. 启动 FreeRTOS 调度器（永不会返回） */

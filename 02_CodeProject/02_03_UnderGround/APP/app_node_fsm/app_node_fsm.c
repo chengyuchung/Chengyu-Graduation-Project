@@ -363,6 +363,13 @@ void app_node_fsm_init(uint8_t hard_id, uint32_t now_tick)
     /* 频点权威源初始化：内部依次完成 bsw_freq_storage_init + load_all + 表内校验 */
     app_msg_freq_init();
 
+    /* BOOT 是 memset 隐式进入的初始态（state = NODE_BOOT = 0）。
+     * 为什么显式调用：_state_transition 有同态守卫（state == next 直接返回），
+     * 无法再"迁移"进 BOOT，只能在此显式执行其进入逻辑，
+     * 否则 _state_entry_boot 成为永远不被调用的死代码。
+     * 注意必须在 bsw_led_init() 之后（entry 内要操作 LED）。 */
+    _state_entry_boot(now_tick);
+
     // 根据恢复出来的频点情况选择初始状态
     _select_initial_state(now_tick);  /* 传入系统时刻 */
 }
@@ -416,9 +423,9 @@ node_state_t app_node_fsm_get_state(void)
 bool app_node_fsm_is_clean(void)
 {
     return (s_ctx.flags.flag_rx_up_ok  == false)
-           && (s_ctx.flags.flag_fwd_dn_ok == false)
+           && (s_ctx.flags.flag_tx_dn_ok == false)
            && (s_ctx.flags.flag_rx_dn_ok  == false)
-           && (s_ctx.flags.flag_fwd_up_ok == false);
+           && (s_ctx.flags.flag_tx_up_ok == false);
 }
 
 /**
@@ -489,7 +496,7 @@ void app_node_fsm_flag_set_rx_up(void)
  */
 void app_node_fsm_flag_set_fwd_dn(void)
 {
-    s_ctx.flags.flag_fwd_dn_ok = FLAG_SET;
+    s_ctx.flags.flag_tx_dn_ok = FLAG_SET;
 }
 
 /**
@@ -507,7 +514,7 @@ void app_node_fsm_flag_set_rx_dn(void)
  */
 void app_node_fsm_flag_set_fwd_up(void)
 {
-    s_ctx.flags.flag_fwd_up_ok = FLAG_SET;
+    s_ctx.flags.flag_tx_up_ok = FLAG_SET;
 }
 
 /**
@@ -518,9 +525,9 @@ void app_node_fsm_flag_set_fwd_up(void)
 void app_node_fsm_flag_clear_all(void)
 {
     s_ctx.flags.flag_rx_up_ok  = FLAG_CLEARED;
-    s_ctx.flags.flag_fwd_dn_ok = FLAG_CLEARED;
+    s_ctx.flags.flag_tx_dn_ok = FLAG_CLEARED;
     s_ctx.flags.flag_rx_dn_ok  = FLAG_CLEARED;
-    s_ctx.flags.flag_fwd_up_ok = FLAG_CLEARED;
+    s_ctx.flags.flag_tx_up_ok = FLAG_CLEARED;
 }
 
 /**

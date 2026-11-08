@@ -110,6 +110,14 @@ msg_receive_event_t app_msg_receive_run(uint32_t now_tick);
 proto_err_t app_msg_receive_take_frame(proto_frame_t *out);
 
 /**
+ * @brief 取 CRC 失败帧的来源地址（仅在 run() 上报 MSG_RECEIVE_EVENT_ERROR 时有效）
+ * @param p_src  输出：失败帧的 SRC 地址（尽力而为，可能被噪声打坏）
+ * @return proto_err_t - PROTO_ERR_OK 成功
+ * @note  直接透传 proto_rx_take_failed_src()
+ */
+proto_err_t app_msg_receive_take_failed_src(uint8_t *p_src);
+
+/**
  * @brief 取最近一次协议层解析错误码（仅在 run() 返回 MSG_RECEIVE_EVENT_ERROR 时有效）
  * @return proto_err_t 错误码
  * @note  直接透传 proto_rx_get_last_error()。

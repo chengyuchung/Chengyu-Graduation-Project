@@ -584,6 +584,29 @@ proto_err_t proto_rx_init(uint8_t local_addr)
     return PROTO_ERR_OK;
 }
 
+proto_err_t proto_rx_take_failed_src(uint8_t *p_src)
+{
+    if (p_src == NULL) {
+        return PROTO_ERR_BUF_TOO_SMALL;
+    }
+
+    if (s_rx_ctx.state != PROTO_RX_ERROR) {
+        return PROTO_ERR_LEN_MISMATCH;  /* 状态不对 */
+    }
+
+    /* addr_byte 在 CRC 失败后未被清除，取低 4 位 SRC（尽力而为：
+     * 帧本身 CRC 失败，SRC 字段也可能被噪声打坏） */
+    *p_src = (uint8_t)(s_rx_ctx.addr_byte & PROTO_ADDR_NIBBLE_MASK);
+
+    /* 复位状态，准备接收下一帧 */
+    s_rx_ctx.state = PROTO_RX_IDLE;
+    s_rx_ctx.phase = RX_PHASE_SEEK_HEAD;
+    _rx_clear_accum();
+    _rx_clear_frame();
+
+    return PROTO_ERR_OK;
+}
+
 proto_rx_state_t proto_rx_get_state(void)
 {
     return s_rx_ctx.state;

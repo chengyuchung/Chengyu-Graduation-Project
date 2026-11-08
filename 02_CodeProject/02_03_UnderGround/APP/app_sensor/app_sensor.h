@@ -30,15 +30,23 @@ extern "C" {
 
 /* ========== 采样周期 ==========
  * 井下应用：井上不下发命令时，数据无需高频更新。
- *            1 分钟节奏既能看到温压变化趋势，又不浪费总线/能耗。
+ *            5 分钟节奏既能看到温压变化趋势，又不浪费总线/能耗。
  *            井上主动下发命令读取数据时，app_sensor_get_data()
  *            永远返回当前缓存快照（不阻塞）。
  *
- * DS18B20 12-bit 单次转换 ~750ms，但 1 分钟一次的节奏下
+ * DS18B20 12-bit 单次转换 ~750ms，但 5 分钟一次的节奏下
  * 不构成瓶颈。
+ *
+ * 失败快重试：某次采集温度/气压全部失败时，不等下一个正常周期，
+ *            而是 APP_SENSOR_RETRY_FAST_MS 后重试，避免一次总线
+ *            瞬时故障导致 5 分钟内都拿不到有效数据。
  */
 #ifndef APP_SENSOR_SAMPLE_PERIOD_MS
-#define APP_SENSOR_SAMPLE_PERIOD_MS   60000U   /* 60s = 1 分钟 */
+#define APP_SENSOR_SAMPLE_PERIOD_MS   300000U  /* 300s = 5 分钟 */
+#endif
+
+#ifndef APP_SENSOR_RETRY_FAST_MS
+#define APP_SENSOR_RETRY_FAST_MS      5000U    /* 5s：采集失败后的快重试周期 */
 #endif
 
 /* ========== 传感器快照 ==========

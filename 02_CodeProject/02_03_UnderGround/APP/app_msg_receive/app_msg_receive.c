@@ -91,3 +91,8 @@ proto_err_t app_msg_receive_last_error(void)
     return proto_rx_get_last_error();
 }
 
+proto_err_t app_msg_receive_take_failed_src(uint8_t *p_src)
+{
+    return proto_rx_take_failed_src(p_src);
+}
+

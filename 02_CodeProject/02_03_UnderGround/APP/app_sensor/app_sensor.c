@@ -63,7 +63,7 @@ static void do_collect(void)
 void app_sensor_init(void)
 {
     memset(&s_data, 0, sizeof(s_data));
-    s_next_due = 0U;   /* 第一次 task 调用立即采样，避免启动后等 5s */
+    s_next_due = 0U;   /* 第一次 task 调用立即采样，避免启动后等 5 分钟才有首帧数据 */
 }
 
 void app_sensor_task(uint32_t now)
@@ -72,12 +72,19 @@ void app_sensor_task(uint32_t now)
     if ((int32_t)(now - s_next_due) < 0) {
         return;
     }
-    s_next_due = now + APP_SENSOR_SAMPLE_PERIOD_MS;
 
     /* 记录采样时刻（哪怕两边都失败，也算"采了一帧"） */
     s_data.last_update = now;
 
     do_collect();
+
+    /* 为什么：正常周期慢采（5 分钟）省能耗；失败则快重试（5 秒），
+     * 避免一次总线瞬时故障导致 5 分钟内都拿着陈旧/无效数据 */
+    if (s_data.temp_valid || s_data.press_valid) {
+        s_next_due = now + APP_SENSOR_SAMPLE_PERIOD_MS;
+    } else {
+        s_next_due = now + APP_SENSOR_RETRY_FAST_MS;
+    }
 
     /* 诊断日志已关闭（井下场景无人串口观察，省 printf 栈消耗）。
      * 调试期如需观察温压，可在上位机/井上请求命令到达后，由通信模块

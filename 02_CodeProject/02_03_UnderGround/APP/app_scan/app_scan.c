@@ -102,7 +102,18 @@ void app_scan_init(void)
 
 void app_scan_enter(uint32_t now_tick)
 {
-    /* 禁用 ADC、停止输入捕获（发送模式不需要接收） */
+    /* 为什么：转 SCAN 瞬间通常仍有在途帧/等 ACK 帧（CONTROL_SCAN 常在
+     * 下行疑似断链时下发）。立即停调制器掐断在途波形，并冻结发送缓冲：
+     * 帧保留供断点续传，但扫频窗口内禁止物理发送，防止重传覆写扫频
+     * 频点、占用总线。握手帧走 app_msg_send_ack() 即时通道，不受冻结影响。 */
+    (void)bsw_bfsk_mod_stop();
+    app_msg_send_hold();
+
+    /* 扫频/握手时序精密（850ms 会话/时隙/互发窗口），关闭发前监听机制，
+     * 避免监听等待打乱扫频时序 */
+    bsw_bfsk_mod_enable_listen(false);
+
+    /* 关闭 ADC，停止输入捕获（发射模式不需要接收） */
     bsw_adc_ringbuf_disable();
     mcal_timer_ic_stop(MCAL_TIMER_TIM1);
     
@@ -110,7 +121,7 @@ void app_scan_enter(uint32_t now_tick)
     s_ctx.scan_phase = SCAN_PHASE_SWEEP;
     s_ctx.link_ready = 0;
 
-    /* 超时总控复位：新一轮扫频 = 新的大循环，小循环计数清零 */
+    /* 计时总控复位：一次扫频 = 新的大循环，小循环计数清零 */
     s_ctx.big_loop_count++;
     s_ctx.small_loop_count = 0;
 

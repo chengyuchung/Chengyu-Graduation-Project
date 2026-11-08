@@ -11,6 +11,8 @@
 #include "bsw_node_id.h"
 #include "bsw_version.h"
 #include "bsw_freq_storage.h"
+#include "bsw_adc_ringbuf.h"   /* 噪声底调试：总线能量测量 */
+#include "bsw_bfsk_mod.h"      /* 噪声底调试：采样与发送互斥判断 */
 #include "app_node_fsm.h"
 #include "app_link.h"
 
@@ -23,6 +25,32 @@
 
 static char    s_line_buf[APP_REMOTE_CMD_LINE_MAX];
 static uint8_t s_line_len = 0;
+
+/* ============================================================================ */
+/* 噪声底调试监测（命令 n 开关）                                                  */
+/* ============================================================================
+ * 用途：现场实测总线空闲噪声的 rms_sq，校准两个关键参数：
+ *   - BSW_ADC_RINGBUF_SIGNAL_THRESHOLD（50000，忙/静判决门限）
+ *   - 噪声基线（典型 < 10000）
+ *
+ * 机制：每 1000ms 在"LINKED 态 + 调制器 IDLE"窗口开 ADC 采 40ms+ 总线能量，
+ *       打印 rms_sq 后关 ADC。采样期间若调制器起发（进 LISTEN），ADC 归属
+ *       让给调制器，本轮放弃打印，不与任何收发业务冲突。
+ *       仅井上节点开放此命令（串口控制台只接井上）。
+ */
+
+#define NOISE_MON_INTERVAL_MS   (1000U)   /* 打印间隔 */
+#define NOISE_MON_SAMPLE_MS     (50U)     /* 采样等待（> 40ms 窗口填满） */
+
+typedef enum {
+    NOISE_MON_IDLE = 0,      /* 等下一个采样点 */
+    NOISE_MON_SAMPLING,      /* ADC 已开，等窗口填满 */
+} noise_mon_phase_t;
+
+static bool              s_noise_mon_on     = false;
+static noise_mon_phase_t s_noise_phase      = NOISE_MON_IDLE;
+static uint32_t          s_noise_next_tick  = 0;   /* 下次采样起始时刻 */
+static uint32_t          s_noise_sample_start = 0;
 
 /* ============================================================================ */
 /* 内部辅助                                                                       */
@@ -196,6 +224,73 @@ static void _parse_set_id(void)
 }
 
 /**
+ * @brief 噪声底调试监测推进一步（Cmd 任务每 10ms 调用）
+ */
+static void _noise_monitor_run(uint32_t now_tick)
+{
+    if (!s_noise_mon_on)
+    {
+        return;
+    }
+
+    switch (s_noise_phase)
+    {
+    case NOISE_MON_IDLE:
+    {
+        if ((int32_t)(now_tick - s_noise_next_tick) < 0)
+        {
+            return;
+        }
+        /* 采样条件：LINKED 态 + 调制器空闲（不与收发业务冲突） */
+        if ((app_node_fsm_get_state() != NODE_LINKED)
+            || (bsw_bfsk_mod_get_state() != BSW_BFSK_MOD_IDLE))
+        {
+            s_noise_next_tick = now_tick + 100U;   /* 条件不满足，稍后重试 */
+            return;
+        }
+        bsw_adc_ringbuf_enable();
+        s_noise_sample_start = now_tick;
+        s_noise_phase = NOISE_MON_SAMPLING;
+        break;
+    }
+
+    case NOISE_MON_SAMPLING:
+    {
+        if ((uint32_t)(now_tick - s_noise_sample_start) < NOISE_MON_SAMPLE_MS)
+        {
+            return;
+        }
+
+        if (bsw_bfsk_mod_get_state() != BSW_BFSK_MOD_IDLE)
+        {
+            /* 业务发送已启动：LISTEN 态 ADC 归调制器所有（其进 WARMUP
+             * 时会自行关闭），其余阶段已关。此处不动 ADC，放弃本轮打印 */
+            s_noise_phase = NOISE_MON_IDLE;
+            s_noise_next_tick = now_tick + NOISE_MON_INTERVAL_MS;
+            return;
+        }
+
+        uint32_t rms_sq = bsw_adc_ringbuf_calc_rms_sq();
+        bsw_adc_ringbuf_disable();
+
+        bsw_log("NOISE node=%u rms_sq=%lu thr=%u %s\r\n",
+                (unsigned)bsw_node_id_get(),
+                (unsigned long)rms_sq,
+                (unsigned)BSW_ADC_RINGBUF_SIGNAL_THRESHOLD,
+                (rms_sq > BSW_ADC_RINGBUF_SIGNAL_THRESHOLD) ? "BUSY" : "QUIET");
+
+        s_noise_phase = NOISE_MON_IDLE;
+        s_noise_next_tick = now_tick + NOISE_MON_INTERVAL_MS;
+        break;
+    }
+
+    default:
+        s_noise_phase = NOISE_MON_IDLE;
+        break;
+    }
+}
+
+/**
  * @brief 解析一条完整命令行
  * @param now_tick 当前时刻（ms）
  */
@@ -260,10 +355,38 @@ static void _parse_line(uint32_t now_tick)
         _send_control(PROTO_CONTROL_SCAN, _parse_target_arg(s_line_buf + 1), now_tick);
         break;
 
+    case 'n':
+    case 'N':
+        /* 噪声底调试监测开关：仅井上节点可用（只有井上接串口控制台） */
+        if (app_node_fsm_get_role() != NODE_ROLE_SURFACE)
+        {
+            bsw_log("ERR noise cmd only for surface node\r\n");
+            break;
+        }
+        s_noise_mon_on = !s_noise_mon_on;
+        if (s_noise_mon_on)
+        {
+            s_noise_phase = NOISE_MON_IDLE;
+            s_noise_next_tick = now_tick;   /* 立即开始第一轮 */
+            bsw_log("NOISE monitor ON (interval 1000ms)\r\n");
+        }
+        else
+        {
+            /* 关闭时若正借用 ADC 采样且调制器空闲，归还 ADC */
+            if ((s_noise_phase == NOISE_MON_SAMPLING)
+                && (bsw_bfsk_mod_get_state() == BSW_BFSK_MOD_IDLE))
+            {
+                bsw_adc_ringbuf_disable();
+            }
+            s_noise_phase = NOISE_MON_IDLE;
+            bsw_log("NOISE monitor OFF\r\n");
+        }
+        break;
+
     case 'h':
     case 'H':
     case '?':
-        bsw_log("CMD: v=local ver t|b|f|s[ <node 0..14>] id=<0..14> h=help\r\n");
+        bsw_log("CMD: v=local ver t|b|f|s[ <node 0..14>] id=<0..14> n=noise mon h=help\r\n");
         break;
 
     default:
@@ -362,8 +485,11 @@ void app_remote_cmd_run(uint32_t now_tick)
         {
             s_line_buf[s_line_len++] = (char)b;
         }
-        /* 超出行长上限：丢弃多余字节，等换行 */
+        /* 命令行超限：丢弃后续字节，等待换行 */
     }
+
+    /* 噪声底调试监测推进（与命令解析共用 10ms 节拍） */
+    _noise_monitor_run(now_tick);
 }
 
 void app_remote_cmd_on_frame(const proto_frame_t *p_frame)
@@ -380,8 +506,19 @@ void app_remote_cmd_on_frame(const proto_frame_t *p_frame)
         break;
 
     case PROTO_TYPE_ALARM:
-        bsw_log("ALARM src=%u msg=%u\r\n",
-                (unsigned)p_frame->addr.src, (unsigned)p_frame->type_info.msg_num);
+        if ((p_frame->type_info.msg_num == PROTO_ALARM_LINK_FAIL)
+            && (p_frame->payload_len >= PROTO_ALARM_LINK_FAIL_PAYLOAD_SIZE))
+        {
+            /* 链路失败告警：载荷 1 字节打包断点位置 (上报节点<<4)|其下级 */
+            bsw_log("LINK FAIL between node %u and %u\r\n",
+                    (unsigned)((p_frame->payload[0] >> 4) & PROTO_ADDR_NIBBLE_MASK),
+                    (unsigned)(p_frame->payload[0] & PROTO_ADDR_NIBBLE_MASK));
+        }
+        else
+        {
+            bsw_log("ALARM src=%u msg=%u\r\n",
+                    (unsigned)p_frame->addr.src, (unsigned)p_frame->type_info.msg_num);
+        }
         break;
 
     default:

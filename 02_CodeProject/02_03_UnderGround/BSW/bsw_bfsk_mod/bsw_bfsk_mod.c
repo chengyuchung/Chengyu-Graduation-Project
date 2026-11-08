@@ -32,6 +32,7 @@
 #include "bsw_bfsk_mod.h"
 #include "bsw_ad9833.h"
 #include "bsw_power_ctrl.h"
+#include "bsw_adc_ringbuf.h"   /* 发前监听：总线能量测量 */
 
 #include <string.h>
 
@@ -50,6 +51,20 @@
  *          用于防止频率切换残留和功放的软启动
  */
 #define BSW_BFSK_MOD_PA_COOLDOWN_MS  (10U)
+
+/**
+ * 发前监听窗口填满所需时长（ms）
+ * @details ADC 采样率 10kHz、分析窗口 400 点 = 40ms；
+ *          开启 ADC 后必须等新鲜采样填满窗口，否则测到的是陈旧数据
+ */
+#define BSW_BFSK_MOD_LISTEN_FILL_MS  (40U)
+
+/**
+ * 发前监听上限（ms）：总线仍忙则强制发送
+ * @details 避免无限退让导致 ACK 等应答帧被一直扣住，
+ *          与对端的等待形成互相锁死
+ */
+#define BSW_BFSK_MOD_LISTEN_MAX_MS   (500U)
 
 /* ========== 内部状态 ========== */
 
@@ -76,6 +91,8 @@ typedef struct
     uint32_t bit_start_ms;                  /* 当前 bit 开始时刻 */
     
     uint32_t phase_start_ms;                /* 阶段开始时刻（用于预热/冷却计时） */
+    uint32_t listen_start_ms;               /* 发前监听开始时刻（0 = 未锚定） */
+    bool listen_enabled;                    /* 发前监听使能（扫频/握手等时序敏感阶段关闭） */
     
     bsw_bfsk_mod_state_t state;             /* 状态机 */
 } bsw_bfsk_mod_ctx_t;
@@ -89,6 +106,8 @@ typedef struct
 static bsw_bfsk_mod_ctx_t s_ctx = {0};
 
 /* ========== 内部函数 ========== */
+
+static void _enter_warmup(void);
 
 /**
  * @brief   从字节缓冲中提取第 bit_idx 个 bit（MSB first）
@@ -125,6 +144,7 @@ bsw_bfsk_mod_ret_t bsw_bfsk_mod_init(void)
 {
     memset(&s_ctx, 0, sizeof(s_ctx));
     s_ctx.state = BSW_BFSK_MOD_IDLE;
+    s_ctx.listen_enabled = true;   /* 默认发前监听；扫频/握手阶段由 enable_listen(false) 关闭 */
     return BSW_BFSK_MOD_OK;
 }
 
@@ -184,28 +204,81 @@ bsw_bfsk_mod_ret_t bsw_bfsk_mod_send(const uint8_t *data, uint16_t len)
      * 此处不唤醒则功放虽开但无载波输出，整帧静默丢失（与 1010 路径的 sleep(false) 同理） */
     (void)bsw_ad9833_sleep(false);
 
-    /* 为什么先开功放再发送：
-     * 硬件时序要求：
-     * 1. 功放从关闭到输出稳定需要 10ms
-     * 2. 立即切换频率会导致振幅不稳定
-     * 3. 接收端可能无法正确解调
-     * 解决方案：状态进入 WARMUP，等待 10ms 后再进入 SENDING
-     */
-    if (bsw_power_ctrl_on(POWER_CH_PA) != POWER_CTRL_OK)
+    /* 为什么先发前监听（LISTEN 前置态，由 run() 推进判定）：
+     * 1. 避碰撞：总线上尚有他节点波形时直接发会互相干扰；
+     * 2. 避噪声：强噪声期间发送易造成对端 bit 错/CRC 失败。
+     * 开启 ADC 采集总线能量：安静 → 开功放转 WARMUP；忙 → 上限后强制。
+     * 功放推迟到 _enter_warmup() 才开，监听期间无任何波形输出。
+     * 扫频/握手阶段时序精密（850ms 会话/时隙/互发窗口），由
+     * bsw_bfsk_mod_enable_listen(false) 关闭本机制直接发送。 */
+    if (s_ctx.listen_enabled)
     {
-        return BSW_BFSK_MOD_ERR_HW;  /* 功放控制失败 */
+        (void)bsw_adc_ringbuf_enable();
+        s_ctx.listen_start_ms = 0;   /* 由 run() 首次调用锚定当前时刻 */
+        s_ctx.state = BSW_BFSK_MOD_LISTEN;
+    }
+    else
+    {
+        _enter_warmup();   /* 功放开启失败时内部回落 IDLE，调用方按调制器忙结算 */
     }
     
-    /* 状态切换为预热中（先不发送，等功放稳定） */
-    s_ctx.state = BSW_BFSK_MOD_WARMUP;
-    
     return BSW_BFSK_MOD_OK;
+}
+
+/**
+ * @brief 结束发前监听、进入预热：关 ADC，开功放
+ * @details 功放控制失败则放弃本次发送回 IDLE（调用方按调制器忙结算）
+ */
+static void _enter_warmup(void)
+{
+    bsw_adc_ringbuf_disable();
+
+    if (bsw_power_ctrl_on(POWER_CH_PA) != POWER_CTRL_OK)
+    {
+        /* 功放控制失败：放弃本次发送 */
+        s_ctx.state = BSW_BFSK_MOD_IDLE;
+        s_ctx.tx_len = 0;
+        s_ctx.current_bit_idx = 0;
+        return;
+    }
+
+    s_ctx.state = BSW_BFSK_MOD_WARMUP;
+    s_ctx.phase_start_ms = 0;   /* 由 run() 首次进入时锚定 */
 }
 
 void bsw_bfsk_mod_run(uint32_t now_tick)
 {
     switch (s_ctx.state)
     {
+        case BSW_BFSK_MOD_LISTEN:
+        {
+            if (s_ctx.listen_start_ms == 0)
+            {
+                s_ctx.listen_start_ms = now_tick;
+                return;
+            }
+
+            uint32_t listen_elapsed = now_tick - s_ctx.listen_start_ms;
+
+            /* 窗口填满（40ms 新鲜采样）后才开始安静判定 */
+            if (listen_elapsed >= BSW_BFSK_MOD_LISTEN_FILL_MS)
+            {
+                if (bsw_adc_ringbuf_calc_rms_sq() <= BSW_ADC_RINGBUF_SIGNAL_THRESHOLD)
+                {
+                    /* 总线安静：开功放进入预热 */
+                    _enter_warmup();
+                    return;
+                }
+            }
+
+            /* 总线忙：到达上限强制发送（避免扣住 ACK 与对端互锁） */
+            if (listen_elapsed >= BSW_BFSK_MOD_LISTEN_MAX_MS)
+            {
+                _enter_warmup();
+            }
+            return;
+        }
+
         case BSW_BFSK_MOD_WARMUP:
         {
             /* 为什么分两步检查：
@@ -318,6 +391,9 @@ bsw_bfsk_mod_ret_t bsw_bfsk_mod_stop(void)
      * 3. 安全起见立即断电，不需要正常关闭时序
      */
     bsw_power_ctrl_off(POWER_CH_PA);
+
+    /* 若停在 LISTEN 阶段，连同监听用的 ADC 一起关闭 */
+    bsw_adc_ringbuf_disable();
     
     /* 清空所有状态 */
     s_ctx.state = BSW_BFSK_MOD_IDLE;
@@ -325,8 +401,19 @@ bsw_bfsk_mod_ret_t bsw_bfsk_mod_stop(void)
     s_ctx.tx_len = 0u;
     s_ctx.phase_start_ms = 0u;
     s_ctx.bit_start_ms = 0u;
+    s_ctx.listen_start_ms = 0u;
     
     return BSW_BFSK_MOD_OK;
+}
+
+void bsw_bfsk_mod_enable_listen(bool enabled)
+{
+    s_ctx.listen_enabled = enabled;
+}
+
+bool bsw_bfsk_mod_listen_enabled(void)
+{
+    return s_ctx.listen_enabled;
 }
 
 /* ========== 定时器回调 ========== */
