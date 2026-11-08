@@ -438,7 +438,7 @@ static void _run_sweep(uint32_t now_tick)
     /* 决选出的频对来自上级扫频 → 本节点的上行频对。
      * 频点/方向写入内聚到本模块，状态机零业务写入（与原 fsm 行为一致） */
     (void)app_msg_freq_set_uplink(f0_hz, f1_hz);
-    app_msg_freq_set_dir(APP_FREQ_DIR_UPLINK);
+    app_msg_freq_set_tx_dir(APP_FREQ_DIR_UPLINK);
     s_ctx.hs_f0_hz = f0_hz;
     s_ctx.hs_f1_hz = f1_hz;
 
@@ -689,9 +689,12 @@ static void _run_quiet_observe(uint32_t now_tick)
 static void _restart_rx_demod(uint32_t now_tick)
 {
     /* timeout_ms 传 8000：须 > 最坏转义帧长 5460（ASK 帧），否则静默模式下
-     * 正常帧未收完即被截断；常开模式下该参数惰性，仅存不用 */
+     * 正常帧未收完即被截断；常开模式下该参数惰性，仅存不用。
+     * 扫频监听只有握手频对一侧，另一侧传 0 禁用（解调器自动关该流水线） */
     app_msg_receive_start(s_ctx.hs_f0_hz,
                           s_ctx.hs_f1_hz,
+                          0u,
+                          0u,
                           APP_BFSK_BIT_PERIOD_MS,
                           8000U,
                           app_node_fsm_get_ctx()->hard_id,

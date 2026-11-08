@@ -65,6 +65,15 @@
  */
 #define APP_LINK_TX_GUARD_WINDOW_MS  (50U)
 
+/**
+ * @brief 下行断链上报观察窗口（ms）
+ * @details 中继拦截需向下透传但下行无效的命令后已回 ACK；本窗口用于观察上游是否
+ *          因该 ACK 丢失而发 HEARTBEAT 探测，据此确认 ACK 已送达、上游事务闭环，
+ *          之后才上报 ALARM_LINK_FAIL，避免 ACK 丢失时井上边等 QUERY 回应边收告警
+ *          造成的重复上报与总线搅扰。取略大于发送缓冲 ACK 超时（4000ms）+ 余量。
+ */
+#define APP_LINK_FAIL_REPORT_HOLD_MS  (4500U)
+
 /* ============================================================================ */
 /* 模块内部状态                                                                   */
 /* ============================================================================ */
@@ -86,6 +95,9 @@ typedef struct {
 
     bool          ax_query_wait;      /* 井上主动查询后置位：命令已发、数据回复未回，禁再发 */
     uint32_t      ax_answer_deadline; /* 等待数据回复的兜底 deadline */
+
+    bool          link_fail_pending;  /* 下行断链拦截后待上报（观察窗口期内） */
+    uint32_t      link_fail_deadline; /* 观察窗口截止时刻（ms） */
 } link_ctx_t;
 
 static link_ctx_t s_ctx;
@@ -115,19 +127,24 @@ static void _set_phase(link_phase_t phase, uint32_t now_tick)
 }
 
 /**
- * @brief 用当前接收方向频对与本机地址重启一次解调监听
+ * @brief 用上/下行两套频对与本机地址重启一次解调监听
  * @param now_tick 当前时刻（ms）
  *
- * @note 频对实时从 app_msg_freq_rx_pair() 取，随收方向切换即时生效，
- *       不再使用进场时固化的频对副本（那是方向切换不生效的根因）。
+ * @note 频对实时从 app_msg_freq_uplink() / downlink() 取，两侧并行解调，
+ *       不再依赖收方向切换选择监听侧（步骤 3 双通道化）。
  * @note 同时复位协议层（丢弃残留半帧）与解调器（stop 无条件回 IDLE，
  *       兼容 DONE/RUNNING 各态），保证从任意状态都能安全重启。
  */
 static void _restart_demod(uint32_t now_tick)
 {
-    const app_freq_pair_t *p_rx = app_msg_freq_rx_pair();
-    app_msg_receive_start(p_rx->f0_hz,
-                          p_rx->f1_hz,
+    /* LINKED 阶段同时解调上/下行两套频对：任一频对未锁定则该侧解调被禁用，
+     * 无需再靠 rx_dir 切向选择监听方向（步骤 3 双通道化）。 */
+    const app_freq_pair_t *p_up = app_msg_freq_uplink();
+    const app_freq_pair_t *p_dn = app_msg_freq_downlink();
+    app_msg_receive_start(p_up->f0_hz,
+                          p_up->f1_hz,
+                          p_dn->f0_hz,
+                          p_dn->f1_hz,
                           APP_BFSK_BIT_PERIOD_MS,
                           APP_LINK_DEMOD_TIMEOUT_MS,
                           s_ctx.hard_id,
@@ -135,14 +152,13 @@ static void _restart_demod(uint32_t now_tick)
 }
 
 /**
- * @brief 设定工作态收/发方向（rx/tx 同侧）
+ * @brief 设定工作态发送方向
  * @param dir 目标方向
- * @details 跨侧透传时，发送方向在 app_frame_handler 发送前已单独切到对侧；
- *          本函数用于转发完成后把接收方向切到对侧，等待对端回发的 ACK。
+ * @details 接收侧已双通道化（并行监听上/下行），跨侧透传完成后无需再切接收方向；
+ *          这里只设定后续发送（转发/ACK）应使用的方向。
  */
 static void _set_link_dir(app_freq_dir_t dir)
 {
-    app_msg_freq_set_rx_dir(dir);
     app_msg_freq_set_tx_dir(dir);
 }
 
@@ -156,6 +172,28 @@ static void _set_link_dir(app_freq_dir_t dir)
  */
 static void _run_demod(uint32_t now_tick)
 {
+    /* 下行断链观察窗口到期：期间未收到上游 HEARTBEAT（即拦截帧的上行 ACK 已
+     * 送达、上游事务已闭环），此时安全上报 ALARM_LINK_FAIL。停解调释放 DDS →
+     * 可靠暂存告警 → 转 MOD 等发送完成后再重启解调。 */
+    if (s_ctx.link_fail_pending
+        && ((int32_t)(now_tick - s_ctx.link_fail_deadline) >= 0))
+    {
+        s_ctx.link_fail_pending = false;
+        app_msg_receive_stop();
+
+        msg_send_ret_t r = app_msg_send_report_downlink_fail(bsw_node_id_get_downstream());
+        if (r == MSG_SEND_OK)
+        {
+            _set_phase(LINK_PHASE_MOD, now_tick);   /* 等告警发出后由 _run_mod 重启解调 */
+        }
+        else
+        {
+            /* 无上报路由/发送缓冲忙：放弃上报，直接重启解调继续监听 */
+            _restart_demod(now_tick);
+        }
+        return;
+    }
+
     msg_receive_event_t ev = app_msg_receive_run(now_tick);
 
     /* 整帧收齐 → 取帧、停解调、转 PROCESS（对齐"先取帧"，取后再停） */
@@ -246,8 +284,32 @@ static void _run_process(uint32_t now_tick)
 
     /* 帧业务处理：中继业务帧在此“回 ACK + 跨侧透传”，ACK 帧在此结算发送缓冲；
      * 同时上报路由信息（from_uplink / to_uplink / forwarded）供本模块切方向与置标志 */
-    frame_handler_route_t route = { 0U, 0U, 0U };
+    frame_handler_route_t route = { 0U, 0U, 0U, 0U };
     (void)app_frame_handler_dispatch(&s_ctx.pending_frame, now_tick, &route);
+
+    /* 观察期内收到上游 HEARTBEAT：说明拦截帧的上行 ACK 未送达、上游在探测并会
+     * 重发命令重新触发拦截，取消本轮上报（避免与重发后的新一轮上报重复）。 */
+    if (s_ctx.link_fail_pending
+        && (type == PROTO_TYPE_ASK)
+        && (s_ctx.pending_frame.type_info.msg_num == PROTO_ASK_HEARTBEAT)
+        && route.from_uplink)
+    {
+        s_ctx.link_fail_pending = false;
+    }
+
+    /* 下行断链拦截：dispatch 已先回上行 ACK 且未转发（route.link_fail_down），
+     * 本帧业务到此结束，进入观察窗口；观察到期后由 DEMOD 阶段上报 ALARM_LINK_FAIL */
+    if (route.link_fail_down)
+    {
+        /* 本帧未转发：清除转发方向残留，避免 MOD 阶段据此误切收发方向 */
+        s_ctx.pending_to_uplink   = 0U;
+        s_ctx.pending_forwarded   = 0U;
+        s_ctx.link_fail_pending  = true;
+        s_ctx.link_fail_deadline = now_tick + APP_LINK_FAIL_REPORT_HOLD_MS;
+        s_ctx.pending_frame_valid = false;
+        _set_phase(LINK_PHASE_DEMOD, now_tick);
+        return;
+    }
 
     /* 记录转发去向与是否转发，供 MOD 阶段据此切换接收方向 */
     s_ctx.pending_to_uplink = route.to_uplink;
@@ -468,6 +530,8 @@ void app_link_enter(uint32_t now_tick)
     s_ctx.hard_id             = p_ctx->hard_id;
     s_ctx.ax_query_wait       = false;
     s_ctx.ax_answer_deadline  = 0U;
+    s_ctx.link_fail_pending   = false;
+    s_ctx.link_fail_deadline  = 0U;
     _set_phase(LINK_PHASE_DEMOD, now_tick);
 
     bsw_adc_ringbuf_disable();
@@ -488,9 +552,10 @@ void app_link_enter(uint32_t now_tick)
         break;
     }
 
-    /* 频点有效性校验：无效时不启动解调器，交由 app_link_run() 上报
-     * LINK_EVENT_NEED_LISTEN，清频点与转 SCAN_LISTEN 由状态机统一执行 */
-    if (!app_msg_freq_is_locked(app_msg_freq_rx_pair()))
+    /* 频点有效性校验：上/下行两侧频点都无效时不启动解调器，交由 app_link_run()
+     * 上报 LINK_EVENT_NEED_LISTEN，清频点与转 SCAN_LISTEN 由状态机统一执行 */
+    if (!app_msg_freq_is_locked(app_msg_freq_uplink())
+        && !app_msg_freq_is_locked(app_msg_freq_downlink()))
     {
         return;
     }
@@ -520,23 +585,22 @@ void app_link_init(void)
  *             → 与上级通信疑似断裂，转 SCAN_LISTEN 等待上级重新扫频
  *  - 场景 B：其余标志全为 1、仅向上转发失败
  *             → 下级通信正常但无法上达上级，与上级链路断裂，转 SCAN_LISTEN
- *  - 场景 C：接收方向频点无效（进场未锁定 / 运行中被作废），且有上级且
- *             上行频点也无效 → 与上级断链，转 SCAN_LISTEN
+ *  - 场景 C：上行频点无效（进场未锁定 / 运行中被作废），且有上级
+ *             → 与上级断链，转 SCAN_LISTEN
  */
 static LinkEvent_t _detect_link_failure(uint32_t now_tick)
 {
     const node_xact_flags_t *f = &app_node_fsm_get_ctx()->flags;
 
-    /* 场景 C：接收方向频点无效（进场未锁定 / 运行中被作废）
-     * 仅对有上级且上行频点也无效的节点生效 → 与上级断链，回 SCAN_LISTEN。
-     * 井上节点（无上级）保持 LINKED 等上位机命令，不在此上报。 */
-    if (!app_msg_freq_is_locked(app_msg_freq_rx_pair()))
+    /* 场景 C：上行链路不完整（进场未锁定 / 运行中被作废）→ 与上级断链，回 SCAN_LISTEN。
+     * 「不完整」= 上行频点失效 或 上级地址未知，二者缺一即无法与上级通信。
+     * 仅对有上级的节点生效；井上节点（无上级）保持 LINKED 等上位机命令，不在此上报。
+     * 注：接收侧双通道化后已无「接收方向」，直接判上行频点是否仍锁定即可。 */
+    if (app_node_fsm_has_uplink()
+        && (!app_msg_freq_is_locked(app_msg_freq_uplink())
+            || !bsw_node_id_has_upstream()))
     {
-        if (app_node_fsm_has_uplink()
-            && !app_msg_freq_is_locked(app_msg_freq_uplink()))
-        {
-            return LINK_EVENT_NEED_LISTEN;
-        }
+        return LINK_EVENT_NEED_LISTEN;
     }
 
     bool all_clear = (f->flag_rx_up_ok  == 0)

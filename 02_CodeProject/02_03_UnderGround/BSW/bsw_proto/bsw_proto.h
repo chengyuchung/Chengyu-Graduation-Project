@@ -47,7 +47,7 @@
  *   0x1      | PROTO_TYPE_CONTROL | 控制帧（命令，设置参数/状态）| SET_SLEEP_DUR、SLEEP、WAKE、SET_TEMP_THRESH、SET_PRESS_THRESH、SCAN
  *   0x2      | PROTO_TYPE_ASK     | 询问/应答帧（逐跳握手）| 询问：HEARTBEAT(0x0) / 应答：ALIVE(0x8)、ACK(0x9)、NACK(0xA)、FREQ_PAIR(0xB)
  *   0x3      | PROTO_TYPE_RESPOND | 响应帧（查询数据，上行回复）| TEMP_PRESS、BATTERY、FREQ
- *   0x4      | PROTO_TYPE_ALARM   | 警报帧（告警）    | 5 种（LOW_BATT、TEMP_OVER、PRESS_OVER、SENSOR_FAULT、LINK_FAIL）
+ *   0x4      | PROTO_TYPE_ALARM   | 警报帧（告警）    | LINK_FAIL（其余主动告警已废弃）
  *   其他     | PROTO_TYPE_RESERVED | 保留              | -
  *
  *   每种 TYPE 下独立计数 MSG_NUM（4 位，0~15）。
@@ -65,9 +65,9 @@
  *      2. 井下 → 井上: ASK_ALIVE（心跳应答：我还活着）
  *      3. 井上 → 井下: QUERY_xxx（开始查询）
  *
- *   场景 3：警报（井下 → 井上）
- *      1. 井下 → 井上: ALARM_TEMP_OVER（温度超限警报）
- *      2. 井上 → 井下: REPLY_ACK（收到警报）
+ *   场景 3：链路失效告警（中继 → 井上）
+ *      1. 中继 → 井上: ALARM_LINK_FAIL（确认对下级断链后上报）
+ *      2. 井上 → 中继: REPLY_ACK（收到告警）
  *
  * ==================== 模块依赖 ====================
  *
@@ -146,7 +146,7 @@ typedef enum
     PROTO_TYPE_CONTROL    = 0x1,    /* 控制帧：命令，设置参数/状态 */
     PROTO_TYPE_ASK        = 0x2,    /* 询问/应答帧：逐跳握手协议（MSG_NUM 0x0-0x7 为询问，0x8-0xF 为应答）*/
     PROTO_TYPE_RESPOND    = 0x3,    /* 响应帧：查询命令的数据回复（上行） */
-    PROTO_TYPE_ALARM      = 0x4,    /* 警报帧：主动告警 */
+    PROTO_TYPE_ALARM      = 0x4,    /* 警报帧：链路失效告警（主动告警已废弃） */
     PROTO_TYPE_RESERVED   = 0xF,    /* 保留 */
 } proto_type_t;
 
@@ -216,14 +216,14 @@ typedef enum
 
 /**
  * @brief ALARM - 警报帧子类型（§6.5）
- * @details 主动告警
+ * @details 仅保留链路失败告警：
+ *          原 0x0~0x3 主动告警（LOW_BATT/TEMP_OVER/PRESS_OVER/SENSOR_FAULT）已废弃。
+ *          节点未切至上行频点时无法主动上行，统一改为井上按需查询。
+ *          废弃帧 ID 不得复用。
  */
 typedef enum
 {
-    PROTO_ALARM_LOW_BATT    = 0x0,  /* 载荷 [batt_pct(1)] 电量低 */
-    PROTO_ALARM_TEMP_OVER   = 0x1,  /* 载荷 [current_temp(2)][limit_type(1)] 温度超限 */
-    PROTO_ALARM_PRESS_OVER  = 0x2,  /* 载荷 [current_press(2)][limit_type(1)] 压力超限 */
-    PROTO_ALARM_SENSOR_FAULT = 0x3, /* 载荷 [fault_code(1)][fault_data(2)] 传感器故障 */
+    /* 0x0 ~ 0x3 已废弃：原 PROTO_ALARM_LOW_BATT/TEMP_OVER/PRESS_OVER/SENSOR_FAULT */
     PROTO_ALARM_LINK_FAIL   = 0x4,  /* 载荷 [node_addr(4bit)|downstream_addr(4bit)] 链路失败（断点位置） */
 } proto_alarm_msg_t;
 
@@ -258,33 +258,11 @@ typedef enum
  * 为什么不需要错误码：
  * - 硬件层错误（HEAD/TAIL/CRC/长度/转义异常）在 proto_frame_unpack() 就被拒绝
  * - 地址错误在 app_frame_handler_dispatch() 就被过滤
- * - 传感器故障由专门的 ALARM 帧上报（见 proto_alarm_fault_t）
+ * - 传感器异常改由井上主动查询（QUERY_FAULT）触发上报，不占 NACK 错误码
  * - 业务层失败统一处理，不需要区分具体原因
  * 
  * NACK 载荷格式：无载荷（payload_len = 0）
  */
-
-/* ============================================================================
- * ALARM 传感器故障码（协议 §6.5）
- * ============================================================================ */
-
-typedef enum
-{
-    PROTO_FAULT_PT100_OPEN        = 0x01,    /* PT100 断路 */
-    PROTO_FAULT_PT100_SHORT       = 0x02,    /* PT100 短路 */
-    PROTO_FAULT_PRESS_NO_RESPOND  = 0x03,    /* 压力传感器无响应 */
-    PROTO_FAULT_ADC_BAD           = 0x04,    /* ADC 异常 */
-    PROTO_FAULT_RTC_BAD           = 0x05,    /* RTC 异常 */
-} proto_alarm_fault_t;
-
-/**
- * @brief ALARM 超限类型
- */
-typedef enum
-{
-    PROTO_LIMIT_BELOW_LOW  = 0x01,          /* 低于下限 */
-    PROTO_LIMIT_ABOVE_HIGH = 0x02,          /* 高于上限 */
-} proto_alarm_limit_t;
 
 /* ============================================================================
  * 载荷结构定义 - 温压数据
@@ -333,8 +311,7 @@ typedef struct
  *               （0 = 耗尽，100 = 满电；由井下节点按电压-放电曲线换算后上报，
  *                 不直接上报原始电压）
  *
- * @note    与 PROTO_ALARM_LOW_BATT 载荷格式一致（同为 [batt_pct(1)]），
- *          保持全链路电量语义统一。
+ * @note    电量载荷统一为 [batt_pct(1)]，全链路语义一致。
  */
 typedef struct
 {
@@ -565,8 +542,15 @@ typedef enum
 } proto_rx_state_t;
 
 /**
+ * @brief   接收通道数量（上行 / 下行各一条独立帧拼装流水线）
+ * @note    通道号语义由应用层约定（如 0=下行、1=上行），协议层仅按号独立维护状态。
+ */
+#define PROTO_RX_CHANNEL_COUNT  (2u)
+
+/**
  * @brief   初始化接收状态机
- * @param   local_addr  本机地址（用于早期地址过滤）
+ * @param   channel    接收通道号（0 或 1，见 PROTO_RX_CHANNEL_COUNT）
+ * @param   local_addr 本机地址（用于早期地址过滤）
  * @return  PROTO_ERR_OK
  * 
  * @note    接收条件：
@@ -575,11 +559,12 @@ typedef enum
  *          通过 bsw_node_id_set_upstream/downstream() 设置邻居地址后，
  *          当上下级地址都已知时，将拒绝接收广播帧，避免干扰其他链路。
  */
-proto_err_t proto_rx_init(uint8_t local_addr);
+proto_err_t proto_rx_init(uint8_t channel, uint8_t local_addr);
 
 /**
  * @brief   喂入单个 bit（位级帧同步状态机入口）
- * @param   bit  单个 bit（0 或 1）
+ * @param   channel  接收通道号（0 或 1）
+ * @param   bit      单个 bit（0 或 1）
  *
  * @note    位级状态机（MSB first，与调制器发送一致）：
  *          - 逐 bit 搜索 8 个连续 1（0xFF 帧头），错位时自动重新搜索
@@ -588,46 +573,51 @@ proto_err_t proto_rx_init(uint8_t local_addr);
  *          - PAYLOAD/CRC16 走转义（ESC + marker），TAIL 为裸 0x00
  *          - 收齐后校验 CRC16：成功 → PROTO_RX_DONE，失败 → PROTO_RX_ERROR
  */
-void proto_rx_feed_bit(uint8_t bit);
+void proto_rx_feed_bit(uint8_t channel, uint8_t bit);
 
 /**
  * @brief   批量喂入 bit 流（内部逐 bit 调用 proto_rx_feed_bit）
- * @param   bit_buf     bit 缓冲（每个元素存 0 或 1，bit_buf[i] 为第 i 个 bit）
- * @param   bit_count   bit 数（无需 8 的倍数）
+ * @param   channel    接收通道号（0 或 1）
+ * @param   bit_buf    bit 缓冲（每个元素存 0 或 1，bit_buf[i] 为第 i 个 bit）
+ * @param   bit_count  bit 数（无需 8 的倍数）
  * @return  proto_err_t PROTO_ERR_OK 表示已处理；帧状态见 proto_rx_get_state()
  */
-proto_err_t proto_rx_feed_bits(const uint8_t *bit_buf, uint16_t bit_count);
+proto_err_t proto_rx_feed_bits(uint8_t channel, const uint8_t *bit_buf, uint16_t bit_count);
 
 /**
  * @brief   获取接收状态
+ * @param   channel  接收通道号（0 或 1）
  * @return  proto_rx_state_t 当前状态
  */
-proto_rx_state_t proto_rx_get_state(void);
+proto_rx_state_t proto_rx_get_state(uint8_t channel);
 
 /**
  * @brief   取出解析好的帧（仅 PROTO_RX_DONE 状态有效）
- * @param[out] out  输出帧对象
+ * @param   channel  接收通道号（0 或 1）
+ * @param[out] out   输出帧对象
  * @return  proto_err_t 取出结果
  * 
  * @note    调用后状态机自动回到 IDLE
  */
-proto_err_t proto_rx_take_frame(proto_frame_t *out);
+proto_err_t proto_rx_take_frame(uint8_t channel, proto_frame_t *out);
 
 /**
  * @brief   取 CRC 失败帧的来源地址（仅 PROTO_RX_ERROR 状态有效）
- * @param[out] p_src  输出：失败帧的 SRC 地址（4 bit）
+ * @param   channel  接收通道号（0 或 1）
+ * @param[out] p_src 输出：失败帧的 SRC 地址（4 bit）
  * @return  proto_err_t 取址结果
  *
  * @note    尽力而为：帧本身 CRC 失败，SRC 字段也可能被噪声打坏；
  *          调用后状态自动回到 IDLE
  */
-proto_err_t proto_rx_take_failed_src(uint8_t *p_src);
+proto_err_t proto_rx_take_failed_src(uint8_t channel, uint8_t *p_src);
 
 /**
  * @brief   获取最后一次接收错误码（仅 PROTO_RX_ERROR 状态有效）
+ * @param   channel  接收通道号（0 或 1）
  * @return  proto_err_t 错误码
  */
-proto_err_t proto_rx_get_last_error(void);
+proto_err_t proto_rx_get_last_error(uint8_t channel);
 
 #ifdef __cplusplus
 }

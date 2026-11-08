@@ -56,20 +56,24 @@ typedef enum
 /* ========== 公共 API ========== */
 
 /**
- * @brief 启动一次接收会话（内部统一执行 proto_rx_init + demod_stop + demod_start）
- * @param f0_hz         接收低频点（Hz，bit=0），由调用方解析好传入
- * @param f1_hz         接收高频点（Hz，bit=1），恒满足 f0_hz < f1_hz
+ * @brief 启动一次接收会话（内部统一执行双通道 proto_rx_init + demod_stop + demod_start）
+ * @param f0_a_hz       频对 A 低频点（Hz，bit=0），未锁定传 0 表示禁用该侧
+ * @param f1_a_hz       频对 A 高频点（Hz，bit=1）
+ * @param f0_b_hz       频对 B 低频点（Hz，bit=0），未锁定传 0 表示禁用该侧
+ * @param f1_b_hz       频对 B 高频点（Hz，bit=1）
  * @param bit_period_ms 每 bit 持续时间（ms）
  * @param timeout_ms    会话监听超时（ms）
  * @param local_addr    本机地址（ADDR 域早期过滤用）
  * @param now_tick      当前时刻（ms）
  *
  * @note 从任意状态（含上一会话残留）都能安全重启：内部先 stop 再 start。
- * @note 频点来源差异由调用方消化（app_link 传 rx_pair、app_scan_listen 传握手
- *       频对、app_scan 传 downlink），本模块只认裸 f0/f1。
- * @note 频点是否锁定由调用方自行判定后再决定是否 start（本模块不校验）。
+ * @note 频点来源差异由调用方消化（app_link 传 uplink/downlink 两套频对，
+ *       app_scan_listen 传握手频对、app_scan 传 downlink，均只启一侧），
+ *       本模块只认裸 f0/f1。
+ * @note 频点是否锁定由调用方自行判定：未锁定的一侧传 0，由解调器禁用该流水线。
  */
-void app_msg_receive_start(uint16_t f0_hz, uint16_t f1_hz,
+void app_msg_receive_start(uint16_t f0_a_hz, uint16_t f1_a_hz,
+                           uint16_t f0_b_hz, uint16_t f1_b_hz,
                            uint32_t bit_period_ms, uint32_t timeout_ms,
                            uint8_t local_addr, uint32_t now_tick);
 
@@ -85,13 +89,13 @@ void app_msg_receive_stop(void);
  * @param now_tick  当前时刻（ms）
  * @return msg_receive_event_t 本 tick 的接收结果
  *
- * @details 内部顺序（镜像三处既有流水线）：
+ * @details 内部顺序（镜像三处既有流水线，双通道并行 + 仲裁）：
  *   - bsw_bfsk_demod_run(now)
- *   - bsw_bfsk_demod_drain_bits → proto_rx_feed_bits
- *   - proto_rx_get_state() == PROTO_RX_DONE
- *         → 返回 MSG_RECEIVE_EVENT_FRAME（不停解调、不取帧）
- *   - proto_rx_get_state() == PROTO_RX_ERROR
- *         → 返回 MSG_RECEIVE_EVENT_ERROR
+ *   - 对每个通道 bsw_bfsk_demod_drain_bits(ch) → proto_rx_feed_bits(ch)
+ *   - 任一通道 proto_rx_get_state() == PROTO_RX_DONE
+ *         → 置胜出通道，返回 MSG_RECEIVE_EVENT_FRAME（不停解调、不取帧）
+ *   - 任一通道 proto_rx_get_state() == PROTO_RX_ERROR
+ *         → 置出错通道，返回 MSG_RECEIVE_EVENT_ERROR
  *   - 解调会话结束（DONE_OK / DONE_TIMEOUT / DONE_ERR）
  *         → 返回 MSG_RECEIVE_EVENT_SESSION_END
  *   - 其余 → MSG_RECEIVE_EVENT_NONE

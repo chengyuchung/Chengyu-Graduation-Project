@@ -405,60 +405,62 @@ typedef struct {
     uint8_t local_addr;           /* 本机地址（用于早期过滤）*/
 } proto_rx_ctx_t;
 
-static proto_rx_ctx_t s_rx_ctx;
+static proto_rx_ctx_t s_rx_ctx[PROTO_RX_CHANNEL_COUNT];
 
 /**
  * @brief   复位"当前字段"的 bit 累积器（跨字段/跨字节共用，不动帧级进度）
  */
-static void _rx_clear_accum(void)
+static void _rx_clear_accum(proto_rx_ctx_t *p)
 {
-    s_rx_ctx.bit_accum = 0u;
-    s_rx_ctx.bit_cnt   = 0u;
-    s_rx_ctx.head_ones = 0u;
+    p->bit_accum = 0u;
+    p->bit_cnt   = 0u;
+    p->head_ones = 0u;
 }
 
 /**
  * @brief   复位"帧体"级进度（弃帧/新帧共用，不动 local_addr/last_error）
  * @note    转义缓冲、载荷/CRC 计数、解码字节全部清零，回到帧头后的干净起始状态。
  */
-static void _rx_clear_frame(void)
+static void _rx_clear_frame(proto_rx_ctx_t *p)
 {
-    s_rx_ctx.esc_pending    = 0u;
-    s_rx_ctx.need_len       = 0u;
-    s_rx_ctx.payload_filled = 0u;
-    s_rx_ctx.crc_filled     = 0u;
-    s_rx_ctx.crc_decoded[0] = 0u;
-    s_rx_ctx.crc_decoded[1] = 0u;
+    p->esc_pending    = 0u;
+    p->need_len       = 0u;
+    p->payload_filled = 0u;
+    p->crc_filled     = 0u;
+    p->crc_decoded[0] = 0u;
+    p->crc_decoded[1] = 0u;
 }
 
 /**
  * @brief   静默弃当前正在接收的帧，回到 SEEK_HEAD 重新搜头（状态保持 SYNCING）
- * @param   err  记录原因到 last_error（PROTO_ERR_OK 表示无错弃帧，如非本机地址）
+ * @param   p   接收上下文
+ * @param   err 记录原因到 last_error（PROTO_ERR_OK 表示无错弃帧，如非本机地址）
  * @note    用于帧头搜索中的噪声打断，以及头部字段早期过滤 / 转义异常 / 载荷超长：
  *          这些都是总线噪声或他人帧，属正常事件，不应置 PROTO_RX_ERROR 触发上层
  *          重传/NACK。
  */
-static void _rx_seek_head(proto_err_t err)
+static void _rx_seek_head(proto_rx_ctx_t *p, proto_err_t err)
 {
-    _rx_clear_accum();
-    _rx_clear_frame();
-    s_rx_ctx.phase      = RX_PHASE_SEEK_HEAD;
-    s_rx_ctx.last_error = err;
-    s_rx_ctx.state      = PROTO_RX_SYNCING;
+    _rx_clear_accum(p);
+    _rx_clear_frame(p);
+    p->phase      = RX_PHASE_SEEK_HEAD;
+    p->last_error = err;
+    p->state      = PROTO_RX_SYNCING;
 }
 
 /**
  * @brief   整帧已收齐但校验失败（CRC）→ 置 PROTO_RX_ERROR 结束本次接收
- * @param   err  错误码（应为 PROTO_ERR_BAD_CRC）
+ * @param   p   接收上下文
+ * @param   err 错误码（应为 PROTO_ERR_BAD_CRC）
  * @note    这是真正的"帧级失败"，需上层感知（重传/NACK），故进入 ERROR 终态。
  */
-static void _rx_fail_frame(proto_err_t err)
+static void _rx_fail_frame(proto_rx_ctx_t *p, proto_err_t err)
 {
-    _rx_clear_accum();
-    _rx_clear_frame();
-    s_rx_ctx.phase      = RX_PHASE_SEEK_HEAD;
-    s_rx_ctx.last_error = err;
-    s_rx_ctx.state      = PROTO_RX_ERROR;
+    _rx_clear_accum(p);
+    _rx_clear_frame(p);
+    p->phase      = RX_PHASE_SEEK_HEAD;
+    p->last_error = err;
+    p->state      = PROTO_RX_ERROR;
 }
 
 /**
@@ -466,28 +468,28 @@ static void _rx_fail_frame(proto_err_t err)
  * @note    调制器按 MSB first 发送（先收高位），bit_accum 左移后或入新 bit；
  *          满 8 bit（bit_cnt == 8）由调用方读取 bit_accum 后复位累积器。
  */
-static void _rx_accum_bit(uint8_t bit)
+static void _rx_accum_bit(proto_rx_ctx_t *p, uint8_t bit)
 {
-    s_rx_ctx.bit_accum = (uint8_t)((s_rx_ctx.bit_accum << 1) | (bit & 1u));
-    s_rx_ctx.bit_cnt++;
+    p->bit_accum = (uint8_t)((p->bit_accum << 1) | (bit & 1u));
+    p->bit_cnt++;
 }
 
 /**
  * @brief   把去转义后的原始字节归入 PAYLOAD 或 CRC（按 LEN 精确推进）
  * @param   decoded  原始未转义字节
  */
-static void _rx_put_decoded_byte(uint8_t decoded)
+static void _rx_put_decoded_byte(proto_rx_ctx_t *p, uint8_t decoded)
 {
-    if (s_rx_ctx.payload_filled < s_rx_ctx.need_len) {
-        s_rx_ctx.frame.payload[s_rx_ctx.payload_filled++] = decoded;
+    if (p->payload_filled < p->need_len) {
+        p->frame.payload[p->payload_filled++] = decoded;
         return;
     }
-    if (s_rx_ctx.crc_filled < PROTO_CRC16_SIZE) {
-        s_rx_ctx.crc_decoded[s_rx_ctx.crc_filled++] = decoded;
+    if (p->crc_filled < PROTO_CRC16_SIZE) {
+        p->crc_decoded[p->crc_filled++] = decoded;
         return;
     }
     /* 超出 LEN + CRC16 预期长度：噪声/位错导致 → 弃帧 */
-    _rx_seek_head(PROTO_ERR_PAYLOAD_TOO_LONG);
+    _rx_seek_head(p, PROTO_ERR_PAYLOAD_TOO_LONG);
 }
 
 /**
@@ -495,256 +497,264 @@ static void _rx_put_decoded_byte(uint8_t decoded)
  * @param   byte  刚凑齐的线缆字节（可能为 ESC 或 ESC 后的 marker）
  * @note    只有 PAYLOAD/CRC16 转义；HEAD/ADDR/TYPE_INFO/LEN/TAIL 原样，不经本函数。
  */
-static void _rx_feed_escaped_byte(uint8_t byte)
+static void _rx_feed_escaped_byte(proto_rx_ctx_t *p, uint8_t byte)
 {
-    if (s_rx_ctx.esc_pending != 0u) {
+    if (p->esc_pending != 0u) {
         /* 上一字节是 ESC，本字节是 marker → 去转义 */
         uint8_t decoded = 0u;
         proto_err_t e   = proto_unescape_byte(byte, &decoded);
-        s_rx_ctx.esc_pending = 0u;
+        p->esc_pending = 0u;
         if (e != PROTO_ERR_OK) {
-            _rx_seek_head(e);
+            _rx_seek_head(p, e);
             return;
         }
-        _rx_put_decoded_byte(decoded);
+        _rx_put_decoded_byte(p, decoded);
     } else if (byte == PROTO_ESC) {
-        s_rx_ctx.esc_pending = 1u;
+        p->esc_pending = 1u;
         return;  /* 等待 marker，本字节不产出、不推进阶段 */
     } else {
-        _rx_put_decoded_byte(byte);
+        _rx_put_decoded_byte(p, byte);
     }
 
     /* 推进字段阶段：PAYLOAD 填满 need_len → CRC；CRC 2 字节填满 → TAIL */
-    if ((s_rx_ctx.phase == RX_PHASE_PAYLOAD)
-        && (s_rx_ctx.payload_filled >= s_rx_ctx.need_len)) {
-        s_rx_ctx.phase = RX_PHASE_CRC;
+    if ((p->phase == RX_PHASE_PAYLOAD)
+        && (p->payload_filled >= p->need_len)) {
+        p->phase = RX_PHASE_CRC;
     }
-    if ((s_rx_ctx.phase == RX_PHASE_CRC)
-        && (s_rx_ctx.crc_filled >= PROTO_CRC16_SIZE)) {
-        s_rx_ctx.phase = RX_PHASE_TAIL;
+    if ((p->phase == RX_PHASE_CRC)
+        && (p->crc_filled >= PROTO_CRC16_SIZE)) {
+        p->phase = RX_PHASE_TAIL;
     }
 }
 
 /**
  * @brief   PAYLOAD/CRC 字段：MSB first 累积 bit，凑满字节后去转义
  */
-static void _rx_feed_escaped_bit(uint8_t bit)
+static void _rx_feed_escaped_bit(proto_rx_ctx_t *p, uint8_t bit)
 {
-    _rx_accum_bit(bit);
-    if (s_rx_ctx.bit_cnt == 8u) {
-        uint8_t byte = s_rx_ctx.bit_accum;
-        _rx_clear_accum();
-        _rx_feed_escaped_byte(byte);
+    _rx_accum_bit(p, bit);
+    if (p->bit_cnt == 8u) {
+        uint8_t byte = p->bit_accum;
+        _rx_clear_accum(p);
+        _rx_feed_escaped_byte(p, byte);
     }
 }
 
 /**
  * @brief   收齐整帧后校验 CRC16：通过转 DONE，失败转 ERROR
  */
-static void _rx_finish_and_check_crc(void)
+static void _rx_finish_and_check_crc(proto_rx_ctx_t *p)
 {
     /* CRC 覆盖 ADDR + TYPE_INFO + LEN + PAYLOAD（原始未转义字节）*/
     uint8_t crc_buf[PROTO_FRAME_MAX];
     uint32_t crc_len = 0u;
-    crc_buf[crc_len++] = s_rx_ctx.addr_byte;
-    crc_buf[crc_len++] = s_rx_ctx.type_byte;
-    crc_buf[crc_len++] = s_rx_ctx.len_byte;
-    for (uint8_t i = 0; i < s_rx_ctx.payload_filled; ++i) {
-        crc_buf[crc_len++] = s_rx_ctx.frame.payload[i];
+    crc_buf[crc_len++] = p->addr_byte;
+    crc_buf[crc_len++] = p->type_byte;
+    crc_buf[crc_len++] = p->len_byte;
+    for (uint8_t i = 0; i < p->payload_filled; ++i) {
+        crc_buf[crc_len++] = p->frame.payload[i];
     }
 
     uint16_t computed = proto_crc_calc(crc_buf, crc_len);
-    uint16_t received = (uint16_t)((uint16_t)s_rx_ctx.crc_decoded[0]
-                                  | ((uint16_t)s_rx_ctx.crc_decoded[1] << 8));
+    uint16_t received = (uint16_t)((uint16_t)p->crc_decoded[0]
+                                  | ((uint16_t)p->crc_decoded[1] << 8));
 
     if (computed == received) {
-        s_rx_ctx.frame.payload_len = s_rx_ctx.payload_filled;
-        _rx_clear_accum();
-        _rx_clear_frame();
-        s_rx_ctx.phase      = RX_PHASE_SEEK_HEAD;
-        s_rx_ctx.last_error = PROTO_ERR_OK;
-        s_rx_ctx.state      = PROTO_RX_DONE;
+        p->frame.payload_len = p->payload_filled;
+        _rx_clear_accum(p);
+        _rx_clear_frame(p);
+        p->phase      = RX_PHASE_SEEK_HEAD;
+        p->last_error = PROTO_ERR_OK;
+        p->state      = PROTO_RX_DONE;
     } else {
-        _rx_fail_frame(PROTO_ERR_BAD_CRC);
+        _rx_fail_frame(p, PROTO_ERR_BAD_CRC);
     }
 }
 
-proto_err_t proto_rx_init(uint8_t local_addr)
+proto_err_t proto_rx_init(uint8_t channel, uint8_t local_addr)
 {
+    proto_rx_ctx_t *p = &s_rx_ctx[channel];
+
     /* 为什么不对 local_addr 做 & PROTO_ADDR_NIBBLE_MASK 截断：
      * 地址未烧写时 bsw_node_id_get() 返回 BSW_NODE_ADDR_UNKNOWN(0xFF)，截断后
      * 正好等于广播地址 0xF，会让本机把所有广播帧当成“发给我的单播”收下，同时
      * 收不到任何真正的单播帧。保留原值：0xFF 与任何合法地址都不相等，等价于
      * “一帧都不收”，故障可见。*/
-    memset(&s_rx_ctx, 0, sizeof(s_rx_ctx));
-    s_rx_ctx.state      = PROTO_RX_IDLE;
-    s_rx_ctx.phase      = RX_PHASE_SEEK_HEAD;
-    s_rx_ctx.local_addr = local_addr;
-    s_rx_ctx.last_error = PROTO_ERR_OK;
+    memset(p, 0, sizeof(*p));
+    p->state      = PROTO_RX_IDLE;
+    p->phase      = RX_PHASE_SEEK_HEAD;
+    p->local_addr = local_addr;
+    p->last_error = PROTO_ERR_OK;
     return PROTO_ERR_OK;
 }
 
-proto_err_t proto_rx_take_failed_src(uint8_t *p_src)
+proto_err_t proto_rx_take_failed_src(uint8_t channel, uint8_t *p_src)
 {
+    proto_rx_ctx_t *p = &s_rx_ctx[channel];
+
     if (p_src == NULL) {
         return PROTO_ERR_BUF_TOO_SMALL;
     }
 
-    if (s_rx_ctx.state != PROTO_RX_ERROR) {
+    if (p->state != PROTO_RX_ERROR) {
         return PROTO_ERR_LEN_MISMATCH;  /* 状态不对 */
     }
 
     /* addr_byte 在 CRC 失败后未被清除，取低 4 位 SRC（尽力而为：
      * 帧本身 CRC 失败，SRC 字段也可能被噪声打坏） */
-    *p_src = (uint8_t)(s_rx_ctx.addr_byte & PROTO_ADDR_NIBBLE_MASK);
+    *p_src = (uint8_t)(p->addr_byte & PROTO_ADDR_NIBBLE_MASK);
 
     /* 复位状态，准备接收下一帧 */
-    s_rx_ctx.state = PROTO_RX_IDLE;
-    s_rx_ctx.phase = RX_PHASE_SEEK_HEAD;
-    _rx_clear_accum();
-    _rx_clear_frame();
+    p->state = PROTO_RX_IDLE;
+    p->phase = RX_PHASE_SEEK_HEAD;
+    _rx_clear_accum(p);
+    _rx_clear_frame(p);
 
     return PROTO_ERR_OK;
 }
 
-proto_rx_state_t proto_rx_get_state(void)
+proto_rx_state_t proto_rx_get_state(uint8_t channel)
 {
-    return s_rx_ctx.state;
+    return s_rx_ctx[channel].state;
 }
 
-proto_err_t proto_rx_get_last_error(void)
+proto_err_t proto_rx_get_last_error(uint8_t channel)
 {
-    return s_rx_ctx.last_error;
+    return s_rx_ctx[channel].last_error;
 }
 
-void proto_rx_feed_bit(uint8_t bit)
+void proto_rx_feed_bit(uint8_t channel, uint8_t bit)
 {
+    proto_rx_ctx_t *p = &s_rx_ctx[channel];
+
     bit &= 1u;  /* 归一化：只取最低位 */
 
     /* DONE：帧已收齐待取；ERROR：上一帧校验失败。二者都需上层处理后重新 init。 */
-    if ((s_rx_ctx.state == PROTO_RX_DONE) || (s_rx_ctx.state == PROTO_RX_ERROR)) {
+    if ((p->state == PROTO_RX_DONE) || (p->state == PROTO_RX_ERROR)) {
         return;
     }
-    if (s_rx_ctx.state == PROTO_RX_IDLE) {
-        s_rx_ctx.state = PROTO_RX_SYNCING;
+    if (p->state == PROTO_RX_IDLE) {
+        p->state = PROTO_RX_SYNCING;
     }
 
-    switch (s_rx_ctx.phase) {
+    switch (p->phase) {
     case RX_PHASE_SEEK_HEAD:
         /* 逐 bit 搜 8 个连续 1（帧头 0xFF），遇到 0 打断连续计数 */
         if (bit != 0u) {
-            if (++s_rx_ctx.head_ones >= 8u) {
+            if (++p->head_ones >= 8u) {
                 /* 帧头锁定，字节边界确定；起始新帧，进入 ADDR 字段 */
-                _rx_clear_accum();
-                _rx_clear_frame();
-                s_rx_ctx.phase = RX_PHASE_ADDR;
+                _rx_clear_accum(p);
+                _rx_clear_frame(p);
+                p->phase = RX_PHASE_ADDR;
             }
         } else {
-            s_rx_ctx.head_ones = 0u;
+            p->head_ones = 0u;
         }
         break;
 
     case RX_PHASE_ADDR:
-        _rx_accum_bit(bit);
-        if (s_rx_ctx.bit_cnt == 8u) {
-            uint8_t byte = s_rx_ctx.bit_accum;
+        _rx_accum_bit(p, bit);
+        if (p->bit_cnt == 8u) {
+            uint8_t byte = p->bit_accum;
             uint8_t dst  = (uint8_t)(byte >> 4);
-            bool accept = (dst == s_rx_ctx.local_addr)
+            bool accept = (dst == p->local_addr)
                        || (dst == BSW_NODE_ADDR_BROADCAST);
             if (!accept) {
-                _rx_seek_head(PROTO_ERR_OK);  /* 他人帧，静默弃帧继续搜头 */
+                _rx_seek_head(p, PROTO_ERR_OK);  /* 他人帧，静默弃帧继续搜头 */
                 break;
             }
-            s_rx_ctx.addr_byte = byte;
-            _rx_clear_accum();
-            s_rx_ctx.phase = RX_PHASE_TYPE_INFO;
+            p->addr_byte = byte;
+            _rx_clear_accum(p);
+            p->phase = RX_PHASE_TYPE_INFO;
         }
         break;
 
     case RX_PHASE_TYPE_INFO:
-        _rx_accum_bit(bit);
-        if (s_rx_ctx.bit_cnt == 8u) {
-            uint8_t byte = s_rx_ctx.bit_accum;
+        _rx_accum_bit(p, bit);
+        if (p->bit_cnt == 8u) {
+            uint8_t byte = p->bit_accum;
             uint8_t type = (uint8_t)(byte >> 4);
             if (!PROTO_TYPE_IS_VALID((proto_type_t)type)) {
-                _rx_seek_head(PROTO_ERR_UNKNOWN_TYPE);
+                _rx_seek_head(p, PROTO_ERR_UNKNOWN_TYPE);
                 break;
             }
-            s_rx_ctx.type_byte = byte;
-            _rx_clear_accum();
-            s_rx_ctx.phase = RX_PHASE_LEN;
+            p->type_byte = byte;
+            _rx_clear_accum(p);
+            p->phase = RX_PHASE_LEN;
         }
         break;
 
     case RX_PHASE_LEN:
-        _rx_accum_bit(bit);
-        if (s_rx_ctx.bit_cnt == 8u) {
-            uint8_t byte = s_rx_ctx.bit_accum;
+        _rx_accum_bit(p, bit);
+        if (p->bit_cnt == 8u) {
+            uint8_t byte = p->bit_accum;
             if (byte > PROTO_PAYLOAD_MAX) {
-                _rx_seek_head(PROTO_ERR_PAYLOAD_TOO_LONG);
+                _rx_seek_head(p, PROTO_ERR_PAYLOAD_TOO_LONG);
                 break;
             }
-            s_rx_ctx.len_byte       = byte;
-            s_rx_ctx.need_len       = byte;
-            s_rx_ctx.payload_filled = 0u;
-            s_rx_ctx.crc_filled     = 0u;
-            _rx_clear_accum();
-            s_rx_ctx.phase = RX_PHASE_PAYLOAD;
+            p->len_byte       = byte;
+            p->need_len       = byte;
+            p->payload_filled = 0u;
+            p->crc_filled     = 0u;
+            _rx_clear_accum(p);
+            p->phase = RX_PHASE_PAYLOAD;
         }
         break;
 
     case RX_PHASE_PAYLOAD:
     case RX_PHASE_CRC:
-        _rx_feed_escaped_bit(bit);
+        _rx_feed_escaped_bit(p, bit);
         break;
 
     case RX_PHASE_TAIL:
-        _rx_accum_bit(bit);
-        if (s_rx_ctx.bit_cnt == 8u) {
-            if (s_rx_ctx.bit_accum != PROTO_TAIL) {
-                _rx_seek_head(PROTO_ERR_BAD_TAIL);
+        _rx_accum_bit(p, bit);
+        if (p->bit_cnt == 8u) {
+            if (p->bit_accum != PROTO_TAIL) {
+                _rx_seek_head(p, PROTO_ERR_BAD_TAIL);
                 break;
             }
-            _rx_finish_and_check_crc();
+            _rx_finish_and_check_crc(p);
         }
         break;
 
     default:
         /* 防御：phase 由本状态机独占管理，不应走到；兜底重新搜头 */
-        _rx_seek_head(PROTO_ERR_OK);
+        _rx_seek_head(p, PROTO_ERR_OK);
         break;
     }
 }
 
-proto_err_t proto_rx_feed_bits(const uint8_t *bit_buf, uint16_t bit_count)
+proto_err_t proto_rx_feed_bits(uint8_t channel, const uint8_t *bit_buf, uint16_t bit_count)
 {
     if (bit_buf == NULL) {
         return PROTO_ERR_BUF_TOO_SMALL;
     }
     for (uint16_t i = 0; i < bit_count; ++i) {
-        proto_rx_feed_bit(bit_buf[i]);
+        proto_rx_feed_bit(channel, bit_buf[i]);
     }
     return PROTO_ERR_OK;
 }
 
-proto_err_t proto_rx_take_frame(proto_frame_t *out)
+proto_err_t proto_rx_take_frame(uint8_t channel, proto_frame_t *out)
 {
+    proto_rx_ctx_t *p = &s_rx_ctx[channel];
+
     if (out == NULL) {
         return PROTO_ERR_BUF_TOO_SMALL;
     }
     
-    if (s_rx_ctx.state != PROTO_RX_DONE) {
+    if (p->state != PROTO_RX_DONE) {
         return PROTO_ERR_LEN_MISMATCH;  /* 状态不对 */
     }
 
     /* 拷贝帧 */
-    *out = s_rx_ctx.frame;
+    *out = p->frame;
 
     /* 复位状态机，准备接收下一帧 */
-    s_rx_ctx.state = PROTO_RX_IDLE;
-    s_rx_ctx.phase = RX_PHASE_SEEK_HEAD;
-    _rx_clear_accum();
-    _rx_clear_frame();
+    p->state = PROTO_RX_IDLE;
+    p->phase = RX_PHASE_SEEK_HEAD;
+    _rx_clear_accum(p);
+    _rx_clear_frame(p);
 
     return PROTO_ERR_OK;
 }

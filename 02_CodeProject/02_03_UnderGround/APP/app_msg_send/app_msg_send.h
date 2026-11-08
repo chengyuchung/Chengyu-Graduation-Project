@@ -230,6 +230,20 @@ bool app_msg_send_is_busy(void);
 void app_msg_send_pump(uint32_t now_tick);
 
 /**
+ * @brief 主动上报下游链路失效告警（ALARM_LINK_FAIL）
+ * @param down_addr 断裂的下级地址（4bit；地址未知时按 UNKNOWN 低 4 位填充）
+ * @return msg_send_ret_t - MSG_SEND_OK = 已暂存等待可靠发出
+ *
+ * @details
+ * 透传拦截场景专用：中继收到需向下转发但下行链路不完整的命令帧，回 ACK 后
+ * 经 app_link 观察窗口确认 ACK 已送达，再调用本接口向上级上报断点位置。
+ * 与 msg_send_report_link_fail()（发送缓冲 ACK/ALIVE 超时路径）互补。
+ *
+ * 线程安全：仅从主任务调用
+ */
+msg_send_ret_t app_msg_send_report_downlink_fail(uint8_t down_addr);
+
+/**
  * @brief 查询是否存在“已打包暂存但尚未物理发出”的帧
  * @return bool - true = 有暂存帧待发送
  */

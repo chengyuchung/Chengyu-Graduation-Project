@@ -120,15 +120,9 @@ static app_freq_pair_t s_downlink_freq = {
 };
 
 /**
- * @brief 接收（解调）方向标志
- * @details 决定解调器用上行还是下行频对。
- *          中继转发时可与发送方向不同（例：收下行、发上行）。
- */
-static app_freq_dir_t s_rx_dir = APP_FREQ_DIR_UPLINK;
-
-/**
  * @brief 发送（调制/转发）方向标志
  * @details 决定调制器用上行还是下行频对。
+ * @note    接收侧已双通道化，不再维护「接收方向」标志。
  */
 static app_freq_dir_t s_tx_dir = APP_FREQ_DIR_UPLINK;
 
@@ -193,7 +187,6 @@ void app_msg_freq_init(void)
         bsw_node_id_set_downstream(dn_addr);
     }
 
-    s_rx_dir = APP_FREQ_DIR_UPLINK;
     s_tx_dir = APP_FREQ_DIR_UPLINK;
 }
 
@@ -326,21 +319,10 @@ const app_freq_pair_t* app_msg_freq_downlink(void)
     return &s_downlink_freq;
 }
 
-const app_freq_pair_t* app_msg_freq_rx_pair(void)
-{
-    return (s_rx_dir == APP_FREQ_DIR_DOWNLINK) ? &s_downlink_freq
-                                              : &s_uplink_freq;
-}
-
 const app_freq_pair_t* app_msg_freq_tx_pair(void)
 {
     return (s_tx_dir == APP_FREQ_DIR_DOWNLINK) ? &s_downlink_freq
                                               : &s_uplink_freq;
-}
-
-const app_freq_pair_t* app_msg_freq_active(void)
-{
-    return app_msg_freq_rx_pair();
 }
 
 bool app_msg_freq_is_locked(const app_freq_pair_t *p_pair)
@@ -358,16 +340,6 @@ bool app_msg_freq_is_locked(const app_freq_pair_t *p_pair)
 /* 方向标志管理（收 / 发 独立）                                                  */
 /* ============================================================================ */
 
-void app_msg_freq_set_rx_dir(app_freq_dir_t dir)
-{
-    s_rx_dir = dir;
-}
-
-app_freq_dir_t app_msg_freq_get_rx_dir(void)
-{
-    return s_rx_dir;
-}
-
 void app_msg_freq_set_tx_dir(app_freq_dir_t dir)
 {
     s_tx_dir = dir;
@@ -376,15 +348,4 @@ void app_msg_freq_set_tx_dir(app_freq_dir_t dir)
 app_freq_dir_t app_msg_freq_get_tx_dir(void)
 {
     return s_tx_dir;
-}
-
-void app_msg_freq_set_dir(app_freq_dir_t dir)
-{
-    s_rx_dir = dir;
-    s_tx_dir = dir;
-}
-
-app_freq_dir_t app_msg_freq_get_dir(void)
-{
-    return s_rx_dir;
 }

@@ -201,7 +201,7 @@ static void msg_send_report_link_fail(void)
     /* 失败帧的目的地址 = 断裂链路的对端（下级），取打包缓冲 ADDR 高 4 位 */
     uint8_t dn_addr = (uint8_t)((s_tx_buffer.packed_buf[1] >> 4) & PROTO_ADDR_NIBBLE_MASK);
 
-    bool can_report = (app_msg_freq_get_dir() == APP_FREQ_DIR_DOWNLINK)
+    bool can_report = (app_msg_freq_get_tx_dir() == APP_FREQ_DIR_DOWNLINK)
                       && bsw_node_id_has_upstream();
 
     proto_frame_t alarm;
@@ -222,13 +222,35 @@ static void msg_send_report_link_fail(void)
     if (can_report)
     {
         /* 活动链路切回上行：告警向上发，节点回到"对上监听"常态等扫频命令 */
-        app_msg_freq_set_dir(APP_FREQ_DIR_UPLINK);
+        app_msg_freq_set_tx_dir(APP_FREQ_DIR_UPLINK);
         (void)app_msg_send_frame(&alarm);
     }
     else
     {
         bsw_log("MSG_SEND: link fail, no report route\r\n");
     }
+}
+
+msg_send_ret_t app_msg_send_report_downlink_fail(uint8_t down_addr)
+{
+    /* 无上级则无上报路由：静默放弃（井上节点不进入透传拦截场景） */
+    if (!bsw_node_id_has_upstream())
+    {
+        return MSG_SEND_ERR_PARAM;
+    }
+
+    proto_frame_t alarm;
+    alarm.addr.dst = bsw_node_id_get_upstream();
+    alarm.addr.src = bsw_node_id_get();
+    alarm.type_info.type = PROTO_TYPE_ALARM;
+    alarm.type_info.msg_num = PROTO_ALARM_LINK_FAIL;
+    alarm.payload[0] = (uint8_t)((uint8_t)(bsw_node_id_get() << 4)
+                                 | (down_addr & PROTO_ADDR_NIBBLE_MASK));
+    alarm.payload_len = PROTO_ALARM_LINK_FAIL_PAYLOAD_SIZE;
+
+    /* 告警向上发：发送方向固定切回上行，走可靠发送（暂存 + 等 ACK） */
+    app_msg_freq_set_tx_dir(APP_FREQ_DIR_UPLINK);
+    return app_msg_send_frame(&alarm);
 }
 
 /**

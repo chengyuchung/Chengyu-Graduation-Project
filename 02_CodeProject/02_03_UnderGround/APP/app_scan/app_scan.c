@@ -100,7 +100,16 @@ void app_scan_init(void)
     s_ctx.is_initialized = 1;
 }
 
-void app_scan_enter(uint32_t now_tick)
+/**
+ * @brief 开启一轮扫频会话（大循环）的公共入口：硬件处置 + 子阶段复位 + 计时初始化
+ * @param now_tick 当前时刻（ms）
+ *
+ * @details
+ *  外部进入（app_scan_enter）与内部大循环升级（_small_loop_failed）共用本函数，
+ *  大循环计数在此累加（++）、小循环计数在此清零。两条入口的重试预算差异
+ *  由调用方决定：外部进入先把大循环计数清零（全新会话），内部升级直接累加。
+ */
+static void _start_sweep_session(uint32_t now_tick)
 {
     /* 为什么：转 SCAN 瞬间通常仍有在途帧/等 ACK 帧（CONTROL_SCAN 常在
      * 下行疑似断链时下发）。立即停调制器掐断在途波形，并冻结发送缓冲：
@@ -117,11 +126,11 @@ void app_scan_enter(uint32_t now_tick)
     bsw_adc_ringbuf_disable();
     mcal_timer_ic_stop(MCAL_TIMER_TIM1);
     
-    /* 子阶段复位：每次进入 NODE_SCAN 都从逐点发送开始 */
+    /* 子阶段复位：每轮扫频会话都从逐点发送开始 */
     s_ctx.scan_phase = SCAN_PHASE_SWEEP;
     s_ctx.link_ready = 0;
 
-    /* 计时总控复位：一次扫频 = 新的大循环，小循环计数清零 */
+    /* 计时总控：一次扫频 = 一轮大循环，在此累加计数、清零小循环计数 */
     s_ctx.big_loop_count++;
     s_ctx.small_loop_count = 0;
 
@@ -138,6 +147,17 @@ void app_scan_enter(uint32_t now_tick)
     
     s_ctx.is_active = 1;
     bsw_led_set_state(LED_STATE_SCAN);
+}
+
+void app_scan_enter(uint32_t now_tick)
+{
+    /* 外部入口（fsm 转 NODE_SCAN）：一次全新的扫频会话。
+     * 大循环计数必须先清零，再由 _start_sweep_session() 累加，
+     * 保证每次会话都拥有完整的 SCAN_MAX_BIG_LOOPS 轮大循环预算；
+     * 若沿用上一会话的残留计数，第二次会话会退化为 1 轮大循环，
+     * GIVEUP 后重进甚至会立即再次 GIVEUP。 */
+    s_ctx.big_loop_count = 0;
+    _start_sweep_session(now_tick);
 }
 
 void app_scan_stop(void)
@@ -240,7 +260,7 @@ static void _clear_reply_detect(void)
  *  1. 小循环计数 +1；未用尽 → 重开 19s 等 1010 窗口（回 WAIT_1010），
  *     等下级重发的 1010 信标重启握手；
  *  2. 小循环用尽 → 升级大循环：作废下行频对、恢复默认方向，退回 SWEEP
- *     重新扫频 19 点（app_scan_enter 会累加大循环计数并清小循环计数）；
+ *     重新扫频 19 点（_start_sweep_session 会累加大循环计数并清小循环计数）；
  *  3. 大循环也用尽 → _abandon_scan() + GIVEUP。
  */
 static ScanEvent_t _small_loop_failed(uint32_t now_tick)
@@ -256,11 +276,12 @@ static ScanEvent_t _small_loop_failed(uint32_t now_tick)
     if (s_ctx.big_loop_count < SCAN_MAX_BIG_LOOPS)
     {
         /* 作废本轮学到的下行频对并恢复默认方向（与 _abandon_scan 相同），
-         * 再重新扫频：大循环计数由 app_scan_enter() 累加 */
+         * 再重新扫频：内部升级走 _start_sweep_session() 累加大循环计数，
+         * 不能走 app_scan_enter()（那里会清零计数，大循环预算将变成无限） */
         app_msg_freq_clear_downlink();
-        app_msg_freq_set_dir(bsw_node_id_get() != BSW_NODE_ADDR_GROUND
+        app_msg_freq_set_tx_dir(bsw_node_id_get() != BSW_NODE_ADDR_GROUND
                              ? APP_FREQ_DIR_UPLINK : APP_FREQ_DIR_DOWNLINK);
-        app_scan_enter(now_tick);
+        _start_sweep_session(now_tick);
         return SCAN_EVENT_NONE;
     }
 
@@ -285,7 +306,7 @@ static void _abandon_scan(void)
      * 扫频时方向被临时切成 DOWNLINK 扫下级；此时下行频对已作废，若不恢复，
      * 回 NODE_LINKED 后 app_link_enter() 拿 rx_pair() 会命中已作废频点而
      * 不启动解调，节点挂空收不到上级。 */
-    app_msg_freq_set_dir(bsw_node_id_get() != BSW_NODE_ADDR_GROUND
+    app_msg_freq_set_tx_dir(bsw_node_id_get() != BSW_NODE_ADDR_GROUND
                          ? APP_FREQ_DIR_UPLINK : APP_FREQ_DIR_DOWNLINK);
 
     s_ctx.link_ready = 0;
@@ -353,9 +374,12 @@ static void _arm_rx(uint32_t now_tick, bool reset_deadline)
         return;
     }
 
-    /* 丢弃残留半帧后重启解调（与 app_link / app_scan_listen 一致） */
+    /* 丢弃残留半帧后重启解调（与 app_link / app_scan_listen 一致）；
+     * 扫频只收下级 downlink 一侧，另一侧传 0 禁用 */
     app_msg_receive_start(p_pair->f0_hz,
                           p_pair->f1_hz,
+                          0u,
+                          0u,
                           APP_MSG_FREQ_BIT_PERIOD_MS,
                           SCAN_WAITE_ASK_FREQ_PAIR_TIMEOUT_MS,
                           local_addr,
@@ -666,7 +690,7 @@ void app_scan_on_freq_detected(uint16_t f_hz,
 
     /* 写频点权威源：扫频方建立的是下级链路，收发同侧都指向下行频对 */
     (void)app_msg_freq_set_downlink(f0, f1);
-    app_msg_freq_set_dir(APP_FREQ_DIR_DOWNLINK);
+    app_msg_freq_set_tx_dir(APP_FREQ_DIR_DOWNLINK);
 
     /* 关 ADC，转入发 ASK_FREQ_PAIR（先等对端 1010 收尾，再发 ASK_FREQ_PAIR） */
     _enter_send_ask_freq_pair(now_tick);

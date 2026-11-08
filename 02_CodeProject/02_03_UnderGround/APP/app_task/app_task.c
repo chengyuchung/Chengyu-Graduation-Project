@@ -114,7 +114,7 @@ static void app_task_tx(void const *arg)
  *  {
  *      (void)arg;
  *      for (;;) {
- *          app_link_task(HAL_GetTick());
+ *          app_link_task(xTaskGetTickCount());
  *          osDelay(50);
  *      }
  *  }

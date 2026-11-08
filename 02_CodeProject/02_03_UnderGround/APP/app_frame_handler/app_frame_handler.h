@@ -71,6 +71,7 @@ typedef struct {
     uint8_t from_uplink;  /*!< 1 = 来自上行（上级），0 = 来自下行（下级） */
     uint8_t to_uplink;    /*!< 1 = 发往上行（上级），0 = 发往下行（下级） */
     uint8_t forwarded;    /*!< 1 = 本帧做了跨侧透传（供 app_link 决定 MOD 后是否切接收方向） */
+    uint8_t link_fail_down; /*!< 1 = 下行断链拦截：需 app_link 观察后向上回 ALARM_LINK_FAIL */
 } frame_handler_route_t;
 
 /* ========== 公共 API ========== */

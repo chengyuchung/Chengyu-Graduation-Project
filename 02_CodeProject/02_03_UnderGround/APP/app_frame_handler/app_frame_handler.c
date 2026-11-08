@@ -32,12 +32,10 @@
  *     - PROTO_ASK_NACK         否定应答（? 已完成）
  *     - PROTO_ASK_FREQ_PAIR    频点确认（? 已完成）
  *
- *   - _handle_alarm_frame()    ALARM 类型警报帧（函数表，5 项）
- *     - PROTO_ALARM_LOW_BATT    电池低电告警（? 待实现）
- *     - PROTO_ALARM_TEMP_OVER   温度超限告警（? 待实现）
- *     - PROTO_ALARM_PRESS_OVER  气压超限告警（? 待实现）
- *     - PROTO_ALARM_SENSOR_FAULT 传感器故障告警（? 待实现）
- *     - PROTO_ALARM_LINK_FAIL   链路失败告警（? 待实现）
+ *   - _handle_alarm_frame()    ALARM 类型警报帧（函数表，1 项）
+ *     - PROTO_ALARM_LINK_FAIL   链路失败告警（断点上报）
+ *     - 原 LOW_BATT/TEMP_OVER/PRESS_OVER/SENSOR_FAULT 主动告警已废弃
+ *       （节点未切上行频点时无法主动上行，改由井上按需查询）
  *
  * @dependency  app_frame_handler.h
  *              bsw_proto.h
@@ -226,24 +224,13 @@ static frame_handler_ret_t _handle_control_scan(const proto_frame_t *frame,
                                                 uint8_t *p_reply_count);
 
 /* ALARM 子类型处理 */
-static frame_handler_ret_t _handle_alarm_low_batt(const proto_frame_t *frame,
-                                                   proto_frame_t *p_reply_buf,
-                                                   uint8_t *p_reply_count);
-static frame_handler_ret_t _handle_alarm_temp_over(const proto_frame_t *frame,
-                                                    proto_frame_t *p_reply_buf,
-                                                    uint8_t *p_reply_count);
-static frame_handler_ret_t _handle_alarm_press_over(const proto_frame_t *frame,
-                                                     proto_frame_t *p_reply_buf,
-                                                     uint8_t *p_reply_count);
-static frame_handler_ret_t _handle_alarm_sensor_fault(const proto_frame_t *frame,
-                                                       proto_frame_t *p_reply_buf,
-                                                       uint8_t *p_reply_count);
 static frame_handler_ret_t _handle_alarm_link_fail(const proto_frame_t *frame,
                                                     proto_frame_t *p_reply_buf,
                                                     uint8_t *p_reply_count);
 
 /* 通用辅助函数 */
 static bool _is_ack_frame(const proto_frame_t *p_frame);
+static bool _is_alive_frame(const proto_frame_t *p_frame);
 static bool _is_handshake_reply_frame(const proto_frame_t *p_frame);
 static bool _is_forwardable_frame(const proto_frame_t *p_frame);
 static frame_handler_ret_t _send_frames(const proto_frame_t *p_frames, uint8_t count);
@@ -314,10 +301,6 @@ static const ControlHandlerEntry_t s_control_handler_table[] =
 static const AlarmHandlerEntry_t s_alarm_handler_table[] =
 {
     /* msg_num,                  handler,                        name */
-    { PROTO_ALARM_LOW_BATT,      _handle_alarm_low_batt,         "LOW_BATT" },
-    { PROTO_ALARM_TEMP_OVER,     _handle_alarm_temp_over,        "TEMP_OVER" },
-    { PROTO_ALARM_PRESS_OVER,    _handle_alarm_press_over,       "PRESS_OVER" },
-    { PROTO_ALARM_SENSOR_FAULT,  _handle_alarm_sensor_fault,     "SENSOR_FAULT" },
     { PROTO_ALARM_LINK_FAIL,     _handle_alarm_link_fail,        "LINK_FAIL" },
 };
 
@@ -352,9 +335,10 @@ frame_handler_ret_t app_frame_handler_dispatch(const proto_frame_t *frame,
      * 避免 app_scan / app_scan_listen 等不关心路由的调用点误读 */
     if (p_route != NULL)
     {
-        p_route->from_uplink = 0U;
-        p_route->to_uplink   = 0U;
-        p_route->forwarded   = 0U;
+        p_route->from_uplink    = 0U;
+        p_route->to_uplink      = 0U;
+        p_route->forwarded      = 0U;
+        p_route->link_fail_down = 0U;
     }
 
     /* 记录本次分发时刻，供各处理函数读取 */
@@ -416,7 +400,22 @@ frame_handler_ret_t app_frame_handler_dispatch(const proto_frame_t *frame,
                 return FRAME_HANDLER_ERR_SEND_FAIL;
             }
 
-            /* ② 转发到对侧邻居：dst=对侧地址、src=本机，把发送方向切到对侧，
+            /* ② 下行断链拦截：命令来自上游、需要向下转发，但下行链路不完整
+             *   （下级地址未知 或 下行频点未锁定）→ 不能下发（下发必失败静默丢帧），
+             *   仅保留 ① 已回的上行 ACK，并通过路由标记让 app_link 观察后向上回
+             *   ALARM_LINK_FAIL（透传拦截 + 断链上报）。 */
+            if (from_up
+                && (!bsw_node_id_has_downstream()
+                    || !app_msg_freq_is_locked(app_msg_freq_downlink())))
+            {
+                if (p_route != NULL)
+                {
+                    p_route->link_fail_down = 1U;
+                }
+                return FRAME_HANDLER_OK;
+            }
+
+            /* ③ 转发到对侧邻居：dst=对侧地址、src=本机，把发送方向切到对侧，
              *    走等待 ACK 通道（app_msg_send_frame），对端 ACK 由 app_link 置 fwd 标志 */
             bool has_peer = from_up ? bsw_node_id_has_downstream() : bsw_node_id_has_upstream();
             if (has_peer)
@@ -1350,94 +1349,6 @@ static frame_handler_ret_t _handle_alarm_frame(const proto_frame_t *frame,
 }
 
 /**
- * @brief 处理电池低电告警
- * @param frame 告警帧
- * @param p_reply_buf 回复帧缓冲区
- * @param p_reply_count 输出：回复帧数量
- * @return 处理结果
- * 
- * @details
- * 待实现：收到电池低电告警，响应处理
- * 载荷格式：[batt_pct(1)]
- */
-static frame_handler_ret_t _handle_alarm_low_batt(const proto_frame_t *frame,
-                                                   proto_frame_t *p_reply_buf,
-                                                   uint8_t *p_reply_count)
-{
-    (void)frame;
-    (void)p_reply_buf;
-    (void)p_reply_count;
-    /* TODO: 实现 LOW_BATT 告警处理 */
-    return FRAME_HANDLER_OK;
-}
-
-/**
- * @brief 处理温度超限告警
- * @param frame 告警帧
- * @param p_reply_buf 回复帧缓冲区
- * @param p_reply_count 输出：回复帧数量
- * @return 处理结果
- * 
- * @details
- * 待实现：收到温度超限告警，响应处理
- * 载荷格式：[current_temp(2)][limit_type(1)]
- */
-static frame_handler_ret_t _handle_alarm_temp_over(const proto_frame_t *frame,
-                                                    proto_frame_t *p_reply_buf,
-                                                    uint8_t *p_reply_count)
-{
-    (void)frame;
-    (void)p_reply_buf;
-    (void)p_reply_count;
-    /* TODO: 实现 TEMP_OVER 告警处理 */
-    return FRAME_HANDLER_OK;
-}
-
-/**
- * @brief 处理气压超限告警
- * @param frame 告警帧
- * @param p_reply_buf 回复帧缓冲区
- * @param p_reply_count 输出：回复帧数量
- * @return 处理结果
- * 
- * @details
- * 待实现：收到气压超限告警，响应处理
- * 载荷格式：[current_press(2)][limit_type(1)]
- */
-static frame_handler_ret_t _handle_alarm_press_over(const proto_frame_t *frame,
-                                                     proto_frame_t *p_reply_buf,
-                                                     uint8_t *p_reply_count)
-{
-    (void)frame;
-    (void)p_reply_buf;
-    (void)p_reply_count;
-    /* TODO: 实现 PRESS_OVER 告警处理 */
-    return FRAME_HANDLER_OK;
-}
-
-/**
- * @brief 处理传感器故障告警
- * @param frame 告警帧
- * @param p_reply_buf 回复帧缓冲区
- * @param p_reply_count 输出：回复帧数量
- * @return 处理结果
- * 
- * @details
- * 待实现：收到传感器故障告警，响应处理
- * 载荷格式：[fault_code(1)][fault_data(2)]
- */
-static frame_handler_ret_t _handle_alarm_sensor_fault(const proto_frame_t *frame,
-                                                       proto_frame_t *p_reply_buf,
-                                                       uint8_t *p_reply_count)
-{
-    (void)frame;
-    (void)p_reply_buf;
-    (void)p_reply_count;
-    /* TODO: 实现 SENSOR_FAULT 告警处理 */
-    return FRAME_HANDLER_OK;
-}
-
-/**
  * @brief 处理链路失败告警
  * @param frame 告警帧
  * @param p_reply_buf 回复帧缓冲区
@@ -1500,6 +1411,27 @@ static bool _is_ack_frame(const proto_frame_t *p_frame)
     }
     
     return false;
+}
+
+/**
+ * @brief 判断是否为心跳应答帧（ASK_ALIVE）
+ * @param p_frame 待判断的帧
+ * @return true = 心跳应答帧，应走"发完即走"通道（不等静默）
+ *
+ * @details
+ * 为什么 ALIVE 不能等静默：
+ * 对端发完心跳探测后正掐着固定超时等待 ALIVE，本节点若先等总线静默
+ * （最坏 500ms）会蚕食对端超时余量；且 ALIVE 为逐跳应答，无需二次确认。
+ */
+static bool _is_alive_frame(const proto_frame_t *p_frame)
+{
+    if (p_frame == NULL)
+    {
+        return false;
+    }
+
+    return (p_frame->type_info.type == PROTO_TYPE_ASK)
+           && (p_frame->type_info.msg_num == PROTO_ASK_ALIVE);
 }
 
 /**
@@ -1577,9 +1509,11 @@ static frame_handler_ret_t _send_frames(const proto_frame_t *p_frames, uint8_t c
     {
         msg_send_ret_t send_ret;
         
-        if (_is_ack_frame(&p_frames[i]) || _is_handshake_reply_frame(&p_frames[i]))
+        if (_is_ack_frame(&p_frames[i]) ||
+            _is_alive_frame(&p_frames[i]) ||
+            _is_handshake_reply_frame(&p_frames[i]))
         {
-            /* ACK/NACK 与握手回复帧：直接发送，不等待对方确认 */
+            /* ACK/NACK、ALIVE 与握手回复帧：直接发送，不等静默不等对方确认 */
             send_ret = app_msg_send_ack(&p_frames[i]);
         }
         else

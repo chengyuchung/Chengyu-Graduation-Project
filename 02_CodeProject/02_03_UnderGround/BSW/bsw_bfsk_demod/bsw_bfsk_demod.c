@@ -1,265 +1,317 @@
 /**
  * @file    bsw_bfsk_demod.c
- * @brief   BFSK è§£è°ƒå™¨ - BSW å±‚å®ç°ï¼ˆåŠå‘¨æœŸæµ‹é¢‘æ³•ï¼‰
+ * @brief   BFSK ½âµ÷Æ÷ - BSW ²ãÊµÏÖ£¨°ëÖÜÆÚ²âÆµ·¨£©
  *
- * åŸç†ï¼š
- *   - TIM1 CH1 æ•è·ä¸Šå‡æ²¿ï¼ˆæ—¶åˆ» t_riseï¼‰
- *   - TIM1 CH2 æ•è·ä¸‹é™æ²¿ï¼ˆæ—¶åˆ» t_fallï¼‰
- *   - åŠå‘¨æœŸ Î”t = t_fall - t_riseï¼ˆå•ä½ï¼šTIM1 tickï¼Œ12.5ns @ 80MHzï¼‰
- *   - é¢‘ç‡ä¼°ç®—ï¼šf_est â‰ˆ 80_000_000 / (2 Ã— Î”t) Hz
- *   - é¢‘ç‡åˆ¤å®šï¼š
- *       |f_est - f0| < tolerance â†’ bit = 0
- *       |f_est - f1| < tolerance â†’ bit = 1
- *       å¦åˆ™ â†’ å™ªå£°/é”™è¯¯ï¼Œä¸¢å¼ƒå¹¶å¤ä½
+ * Ô­Àí£º
+ *   - TIM1 CH1 ²¶»ñÉÏÉıÑØ£¨Ê±¿Ì t_rise£©
+ *   - TIM1 CH2 ²¶»ñÏÂ½µÑØ£¨Ê±¿Ì t_fall£©
+ *   - °ëÖÜÆÚ ¦¤t = t_fall - t_rise£¨µ¥Î»£ºTIM1 tick£¬100ns @ 10MHz£©
+ *   - ÆµÂÊ¹ÀËã£ºf_est ¡Ö 10_000_000 / (2 ¡Á ¦¤t) Hz
+ *   - ÆµÂÊÅĞ¶¨£¨¹Ì¶¨ ¡À10Hz Èİ²î£©£º
+ *       |f_est - f0| ¡Ü 10Hz ¡ú bit = 0
+ *       |f_est - f1| ¡Ü 10Hz ¡ú bit = 1
+ *       ·ñÔò ¡ú ÔëÉù/´íÎó£¬¶ªÆú²¢¸´Î»
  *
- * èŒè´£è¾¹ç•Œï¼ˆé‡æ„åï¼‰ï¼š
- *   ç‰©ç†å±‚ï¼šé¢‘ç‡ â†’ bit æµï¼ˆåªè¾“å‡º bitï¼Œä¸è§£æå¸§ç»“æ„ï¼‰
- *   åè®®å±‚ï¼šbit æµ â†’ å¸§å¯¹è±¡ï¼ˆç”± bsw_proto è´Ÿè´£ï¼‰
+ * Ë«Á÷Ë®Ïß½á¹¹£¨²ğÁ÷ÖØ¹¹£¬Öğ²½Ñİ½ø£©£º
+ *   ÎïÀí²ãÖ»ÓĞÒ»Â·±È½ÏÆ÷ + Ò»Â· TIM1 ÊäÈë²¶»ñ£¬ÖÜÆÚÖ»²âÒ»´Î£»
+ *   ²â³öµÄ°ëÖÜÆÚÍ¬Ê±Î¹¸øÁ½Ìõ"ÆµµãÁ÷Ë®Ïß"¸÷×Ô¶ÀÁ¢·ÖÀà/´°¿Ú»¯/ÔÜ bit¡£
+ *   µ±Ç°½×¶Î£¨²½Öè 3£©£ºÉÏĞĞ/ÏÂĞĞÁ½ÌõÁ÷Ë®Ïß°´ÉÏ²ã×¢ÈëµÄÆµ¶Ô¸÷×Ô¶ÀÁ¢ÆôÓÃ£¬
+ *   Ë­ÏÈ´Õ³öºÏ·¨Ö¡ÓÉÉÏ²ã£¨app_msg_receive£©ÖÙ²Ã¡£
+ *
+ * Ö°Ôğ±ß½ç£¨ÖØ¹¹ºó£©£º
+ *   ÎïÀí²ã£ºÆµÂÊ ¡ú bit Á÷£¨Ö»Êä³ö bit£¬²»½âÎöÖ¡½á¹¹£©
+ *   Ğ­Òé²ã£ºbit Á÷ ¡ú Ö¡¶ÔÏó£¨ÓÉ bsw_proto ¸ºÔğ£©
  *
  * @dependency  bsw_bfsk_demod.h
- *              mcal_timer.h        (TIM1 IC å¯åœ)
- *              stm32l4xx_hal_tim.h (HAL_TIM_IC_CaptureCallback é‡å†™)
+ *              mcal_timer.h        (TIM1 IC ÆôÍ£)
+ *              stm32l4xx_hal_tim.h (HAL_TIM_IC_CaptureCallback ÖØĞ´)
  */
 
 #include "bsw_bfsk_demod.h"
 
-#include <stddef.h>   /* NULL å®šä¹‰ */
+#include <stddef.h>   /* NULL ¶¨Òå */
 #include <string.h>   /* memset */
 #include "FreeRTOS.h"  /* xTaskGetTickCountFromISR() */
 #include "task.h"      /* FreeRTOS task API */
 #include "mcal_timer.h"
-#include "mcal_gpio.h"  /* æ¯”è¾ƒå™¨ç”µè·¯ä½¿èƒ½æ§åˆ¶ */
+#include "mcal_gpio.h"  /* ±È½ÏÆ÷µçÂ·Ê¹ÄÜ¿ØÖÆ */
 
-/* ========== æ¯”è¾ƒå™¨ç”µè·¯æ§åˆ¶å® ========== */
-#define COMPARATOR_OPEN()   mcal_gpio_write(GPIO_PIN_COMP_EN, GPIO_HIGH)  /* ä½¿èƒ½æ¯”è¾ƒå™¨ç”µè·¯ */
-#define COMPARATOR_CLOSE()  mcal_gpio_write(GPIO_PIN_COMP_EN, GPIO_LOW)   /* å…³é—­æ¯”è¾ƒå™¨ç”µè·¯ï¼ˆèŠ‚çœåŠŸè€—ï¼‰ */
+/* ========== ±È½ÏÆ÷µçÂ·¿ØÖÆºê ========== */
+#define COMPARATOR_OPEN()   mcal_gpio_write(GPIO_PIN_COMP_EN, GPIO_HIGH)  /* Ê¹ÄÜ±È½ÏÆ÷µçÂ· */
+#define COMPARATOR_CLOSE()  mcal_gpio_write(GPIO_PIN_COMP_EN, GPIO_LOW)   /* ¹Ø±Õ±È½ÏÆ÷µçÂ·£¨½ÚÊ¡¹¦ºÄ£© */
 
-/* ========== è§£è°ƒé…ç½®å‚æ•° ========== */
-#define DEMOD_TIM1_CLK_HZ         10000000U   /* TIM1 æ—¶é’Ÿé¢‘ç‡ (80MHz / 8 åˆ†é¢‘) */
-#define DEMOD_ARR_OVERFLOW        65536UL     /* TIM1 è®¡æ•°å™¨å›ç»•é˜ˆå€¼ */
-#define DEMOD_FREQ_TOLERANCE_PCT  20U         /* é¢‘ç‡å®¹å·® Â±20% */
-#define DEMOD_BIT_BUF_SIZE        256U        /* bit ç¼“å†²åŒºå¤§å°ï¼ˆ256 bit = 32 å­—èŠ‚ï¼‰*/
-#define DEMOD_MIN_BIT_DURATION_MS 25U         /* bit æœ€å°æŒç»­æ—¶é—´ï¼ˆmsï¼‰ï¼Œä½äºæ­¤å€¼è§†ä¸ºå™ªå£°/åç§»æ®‹ç•™ */
-#define DEMOD_FREQ_NOT_LOCKED     0U          /* é¢‘ç‡æœªé”å®šæ ‡å¿— */
-/* æ³¨ï¼š
- * - bit_period = 40msï¼Œä½¿ç”¨ 25ms ä½œä¸ºé—¨æ§›ï¼ˆ62.5%ï¼‰
- * - ä½äº 25ms â†’ è¦ä¹ˆæ˜¯å™ªå£°ï¼Œè¦ä¹ˆæ˜¯å¯åŠ¨åç§»çš„å°¾éƒ¨æ®‹ç•™ â†’ ä¸¢å¼ƒ
- * - â‰¥ 25ms â†’ è¶³å¤Ÿé•¿ï¼Œè¯´æ˜æ˜¯çœŸå®çš„ bit â†’ push
- * - ä¸å†ä¾èµ–å‘¨æœŸæ•°åˆ¤æ®ï¼ˆ1025Hz ä¸€ä¸ªå‘¨æœŸæ‰ 1msï¼Œå‘¨æœŸæ•°åˆ¤æ®ä¸å¯é ï¼‰
- * 
- * f0/f1 æœ€å°é—´è·ç”± app_node_fsm._select_freq_pair() ä¿è¯ â‰¥ 150 Hzï¼Œè§£è°ƒå™¨ä¸é‡å¤æ ¡éªŒ */
+/* ========== ½âµ÷ÅäÖÃ²ÎÊı ========== */
+#define DEMOD_TIM1_CLK_HZ         10000000U   /* TIM1 Ê±ÖÓÆµÂÊ (80MHz / 8 ·ÖÆµ) */
+#define DEMOD_HALF_PERIOD_SCALE   (DEMOD_TIM1_CLK_HZ / 2U)  /* 5000000£º°ëÖÜÆÚ tick = scale / f */
+#define DEMOD_ARR_OVERFLOW        65536UL     /* TIM1 ¼ÆÊıÆ÷»ØÈÆãĞÖµ */
+#define DEMOD_FREQ_TOL_HZ         10U         /* ÆµÂÊÈİ²î£º¹Ì¶¨ ¡À10Hz£¨Ìæ´ú¾É°Ù·Ö±ÈÈİ²î£© */
+#define DEMOD_PIPE_COUNT          2U          /* ½âµ÷Á÷Ë®ÏßÊıÁ¿£¨ÉÏĞĞ/ÏÂĞĞ¸÷Ò»Ìõ£© */
+#define DEMOD_BIT_BUF_SIZE        256U        /* bit »º³åÇø´óĞ¡£¨256 bit = 32 ×Ö½Ú£©*/
+#define DEMOD_MIN_BIT_DURATION_MS 25U         /* bit ×îĞ¡³ÖĞøÊ±¼ä£¨ms£©£¬µÍÓÚ´ËÖµÊÓÎªÔëÉù/Æ«ÒÆ²ĞÁô */
+#define DEMOD_FREQ_NOT_LOCKED     0U          /* ÆµÂÊÎ´Ëø¶¨±êÖ¾ */
+/* ×¢£º
+ * - bit_period = 40ms£¬Ê¹ÓÃ 25ms ×÷ÎªÃÅ¼÷£¨62.5%£©
+ * - µÍÓÚ 25ms ¡ú ÒªÃ´ÊÇÔëÉù£¬ÒªÃ´ÊÇÆô¶¯Æ«ÒÆµÄÎ²²¿²ĞÁô ¡ú ¶ªÆú
+ * - ¡İ 25ms ¡ú ×ã¹»³¤£¬ËµÃ÷ÊÇÕæÊµµÄ bit ¡ú push
+ * - ²»ÔÙÒÀÀµÖÜÆÚÊıÅĞ¾İ£¨1025Hz Ò»¸öÖÜÆÚ²Å 1ms£¬ÖÜÆÚÊıÅĞ¾İ²»¿É¿¿£©
+ *
+ * f0/f1 ×îĞ¡¼ä¾àÓÉ app_scan_listen._select_freq_pair() ±£Ö¤ ¡İ 150Hz¡£
+ * ¹Ì¶¨ ¡À10Hz Èİ²îÔ¶Ğ¡ÓÚ 150Hz ×îĞ¡¼ä¾à£¬¹ÊÁ½Æµµã²»»áÎóÅĞ¡£
+ * TX ²àÎª AD9833£¨25MHz/28bit£¬·Ö±æÂÊ 0.093Hz£©£¬¾§Õñ MCLK ÏÂ 1025Hz ´¦
+ * Æ«²î < 0.1Hz£¬¡À10Hz ÓàÁ¿³ä×ã¡£ */
 
-/* ========== é™æ€ä¸Šä¸‹æ–‡ ========== */
+/* ========== ¾²Ì¬ÉÏÏÂÎÄ ========== */
 
-/* è¾¹æ²¿æ•è·çŠ¶æ€æœºï¼ˆå®Œæ•´å‘¨æœŸéªŒè¯ï¼‰ */
+/* ±ßÑØ²¶»ñ×´Ì¬»ú£¨ÍêÕûÖÜÆÚÑéÖ¤£© */
 typedef enum {
-    EDGE_WAIT_RISE1,   /* ç­‰å¾…ç¬¬ä¸€ä¸ªä¸Šå‡æ²¿ï¼ˆå‘¨æœŸèµ·ç‚¹ï¼‰ */
-    EDGE_WAIT_FALL,    /* ç­‰å¾…ä¸‹é™æ²¿ï¼ˆé«˜ç”µå¹³ç»“æŸï¼‰ */
-    EDGE_WAIT_RISE2,   /* ç­‰å¾…ç¬¬äºŒä¸ªä¸Šå‡æ²¿ï¼ˆä½ç”µå¹³ç»“æŸï¼Œå‘¨æœŸå®Œæ•´ï¼‰ */
+    EDGE_WAIT_RISE1,   /* µÈ´ıµÚÒ»¸öÉÏÉıÑØ£¨ÖÜÆÚÆğµã£© */
+    EDGE_WAIT_FALL,    /* µÈ´ıÏÂ½µÑØ£¨¸ßµçÆ½½áÊø£© */
+    EDGE_WAIT_RISE2,   /* µÈ´ıµÚ¶ş¸öÉÏÉıÑØ£¨µÍµçÆ½½áÊø£¬ÖÜÆÚÍêÕû£© */
 } edge_state_t;
 
-/* é¢‘ç‡è¯†åˆ«ç»“æœï¼ˆå•ä¸ªå‘¨æœŸï¼‰ */
+/* ÆµÂÊÊ¶±ğ½á¹û£¨µ¥¸öÖÜÆÚ£© */
 typedef enum {
-    FREQ_UNKNOWN = 0,  /* æœªè¯†åˆ« / æ— æ•ˆ */
-    FREQ_IS_F0   = 1,  /* è¯†åˆ«ä¸º f0 */
-    FREQ_IS_F1   = 2,  /* è¯†åˆ«ä¸º f1 */
+    FREQ_UNKNOWN = 0,  /* Î´Ê¶±ğ / ÎŞĞ§ */
+    FREQ_IS_F0   = 1,  /* Ê¶±ğÎª f0 */
+    FREQ_IS_F1   = 2,  /* Ê¶±ğÎª f1 */
 } freq_id_t;
+
+/**
+ * @brief µ¥Ìõ½âµ÷Á÷Ë®Ïß£¨Ã¿¸öÆµµã¶ÔÒ»¸ö£¬ÉÏĞĞ/ÏÂĞĞ¸÷Ò»Ìõ£©
+ * @details ±ßÑØ²âÁ¿ÊÇ¹²ÏíµÄ£¬µ«·ÖÀà/´°¿Ú»¯/ÔÜ bit ±Ë´Ë¶ÀÁ¢£¬
+ *          »¥²»¸ÉÉæ£¬Ë­ÏÈ´Õ³öºÏ·¨Ö¡ÓÉÉÏ²ã£¨app_msg_receive£©ÖÙ²Ã¡£
+ */
+typedef struct {
+    /* ÆµÂÊÅäÖÃ£¨´Ó app_msg_freq ×¢Èë±¾ÆµµÀÆµ¶Ô£© */
+    uint16_t f0_hz;             /* µÍÆµµã£¨bit = 0£© */
+    uint16_t f1_hz;             /* ¸ßÆµµã£¨bit = 1£© */
+    uint32_t f0_lo_ticks;       /* f0 +10Hz ¶ÔÓ¦µÄ°ëÖÜÆÚ tick£¨ÏÂ½ç£© */
+    uint32_t f0_hi_ticks;       /* f0 -10Hz ¶ÔÓ¦µÄ°ëÖÜÆÚ tick£¨ÉÏ½ç£© */
+    uint32_t f1_lo_ticks;       /* f1 +10Hz ¶ÔÓ¦µÄ°ëÖÜÆÚ tick£¨ÏÂ½ç£© */
+    uint32_t f1_hi_ticks;       /* f1 -10Hz ¶ÔÓ¦µÄ°ëÖÜÆÚ tick£¨ÉÏ½ç£© */
+    bool     enabled;           /* ¸ÃÁ÷Ë®ÏßÊÇ·ñÆôÓÃ£¨½¨Á´ÆÚ¿ÉÄÜÖ»Ëø¶¨Ò»²àÆµ¶Ô£© */
+
+    /* Ê±¼ä´°¿Ú½âµ÷£¨»ùÓÚ bit_period_ms + ÆµÂÊÇĞ»»Í¬²½£¬Ã¿Á÷Ë®Ïß¶ÀÁ¢£© */
+    uint32_t window_start_tick;  /* µ±Ç°´°¿ÚÆğµã£¨HAL_GetTick ¼æÈİÊ±¼ä´Á£© */
+    freq_id_t window_current_freq;  /* µ±Ç°´°¿ÚÖ÷µ¼ÆµÂÊ£¨ÓÃÓÚÇĞ»»¼ì²â£© */
+    uint16_t window_stable_count;   /* µ±Ç°ÆµÂÊÁ¬ĞøÎÈ¶¨µÄÖÜÆÚÊı */
+    uint8_t  window_bit_pushed;     /* µ±Ç°´°¿ÚÊÇ·ñÒÑ push bit£¨·ÀÖØ¸´£© */
+
+    /* bit Á÷»º³å£¨ÎïÀí²ãÖ°Ôğ£ºÖ»Êä³ö bit£¬²»½âÎöÖ¡£¬Ã¿Á÷Ë®Ïß¶ÀÁ¢£© */
+    uint8_t  bit_buf[DEMOD_BIT_BUF_SIZE];  /* bit Á÷»º³å */
+    uint16_t bit_count;                     /* µ±Ç°ÀÛ»ıµÄ bit ÊıÁ¿ */
+    uint16_t consumed_bits;                 /* ÒÑ drain Êä³ö¸øÉÏ²ãµÄ bit Êı£¨ÔöÁ¿ÓÎ±ê£© */
+} demod_pipe_t;
 
 typedef struct {
     bsw_bfsk_demod_state_t state;
-    
-    /* é¢‘ç‡é…ç½®ï¼ˆä» app_node_fsm æ³¨å…¥ï¼‰ */
-    uint16_t f0_hz;              /* ä½é¢‘ç‚¹ï¼ˆbit = 0ï¼‰ */
-    uint16_t f1_hz;              /* é«˜é¢‘ç‚¹ï¼ˆbit = 1ï¼‰ */
-    uint32_t f0_half_period_ticks;  /* f0 åŠå‘¨æœŸæ ‡ç§° tick æ•° */
-    uint32_t f1_half_period_ticks;  /* f1 åŠå‘¨æœŸæ ‡ç§° tick æ•° */
-    uint32_t tolerance_ticks;       /* å®¹å·®çª—å£ï¼ˆtickï¼‰ */
-    
-    /* è¾¹æ²¿æ•è·çŠ¶æ€æœº */
+
+    /* ±ßÑØ²¶»ñ×´Ì¬»ú£¨¹²Ïí£ºÖ»ÓĞÒ»Â·±È½ÏÆ÷ + TIM1£¬ÖÜÆÚÖ»²âÒ»´Î£© */
     edge_state_t edge_state;
-    uint32_t t_rise1;            /* ç¬¬ä¸€ä¸ªä¸Šå‡æ²¿æ—¶åˆ» */
-    uint32_t t_fall;             /* ä¸‹é™æ²¿æ—¶åˆ» */
-    uint32_t t_rise2;            /* ç¬¬äºŒä¸ªä¸Šå‡æ²¿æ—¶åˆ» */
-    
-    /* æ—¶é—´çª—å£è§£è°ƒï¼ˆåŸºäº bit_period_ms + é¢‘ç‡åˆ‡æ¢åŒæ­¥ï¼‰ */
-    uint32_t bit_period_ms;      /* æ¯ä¸ª bit æŒç»­æ—¶é—´ï¼ˆåè®®å±‚é…ç½®ï¼‰ */
-    uint32_t window_start_tick;  /* å½“å‰çª—å£èµ·ç‚¹ï¼ˆHAL_GetTickï¼‰ */
-    freq_id_t window_current_freq;  /* å½“å‰çª—å£ä¸»å¯¼é¢‘ç‡ï¼ˆç”¨äºåˆ‡æ¢æ£€æµ‹ï¼‰ */
-    uint16_t window_stable_count;   /* å½“å‰é¢‘ç‡è¿ç»­ç¨³å®šçš„å‘¨æœŸæ•° */
-    uint8_t  window_bit_pushed;     /* å½“å‰çª—å£æ˜¯å¦å·² push bitï¼ˆé˜²é‡å¤ï¼‰ */
-    
-    /* bit æµç¼“å†²ï¼ˆç‰©ç†å±‚èŒè´£ï¼šåªè¾“å‡º bitï¼Œä¸è§£æå¸§ï¼‰ */
-    uint8_t  bit_buf[DEMOD_BIT_BUF_SIZE];  /* bit æµç¼“å†² */
-    uint16_t bit_count;                     /* å½“å‰ç´¯ç§¯çš„ bit æ•°é‡ */
-    uint16_t consumed_bits;                 /* å·² drain è¾“å‡ºç»™ä¸Šå±‚çš„ bit æ•°ï¼ˆå¢é‡æ¸¸æ ‡ï¼‰ */
-    
-    /* è¶…æ—¶/é™é»˜ç®¡ç† */
-    uint32_t timeout_ms;         /* ç¼“å­˜ä¸Šå±‚ç›‘å¬è¶…æ—¶ï¼ˆmsï¼‰ï¼Œä¾›å†·å´é‡å¼€å¤ç”¨ */
-    uint32_t timeout_tick;       /* è¶…æ—¶é˜ˆå€¼ï¼ˆmsï¼‰ */
-    uint32_t last_edge_tick;     /* æœ€è¿‘ä¸€æ¬¡ TIM1 è·³å˜æ—¶åˆ»ï¼ˆmsï¼‰ï¼Œä¾›è½½æ³¢é™é»˜åˆ¤å®šé‡‡é›†ç»“æŸ */
-    uint32_t off_retry_deadline; /* é™é»˜å…³é—­åå†·å´åˆ°æœŸæ—¶åˆ»ï¼ˆmsï¼‰ï¼Œåˆ°ç‚¹è‡ªåŠ¨é‡å¼€ */
+    uint32_t t_rise1;            /* µÚÒ»¸öÉÏÉıÑØÊ±¿Ì */
+    uint32_t t_fall;             /* ÏÂ½µÑØÊ±¿Ì */
+    uint32_t t_rise2;            /* µÚ¶ş¸öÉÏÉıÑØÊ±¿Ì */
+
+    /* ½âµ÷Á÷Ë®Ïß£¨¹²Ïí²âÁ¿£¬¸÷×Ô¶ÀÁ¢·ÖÀà/´°¿Ú/³ÉÖ¡£© */
+    demod_pipe_t pipe[DEMOD_PIPE_COUNT];
+
+    /* Ê±¼ä´°¿Ú½âµ÷£¨¹²Ïí£ºĞ­Òé²ãÍ³Ò» bit_period£© */
+    uint32_t bit_period_ms;      /* Ã¿¸ö bit ³ÖĞøÊ±¼ä£¨Ğ­Òé²ãÅäÖÃ£© */
+
+    /* ³¬Ê±/¾²Ä¬¹ÜÀí£¨¹²Ïí£© */
+    uint32_t timeout_ms;         /* »º´æÉÏ²ã¼àÌı³¬Ê±£¨ms£©£¬¹©ÀäÈ´ÖØ¿ª¸´ÓÃ */
+    uint32_t timeout_tick;       /* ³¬Ê±ãĞÖµ£¨ms£© */
+    uint32_t last_edge_tick;     /* ×î½üÒ»´Î TIM1 Ìø±äÊ±¿Ì£¨ms£©£¬¹©ÔØ²¨¾²Ä¬ÅĞ¶¨²É¼¯½áÊø */
+    uint32_t off_retry_deadline; /* ¾²Ä¬¹Ø±ÕºóÀäÈ´µ½ÆÚÊ±¿Ì£¨ms£©£¬µ½µã×Ô¶¯ÖØ¿ª */
 } demod_ctx_t;
 
-static demod_ctx_t s_ctx;  /* å…¨å±€é™æ€å˜é‡è‡ªåŠ¨é›¶åˆå§‹åŒ– */
+static demod_ctx_t s_ctx;  /* È«¾Ö¾²Ì¬±äÁ¿×Ô¶¯Áã³õÊ¼»¯ */
 
-/* ========== å†…éƒ¨è¾…åŠ©å‡½æ•°ï¼ˆå‰å‘å£°æ˜ï¼‰ ========== */
-static void _push_bit(uint8_t bit);
-static void _reset_bit_buffer(uint32_t now_tick);
-static void _process_freq_result(freq_id_t freq, uint32_t now_tick);
+/* ========== ÄÚ²¿¸¨Öúº¯Êı£¨Ç°ÏòÉùÃ÷£© ========== */
+static void _reset_pipe(demod_pipe_t *pipe, uint32_t now_tick);
+static void _reset_all(uint32_t now_tick);
+static void _push_bit(demod_pipe_t *pipe, uint8_t bit);
+static freq_id_t _classify_freq(const demod_pipe_t *pipe, uint32_t half_period);
+static void _compute_pipe_bounds(demod_pipe_t *pipe);
+static void _process_freq_result(demod_pipe_t *pipe, freq_id_t freq, uint32_t now_tick);
 static void _launch(uint32_t now_tick);
 #if !DEMOD_ALWAYS_ON
 static void _demod_enter_off(uint32_t now_tick);
 #endif
 
-/* ========== å†…éƒ¨è¾…åŠ©å‡½æ•°ï¼ˆå®ç°ï¼‰ ========== */
+/* ========== ÄÚ²¿¸¨Öúº¯Êı£¨ÊµÏÖ£© ========== */
 
 /**
- * @brief   å¤ä½ bit ç¼“å†²åŒºï¼ˆæ£€æµ‹åˆ°å¼‚å¸¸é¢‘ç‡æ—¶è°ƒç”¨ï¼‰
- * @param   now_tick å½“å‰ç³»ç»Ÿæ—¶åˆ»ï¼ˆmsï¼‰
- * 
- * @rationale: ä¸ºä»€ä¹ˆæ¥æ”¶æ—¶é—´å‚æ•°è€Œéå†…éƒ¨è·å–
- * - ISR ä¸­ç¦æ­¢è°ƒç”¨ HAL_GetTick()ï¼ˆä¸ FreeRTOS SysTick å†²çªï¼‰
- * - æ—¶é—´ç”±è°ƒç”¨è€…ï¼ˆISR æˆ–ä»»åŠ¡ï¼‰è·å–åä¼ å…¥
+ * @brief   ¸´Î»µ¥ÌõÁ÷Ë®ÏßµÄ´°¿ÚÓë bit »º³å£¨¼ì²âµ½Òì³£ÆµÂÊÊ±µ÷ÓÃ£©
+ * @param   pipe     Ä¿±êÁ÷Ë®Ïß
+ * @param   now_tick µ±Ç°ÏµÍ³Ê±¿Ì£¨ms£©
+ *
+ * @rationale: Ö»¸´Î»±¾Á÷Ë®Ïß£¬²»Ó°Ïì±ßÑØ²âÁ¿ÓëÆäËûÁ÷Ë®Ïß£»
+ *             ÆµÂÊ UNKNOWN Ö»ËµÃ÷¸ÃÆµ¶ÔÃ»ÃüÖĞ£¬ÁíÒ»Æµ¶Ô¿ÉÄÜÈÔÈ»ÓĞĞ§¡£
  */
-static void _reset_bit_buffer(uint32_t now_tick)
+static void _reset_pipe(demod_pipe_t *pipe, uint32_t now_tick)
 {
-    s_ctx.edge_state = EDGE_WAIT_RISE1;  /* å¤ä½è¾¹æ²¿çŠ¶æ€æœº */
-    s_ctx.window_start_tick = now_tick;
-    s_ctx.window_current_freq = FREQ_UNKNOWN;
-    s_ctx.window_stable_count = 0;
-    s_ctx.window_bit_pushed = 0;
-    
-    /* æ¸…ç©º bit ç¼“å†²åŒº */
-    s_ctx.bit_count = 0;
-    s_ctx.consumed_bits = 0;
+    pipe->window_start_tick = now_tick;
+    pipe->window_current_freq = FREQ_UNKNOWN;
+    pipe->window_stable_count = 0;
+    pipe->window_bit_pushed = 0;
+
+    /* Çå¿Õ bit ÓÎ±ê£¨Êı¾İ¿¿¸²¸Ç£¬²» memset£© */
+    pipe->bit_count = 0;
+    pipe->consumed_bits = 0;
 }
 
 /**
- * @brief   å¤„ç†å•ä¸ªå‘¨æœŸçš„é¢‘ç‡åˆ¤å®šç»“æœï¼ˆæ—¶é—´çª—å£ç´¯ç§¯ + é¢‘ç‡åˆ‡æ¢åŒæ­¥ï¼‰
- * @param   freq     æœ¬å‘¨æœŸè¯†åˆ«å‡ºçš„é¢‘ç‡ (FREQ_IS_F0 / FREQ_IS_F1 / FREQ_UNKNOWN)
- * @param   now_tick å½“å‰ç³»ç»Ÿæ—¶åˆ»ï¼ˆmsï¼‰
- * 
- * @note    åŒé‡ä¿åº•æœºåˆ¶ï¼ˆè§£å†³æ—¶åºå¯¹é½é—®é¢˜ï¼‰ï¼š
- *          
- *          æœºåˆ¶ 1ï¼š40ms æ—¶é—´çª—å£åˆ°æœŸ
- *            - çª—å£å†…æŒç»­ â‰¥25ms åŒä¸€é¢‘ç‡ â†’ push bit
- *            - é‡ç½®çª—å£ï¼Œç»§ç»­ä¸‹ä¸€ä¸ª bit
- *          
- *          æœºåˆ¶ 2ï¼šé¢‘ç‡åˆ‡æ¢æ£€æµ‹ï¼ˆæ—¶åºåŒæ­¥è§¦å‘å™¨ï¼‰
- *            - æ£€æµ‹åˆ°é¢‘ç‡ä» f0â†’f1 æˆ– f1â†’f0
- *            - è¯´æ˜å‰é¢çš„çª—å£èµ·ç‚¹åç§»äº†ï¼ˆæ³¢å½¢æ—©åˆ°äº†ï¼‰
- *            - ç«‹å³ï¼š
- *              1) å¦‚æœå‰é¢é¢‘ç‡æŒç»­ â‰¥25ms â†’ push è¯¥ bit
- *              2) é‡ç½®çª—å£èµ·ç‚¹ä¸ºå½“å‰æ—¶åˆ»ï¼ˆé‡æ–°å¯¹é½ï¼‰
- *              3) å¼€å§‹æ–°é¢‘ç‡çš„è®¡æ—¶
- *          
- *          ä¸ºä»€ä¹ˆç”¨æ—¶é—´è€Œä¸æ˜¯å‘¨æœŸæ•°ï¼Ÿ
- *            - f0 = 125Hzï¼š1 å‘¨æœŸ = 8msï¼Œ3 å‘¨æœŸ = 24ms âœ“
- *            - f1 = 1025Hzï¼š1 å‘¨æœŸ = 1msï¼Œ3 å‘¨æœŸ = 3ms âŒï¼ˆå¤ªçŸ­ï¼ï¼‰
- *            - ä½¿ç”¨ç»Ÿä¸€çš„æ—¶é—´é—¨æ§›ï¼ˆ25msï¼‰æ›´å¯é ã€æ›´ç®€æ´
- *          
- *          ç¤ºä¾‹ï¼ˆæ³¢å½¢å·²æ¥ 10ms æ‰å¯åŠ¨ï¼‰ï¼š
- *            [0-10ms]: f0 æ³¢å½¢ï¼ˆæœªæ•è·ï¼‰
- *            [10ms]: å¯åŠ¨ï¼Œwindow_start = 10ms
- *            [10-40ms]: æŒç»­æ•è· f0ï¼Œduration = 30ms â‰¥ 25ms âœ“
- *            [40ms]: æ£€æµ‹åˆ° f1ï¼ˆé¢‘ç‡åˆ‡æ¢ï¼ï¼‰
- *              â†’ push bit=0ï¼ˆå‰é¢çš„ f0ï¼ŒæŒç»­äº† 30msï¼‰
- *              â†’ window_start = 40msï¼ˆé‡æ–°å¯¹é½ï¼‰
- *              â†’ å¼€å§‹æ–°çš„ f1 è®¡æ—¶
- *            [40-80ms]: æŒç»­æ•è· f1ï¼Œduration = 40ms â‰¥ 25ms âœ“
- *            [80ms]: çª—å£åˆ°æœŸï¼ˆ40msï¼‰
- *              â†’ push bit=1
- *            
- *          å¯¹é½æˆåŠŸï¼åç»­æ—¶åºæ­£ç¡®ã€‚
- * 
- * @rationale: ä¸ºä»€ä¹ˆæ¥æ”¶æ—¶é—´å‚æ•°è€Œéå†…éƒ¨è·å–
- * - ISR ä¸­ç¦æ­¢è°ƒç”¨ HAL_GetTick()ï¼ˆä¸ FreeRTOS SysTick å†²çªï¼‰
- * - æ—¶é—´ç”±è°ƒç”¨è€…ï¼ˆISRï¼‰ä» xTaskGetTickCountFromISR() è·å–
- * - ç¡®ä¿ä¸åº”ç”¨å±‚æ—¶é—´æˆ³æ¥æºä¸€è‡´
+ * @brief   ¸´Î»¹²Ïí±ßÑØ×´Ì¬ + ËùÓĞÁ÷Ë®Ïß£¨Æô¶¯ / ¾²Ä¬¹Ø±Õ / stop Ê±µ÷ÓÃ£©
+ * @param   now_tick µ±Ç°ÏµÍ³Ê±¿Ì£¨ms£©
  */
-static void _process_freq_result(freq_id_t freq, uint32_t now_tick)
+static void _reset_all(uint32_t now_tick)
+{
+    s_ctx.edge_state = EDGE_WAIT_RISE1;
+
+    for (uint8_t i = 0; i < DEMOD_PIPE_COUNT; ++i)
+    {
+        _reset_pipe(&s_ctx.pipe[i], now_tick);
+    }
+}
+
+/**
+ * @brief   ÒÀ¾İ¹Ì¶¨ ¡À10Hz Èİ²î£¬°ÑÊµ²â°ëÖÜÆÚ·Öµ½ f0 / f1 / Î´Öª
+ * @param   pipe        Ä¿±êÁ÷Ë®Ïß£¨È¡Æä f0/f1 tick ½ç£©
+ * @param   half_period Êµ²â°ëÖÜÆÚ£¨TIM1 tick£©
+ * @return  freq_id_t ·ÖÀà½á¹û
+ */
+static freq_id_t _classify_freq(const demod_pipe_t *pipe, uint32_t half_period)
+{
+    if ((half_period >= pipe->f0_lo_ticks) && (half_period <= pipe->f0_hi_ticks))
+    {
+        return FREQ_IS_F0;
+    }
+    if ((half_period >= pipe->f1_lo_ticks) && (half_period <= pipe->f1_hi_ticks))
+    {
+        return FREQ_IS_F1;
+    }
+    return FREQ_UNKNOWN;
+}
+
+/**
+ * @brief   ¼ÆËãµ¥ÌõÁ÷Ë®ÏßµÄÆµµã°ëÖÜÆÚ tick ÉÏ/ÏÂ½ç£¨¹Ì¶¨ ¡À10Hz£©
+ * @param   pipe Ä¿±êÁ÷Ë®Ïß£¨Ğ´Èë f0/f1 µÄ lo/hi tick ½ç£©
+ *
+ * @details half_period_tick(f) = 5_000_000 / f£»
+ *          ÆµÂÊÉÏÆ« 10Hz ¡ú tick ±äĞ¡£¨lo£©£¬ÏÂÆ« 10Hz ¡ú tick ±ä´ó£¨hi£©¡£
+ *          ¹Ê´°¿ÚÎª [scale/(f+10), scale/(f-10)]¡£
+ */
+static void _compute_pipe_bounds(demod_pipe_t *pipe)
+{
+    uint32_t f0 = (uint32_t)pipe->f0_hz;
+    uint32_t f1 = (uint32_t)pipe->f1_hz;
+
+    pipe->f0_lo_ticks = DEMOD_HALF_PERIOD_SCALE / (f0 + DEMOD_FREQ_TOL_HZ);
+    pipe->f0_hi_ticks = DEMOD_HALF_PERIOD_SCALE / (f0 - DEMOD_FREQ_TOL_HZ);
+    pipe->f1_lo_ticks = DEMOD_HALF_PERIOD_SCALE / (f1 + DEMOD_FREQ_TOL_HZ);
+    pipe->f1_hi_ticks = DEMOD_HALF_PERIOD_SCALE / (f1 - DEMOD_FREQ_TOL_HZ);
+}
+
+/**
+ * @brief   ´¦Àíµ¥¸öÖÜÆÚµÄÆµÂÊÅĞ¶¨½á¹û£¨Ê±¼ä´°¿ÚÀÛ»ı + ÆµÂÊÇĞ»»Í¬²½£©
+ * @param   pipe     Ä¿±êÁ÷Ë®Ïß
+ * @param   freq     ±¾ÖÜÆÚÊ¶±ğ³öµÄÆµÂÊ (FREQ_IS_F0 / FREQ_IS_F1 / FREQ_UNKNOWN)
+ * @param   now_tick µ±Ç°ÏµÍ³Ê±¿Ì£¨ms£©
+ *
+ * @note    Ë«ÖØ±£µ×»úÖÆ£¨½â¾öÊ±Ğò¶ÔÆëÎÊÌâ£©£º
+ *
+ *          »úÖÆ 1£º40ms Ê±¼ä´°¿Úµ½ÆÚ
+ *            - ´°¿ÚÄÚ³ÖĞø ¡İ25ms Í¬Ò»ÆµÂÊ ¡ú push bit
+ *            - ÖØÖÃ´°¿Ú£¬¼ÌĞøÏÂÒ»¸ö bit
+ *
+ *          »úÖÆ 2£ºÆµÂÊÇĞ»»¼ì²â£¨Ê±ĞòÍ¬²½´¥·¢Æ÷£©
+ *            - ¼ì²âµ½ÆµÂÊ´Ó f0¡úf1 »ò f1¡úf0
+ *            - ËµÃ÷Ç°ÃæµÄ´°¿ÚÆğµãÆ«ÒÆÁË£¨²¨ĞÎÔçµ½ÁË£©
+ *            - Á¢¼´£º
+ *              1) Èç¹ûÇ°ÃæÆµÂÊ³ÖĞø ¡İ25ms ¡ú push ¸Ã bit
+ *              2) ÖØÖÃ´°¿ÚÆğµãÎªµ±Ç°Ê±¿Ì£¨ÖØĞÂ¶ÔÆë£©
+ *              3) ¿ªÊ¼ĞÂÆµÂÊµÄ¼ÆÊ±
+ *
+ * @rationale: ÎªÊ²Ã´½ÓÊÕÊ±¼ä²ÎÊı¶ø·ÇÄÚ²¿»ñÈ¡
+ * - ISR ÖĞ½ûÖ¹µ÷ÓÃ HAL_GetTick()£¨Óë FreeRTOS SysTick ³åÍ»£©
+ * - Ê±¼äÓÉµ÷ÓÃÕß£¨ISR£©´Ó xTaskGetTickCountFromISR() »ñÈ¡
+ */
+static void _process_freq_result(demod_pipe_t *pipe, freq_id_t freq, uint32_t now_tick)
 {
     if (freq == FREQ_UNKNOWN) {
-        /* æ— æ•ˆå‘¨æœŸï¼ˆå¯¹ç§°æ€§æˆ–é¢‘ç‡ä¸åŒ¹é…ï¼‰ â†’ å¤ä½ */
-        _reset_bit_buffer(now_tick);
+        /* ÎŞĞ§ÖÜÆÚ£¨¸ÃÆµ¶ÔÎ´ÃüÖĞ£© ¡ú ¸´Î»±¾Á÷Ë®Ïß */
+        _reset_pipe(pipe, now_tick);
         return;
     }
-    
-    /* ---- æœºåˆ¶ 2ï¼šé¢‘ç‡åˆ‡æ¢æ£€æµ‹ï¼ˆåŒæ­¥è§¦å‘å™¨ï¼‰ ---- */
-    if (s_ctx.window_current_freq != FREQ_UNKNOWN 
-        && s_ctx.window_current_freq != freq) {
-        /* æ£€æµ‹åˆ°é¢‘ç‡åˆ‡æ¢ï¼ */
-        
-        /* è®¡ç®—å‰ä¸€ä¸ªé¢‘ç‡çš„æŒç»­æ—¶é—´ */
-        uint32_t window_elapsed = now_tick - s_ctx.window_start_tick;
-        
-        /* å¦‚æœæŒç»­æ—¶é—´ â‰¥25msï¼Œè¯´æ˜æ˜¯çœŸå® bitï¼Œpush å®ƒ */
+
+    /* ---- »úÖÆ 2£ºÆµÂÊÇĞ»»¼ì²â£¨Í¬²½´¥·¢Æ÷£© ---- */
+    if (pipe->window_current_freq != FREQ_UNKNOWN
+        && pipe->window_current_freq != freq) {
+        /* ¼ì²âµ½ÆµÂÊÇĞ»»£¡ */
+
+        uint32_t window_elapsed = now_tick - pipe->window_start_tick;
+
         if (window_elapsed >= DEMOD_MIN_BIT_DURATION_MS
-            && (s_ctx.window_bit_pushed == 0u)) {
-            uint8_t bit = (s_ctx.window_current_freq == FREQ_IS_F0) ? 0u : 1u;
-            _push_bit(bit);
-            s_ctx.window_bit_pushed = 1u;
+            && (pipe->window_bit_pushed == 0u)) {
+            uint8_t bit = (pipe->window_current_freq == FREQ_IS_F0) ? 0u : 1u;
+            _push_bit(pipe, bit);
+            pipe->window_bit_pushed = 1u;
         }
-        /* else: æŒç»­æ—¶é—´ < 25msï¼Œè¦ä¹ˆæ˜¯å™ªå£°ï¼Œè¦ä¹ˆæ˜¯å¯åŠ¨åç§»çš„å°¾éƒ¨æ®‹ç•™ â†’ ä¸¢å¼ƒ */
-        
-        /* é‡ç½®çª—å£èµ·ç‚¹ï¼ˆé‡æ–°å¯¹é½æ—¶åºï¼‰ */
-        s_ctx.window_start_tick = now_tick;
-        s_ctx.window_current_freq = freq;
-        s_ctx.window_stable_count = 1u;  /* æ–°é¢‘ç‡çš„ç¬¬ä¸€ä¸ªå‘¨æœŸ */
-        s_ctx.window_bit_pushed = 0u;
+
+        pipe->window_start_tick = now_tick;
+        pipe->window_current_freq = freq;
+        pipe->window_stable_count = 1u;
+        pipe->window_bit_pushed = 0u;
         return;
     }
-    
-    /* ---- åŒä¸€é¢‘ç‡è¿ç»­å‡ºç°ï¼Œç´¯ç§¯ç¨³å®šæ€§è®¡æ•° ---- */
-    if (s_ctx.window_current_freq == FREQ_UNKNOWN) {
-        /* çª—å£åˆšå¯åŠ¨ï¼Œè®°å½•ç¬¬ä¸€ä¸ªé¢‘ç‡ */
-        s_ctx.window_current_freq = freq;
-        s_ctx.window_stable_count = 1;
+
+    /* ---- Í¬Ò»ÆµÂÊÁ¬Ğø³öÏÖ£¬ÀÛ»ıÎÈ¶¨ĞÔ¼ÆÊı ---- */
+    if (pipe->window_current_freq == FREQ_UNKNOWN) {
+        pipe->window_current_freq = freq;
+        pipe->window_stable_count = 1;
     } else {
-        /* åŒé¢‘è¿ç»­ï¼Œç´¯åŠ è®¡æ•°ï¼ˆç”¨äºè°ƒè¯•/ç»Ÿè®¡ï¼Œåˆ¤å†³é€»è¾‘åªçœ‹æ—¶é—´ï¼‰ */
-        ++s_ctx.window_stable_count;
+        ++pipe->window_stable_count;
     }
-    
-    /* ---- æœºåˆ¶ 1ï¼š40ms æ—¶é—´çª—å£åˆ°æœŸ ---- */
-    uint32_t window_elapsed = now_tick - s_ctx.window_start_tick;
-    
+
+    /* ---- »úÖÆ 1£º40ms Ê±¼ä´°¿Úµ½ÆÚ ---- */
+    uint32_t window_elapsed = now_tick - pipe->window_start_tick;
+
     if (window_elapsed >= s_ctx.bit_period_ms) {
-        /* çª—å£åˆ°æœŸï¼Œæ£€æŸ¥æŒç»­æ—¶é—´æ˜¯å¦è¾¾æ ‡ */
         if (window_elapsed >= DEMOD_MIN_BIT_DURATION_MS
-            && (s_ctx.window_bit_pushed == 0u)) {
-            uint8_t bit = (s_ctx.window_current_freq == FREQ_IS_F0) ? 0u : 1u;
-            _push_bit(bit);
+            && (pipe->window_bit_pushed == 0u)) {
+            uint8_t bit = (pipe->window_current_freq == FREQ_IS_F0) ? 0u : 1u;
+            _push_bit(pipe, bit);
         }
-        /* else: æŒç»­æ—¶é—´ä¸è¶³ï¼ˆ< 25msï¼‰ï¼Œè¯´æ˜æ˜¯å™ªå£°æˆ–å¯åŠ¨åç§»æ®‹ç•™ â†’ è·³è¿‡ */
-        
-        /* å¼€å§‹æ–°çª—å£ */
-        s_ctx.window_start_tick = now_tick;
-        s_ctx.window_current_freq = freq;  /* ç»§æ‰¿å½“å‰é¢‘ç‡åˆ°æ–°çª—å£ */
-        s_ctx.window_stable_count = 1u;
-        s_ctx.window_bit_pushed = 0u;
+
+        pipe->window_start_tick = now_tick;
+        pipe->window_current_freq = freq;
+        pipe->window_stable_count = 1u;
+        pipe->window_bit_pushed = 0u;
     }
 }
 
 /**
- * @brief   å‘ bit ç¼“å†²åŒºè¿½åŠ ä¸€ä¸ª bitï¼ˆç‰©ç†å±‚èŒè´£ï¼šåªç´¯ç§¯ bit æµï¼‰
- * @param   bit  0 æˆ– 1
+ * @brief   ÏòÖ¸¶¨Á÷Ë®ÏßµÄ bit »º³åÇø×·¼ÓÒ»¸ö bit
+ * @param   pipe Ä¿±êÁ÷Ë®Ïß
+ * @param   bit  0 »ò 1
  */
-static void _push_bit(uint8_t bit)
+static void _push_bit(demod_pipe_t *pipe, uint8_t bit)
 {
-    /* æ£€æŸ¥ç¼“å†²åŒºæ˜¯å¦å·²æ»¡ */
-    if (s_ctx.bit_count >= DEMOD_BIT_BUF_SIZE) {
-        /* ç¼“å†²åŒºæ»¡ï¼Œåœæ­¢æ¥æ”¶ï¼ˆæ ‡è®°ä¸ºé”™è¯¯ï¼‰ */
+    /* ¼ì²é»º³åÇøÊÇ·ñÒÑÂú */
+    if (pipe->bit_count >= DEMOD_BIT_BUF_SIZE) {
+        /* »º³åÇøÂú£¬Í£Ö¹½ÓÊÕ£¨±ê¼ÇÎª´íÎó£© */
         s_ctx.state = BSW_BFSK_DEMOD_DONE_ERR;
         mcal_timer_ic_stop(MCAL_TIMER_TIM1);
         COMPARATOR_CLOSE();
         return;
     }
-    
-    /* ç´¯ç§¯ bit åˆ°ç¼“å†²åŒº */
-    s_ctx.bit_buf[s_ctx.bit_count++] = bit ? 1u : 0u;
+
+    /* ÀÛ»ı bit µ½»º³åÇø */
+    pipe->bit_buf[pipe->bit_count++] = bit ? 1u : 0u;
 }
 
-/* ========== å…¬å…± API å®ç° ========== */
+/* ========== ¹«¹² API ÊµÏÖ ========== */
 
 bsw_bfsk_demod_ret_t bsw_bfsk_demod_init(void)
 {
@@ -268,42 +320,68 @@ bsw_bfsk_demod_ret_t bsw_bfsk_demod_init(void)
     return BSW_BFSK_DEMOD_OK;
 }
 
-bsw_bfsk_demod_ret_t bsw_bfsk_demod_start(uint16_t f0_hz,
-                                         uint16_t f1_hz,
+/**
+ * @brief   ÅäÖÃµ¥ÌõÆµµãÁ÷Ë®ÏßµÄÆµ¶ÔÓëÆôÍ£Ì¬
+ * @param   pipe   Ä¿±êÁ÷Ë®Ïß
+ * @param   f0_hz  µÍÆµµã£¨bit 0£©
+ * @param   f1_hz  ¸ßÆµµã£¨bit 1£©
+ * @return  true = Æµ¶ÔÒÑËø¶¨²¢Ğ´Èë£¬false = Æµ¶ÔÎ´Ëø¶¨£¨¸Ã²à½ûÓÃ£©
+ *
+ * @note    f0/f1 ÈÎÒ»Îª 0£¨DEMOD_FREQ_NOT_LOCKED£©¼´ÊÓÎªÎ´Ëø¶¨£¬½ûÓÃ¸ÃÁ÷Ë®Ïß£»
+ *          ·ñÔòÇ¿ÖÆ f0 < f1 ºóĞ´Èë²¢ÖÃ enabled=true¡£f0 == f1 Ò²ÊÓÎªÎŞĞ§²¢½ûÓÃ¡£
+ */
+static bool _config_pipe(demod_pipe_t *pipe, uint16_t f0_hz, uint16_t f1_hz)
+{
+    if ((f0_hz == DEMOD_FREQ_NOT_LOCKED) || (f1_hz == DEMOD_FREQ_NOT_LOCKED)) {
+        pipe->enabled = false;
+        return false;
+    }
+    if (f0_hz == f1_hz) {
+        /* Æµµã²»ÄÜÏàÍ¬£¬·ñÔòÎŞ·¨Çø·Ö bit 0/1 */
+        pipe->enabled = false;
+        return false;
+    }
+    if (f0_hz > f1_hz) {
+        /* Ç¿ÖÆ f0 < f1£¨Ğ­ÒéÔ¼¶¨£ºf0 µÍÆµ = bit 0£¬f1 ¸ßÆµ = bit 1£© */
+        uint16_t tmp = f0_hz;
+        f0_hz = f1_hz;
+        f1_hz = tmp;
+    }
+    pipe->f0_hz = f0_hz;
+    pipe->f1_hz = f1_hz;
+    pipe->enabled = true;
+    return true;
+}
+
+bsw_bfsk_demod_ret_t bsw_bfsk_demod_start(uint16_t f0_a_hz,
+                                         uint16_t f1_a_hz,
+                                         uint16_t f0_b_hz,
+                                         uint16_t f1_b_hz,
                                          uint32_t bit_period_ms,
                                          uint32_t timeout_ms,
                                          uint8_t local_addr,
                                          uint32_t now_tick)
 {
-    (void)local_addr;  /* åœ°å€è¿‡æ»¤ç”±åè®®å±‚è´Ÿè´£ï¼Œç‰©ç†å±‚ä¸ä½¿ç”¨ */
-
-    /* å‚æ•°åˆæ³•æ€§æ£€æŸ¥ï¼ˆä»…æœ€åŸºæœ¬é¡¹ï¼‰ */
-    if ((f0_hz == DEMOD_FREQ_NOT_LOCKED) || (f1_hz == DEMOD_FREQ_NOT_LOCKED)) {
-        return BSW_BFSK_DEMOD_ERR_PARAM;
-    }
-    if (f0_hz == f1_hz) {
-        /* é¢‘ç‚¹ä¸èƒ½ç›¸åŒï¼Œå¦åˆ™æ— æ³•åŒºåˆ† bit 0/1 */
-        return BSW_BFSK_DEMOD_ERR_PARAM;
-    }
-    if (f0_hz > f1_hz) {
-        /* å¼ºåˆ¶ f0 < f1ï¼ˆåè®®çº¦å®šï¼šf0 ä½é¢‘ = bit 0ï¼Œf1 é«˜é¢‘ = bit 1ï¼‰ */
-        uint16_t tmp = f0_hz;
-        f0_hz = f1_hz;
-        f1_hz = tmp;
-    }
-    if (bit_period_ms == DEMOD_FREQ_NOT_LOCKED) {
-        return BSW_BFSK_DEMOD_ERR_PARAM;
-    }
-    /* æ³¨ï¼šf0/f1 æœ€å°é—´è·ç”± app_node_fsm._select_freq_pair() ä¿è¯ â‰¥ 150 Hzï¼Œ
-     * è§£è°ƒå™¨ä¸å†é‡å¤æ ¡éªŒ */
+    (void)local_addr;  /* µØÖ·¹ıÂËÓÉĞ­Òé²ã¸ºÔğ£¬ÎïÀí²ã²»Ê¹ÓÃ */
 
     if (s_ctx.state != BSW_BFSK_DEMOD_IDLE) {
         return BSW_BFSK_DEMOD_ERR_STATE;
     }
+    if (bit_period_ms == DEMOD_FREQ_NOT_LOCKED) {
+        return BSW_BFSK_DEMOD_ERR_PARAM;
+    }
 
-    /* ç¼“å­˜å‚æ•°ï¼ˆä¾›é™é»˜å†·å´åè‡ªåŠ¨é‡å¼€å¤ç”¨ï¼‰ */
-    s_ctx.f0_hz = f0_hz;
-    s_ctx.f1_hz = f1_hz;
+    /* Á½ÌõÆµµãÁ÷Ë®Ïß¸÷×Ô¶ÀÁ¢ÅäÖÃ£ºÈÎÒ»²àÆµ¶ÔÎ´Ëø¶¨Ôò¸Ã²à½ûÓÃ£¨enabled=false£©£¬
+     * ÖÁÉÙÒ»²àËø¶¨²ÅËãÓĞĞ§Æô¶¯£¬·ñÔò½âµ÷Æ÷ÎŞ´Óµ÷Ğ³¡£
+     * ×¢£ºf0/f1 ×îĞ¡¼ä¾àÓÉ app_scan_listen._select_freq_pair() ±£Ö¤ ¡İ 150Hz£¬
+     *     ½âµ÷Æ÷²»ÔÙÖØ¸´Ğ£Ñé¡£ */
+    bool a_locked = _config_pipe(&s_ctx.pipe[0], f0_a_hz, f1_a_hz);
+    bool b_locked = _config_pipe(&s_ctx.pipe[1], f0_b_hz, f1_b_hz);
+    if (!a_locked && !b_locked) {
+        return BSW_BFSK_DEMOD_ERR_PARAM;
+    }
+
+    /* ¹²ÏíÊ±¼ä²ÎÊı */
     s_ctx.bit_period_ms = bit_period_ms;
     s_ctx.timeout_ms = timeout_ms;
 
@@ -312,41 +390,35 @@ bsw_bfsk_demod_ret_t bsw_bfsk_demod_start(uint16_t f0_hz,
 }
 
 /**
- * @brief   ç”¨å·²ç¼“å­˜å‚æ•°çœŸæ­£å¯åŠ¨ç¡¬ä»¶é‡‡æ ·å¹¶è¿›å…¥ RUNNING
- * @param   now_tick å½“å‰ç³»ç»Ÿæ—¶åˆ»ï¼ˆmsï¼‰ï¼Œæ¥è‡ª xTaskGetTickCount()
+ * @brief   ÓÃÒÑ»º´æ²ÎÊıÕæÕıÆô¶¯Ó²¼ş²ÉÑù²¢½øÈë RUNNING
+ * @param   now_tick µ±Ç°ÏµÍ³Ê±¿Ì£¨ms£©£¬À´×Ô xTaskGetTickCount()
  *
- * @note    ä¾› bsw_bfsk_demod_start() ä¸é™é»˜å†·å´é‡å¼€å…±ç”¨
+ * @note    ¹© bsw_bfsk_demod_start() Óë¾²Ä¬ÀäÈ´ÖØ¿ª¹²ÓÃ
  */
 static void _launch(uint32_t now_tick)
 {
-    /* è®¡ç®—åŠå‘¨æœŸæ ‡ç§°å€¼ï¼ˆTIM1 tick @ 10MHzï¼‰ï¼š
-     *   T = 1/fï¼ŒåŠå‘¨æœŸ = T/2 = 1/(2f)
-     *   tick æ•° = (TIM1_CLK / 2) / f_hz
-     */
-    s_ctx.f0_half_period_ticks = (DEMOD_TIM1_CLK_HZ / 2) / s_ctx.f0_hz;
-    s_ctx.f1_half_period_ticks = (DEMOD_TIM1_CLK_HZ / 2) / s_ctx.f1_hz;
+    /* ¼ÆËãÃ¿ÌõÆôÓÃÁ÷Ë®ÏßµÄÆµµã°ëÖÜÆÚ tick ÉÏ/ÏÂ½ç£¨¹Ì¶¨ ¡À10Hz£© */
+    for (uint8_t i = 0; i < DEMOD_PIPE_COUNT; ++i)
+    {
+        if (s_ctx.pipe[i].enabled)
+        {
+            _compute_pipe_bounds(&s_ctx.pipe[i]);
+        }
+    }
 
-    /* å®¹å·®çª—å£ï¼šå–ä¸¤ä¸ªåŠå‘¨æœŸä¸­è¾ƒå°çš„é‚£ä¸ª Ã— 30%ï¼ˆç”¨è¾ƒå°çš„å®¹å·®æ›´ä¸¥æ ¼ï¼Œ
-     * é˜²æ­¢é¢‘ç‡è¿‡è¿‘æ—¶è¯¯åˆ¤ï¼‰ã€‚ä½†åè®®è§„å®šæœ€å°é—´è· 150 Hzï¼Œæ­¤å®¹å·®å·²è¿œå°äºé—´è·ã€‚
-     * æ­¤å¤„å–è¾ƒå°åŠå‘¨æœŸ Ã— 30% ä»¥ç¡®ä¿åˆ¤æ®ç¨³å¥ã€‚ */
-    uint32_t min_half_period = (s_ctx.f0_half_period_ticks < s_ctx.f1_half_period_ticks)
-                               ? s_ctx.f0_half_period_ticks
-                               : s_ctx.f1_half_period_ticks;
-    s_ctx.tolerance_ticks = (min_half_period * 30U) / 100U;
+    /* ¸´Î»±ßÑØ×´Ì¬ + ËùÓĞÁ÷Ë®Ïß */
+    _reset_all(now_tick);
 
-    /* æ¸…ç©º bit ç¼“å†² */
-    _reset_bit_buffer(now_tick);
-
-    /* åˆå§‹åŒ–é™é»˜åˆ¤å®šåŸºå‡†ï¼šå¯åŠ¨æ—¶å°šæ— è·³å˜ï¼Œä»¥å½“å‰æ—¶åˆ»ä¸ºåŸºå‡† */
+    /* ³õÊ¼»¯¾²Ä¬ÅĞ¶¨»ù×¼£ºÆô¶¯Ê±ÉĞÎŞÌø±ä£¬ÒÔµ±Ç°Ê±¿ÌÎª»ù×¼ */
     s_ctx.last_edge_tick = now_tick;
 
-    /* è®¾ç½®è¶…æ—¶ï¼ˆä½¿ç”¨ä¼ å…¥çš„ now_tickï¼Œä¸è°ƒç”¨ HAL_GetTick()ï¼‰ */
+    /* ÉèÖÃ³¬Ê±£¨Ê¹ÓÃ´«ÈëµÄ now_tick£¬²»µ÷ÓÃ HAL_GetTick()£© */
     s_ctx.timeout_tick = now_tick + s_ctx.timeout_ms;
 
-    /* ä½¿èƒ½æ¯”è¾ƒå™¨ç”µè·¯ï¼ˆæ­£å¼¦æ³¢â†’æ–¹æ³¢è½¬æ¢ï¼‰ */
+    /* Ê¹ÄÜ±È½ÏÆ÷µçÂ·£¨ÕıÏÒ²¨¡ú·½²¨×ª»»£© */
     COMPARATOR_OPEN();
 
-    /* å¯åŠ¨ TIM1 IC */
+    /* Æô¶¯ TIM1 IC */
     mcal_timer_ic_start(MCAL_TIMER_TIM1);
 
     s_ctx.state = BSW_BFSK_DEMOD_RUNNING;
@@ -354,16 +426,16 @@ static void _launch(uint32_t now_tick)
 
 #if !DEMOD_ALWAYS_ON
 /**
- * @brief   è½½æ³¢é™é»˜åˆ¤å®šåå…³é—­è§£è°ƒå™¨ï¼Œè¿›å…¥å†·å´æ€ç­‰å¾…è‡ªåŠ¨é‡å¼€
- * @param   now_tick å½“å‰ç³»ç»Ÿæ—¶åˆ»ï¼ˆmsï¼‰
+ * @brief   ÔØ²¨¾²Ä¬ÅĞ¶¨ºó¹Ø±Õ½âµ÷Æ÷£¬½øÈëÀäÈ´Ì¬µÈ´ı×Ô¶¯ÖØ¿ª
+ * @param   now_tick µ±Ç°ÏµÍ³Ê±¿Ì£¨ms£©
  */
 static void _demod_enter_off(uint32_t now_tick)
 {
     mcal_timer_ic_stop(MCAL_TIMER_TIM1);
     COMPARATOR_CLOSE();
 
-    /* ä¸¢å¼ƒæ®‹ç•™ bitï¼ˆæœªå‡‘æˆå¸§çš„å°¾éƒ¨å™ªå£°ï¼‰ï¼Œé‡å¼€æ—¶ä»å¤´å¼€å§‹ */
-    _reset_bit_buffer(now_tick);
+    /* ¶ªÆú²ĞÁô bit£¨Î´´Õ³ÉÖ¡µÄÎ²²¿ÔëÉù£©£¬ÖØ¿ªÊ±´ÓÍ·¿ªÊ¼ */
+    _reset_all(now_tick);
 
     s_ctx.off_retry_deadline = now_tick + DEMOD_OFF_RETRY_MS;
     s_ctx.state = BSW_BFSK_DEMOD_OFF;
@@ -373,12 +445,12 @@ static void _demod_enter_off(uint32_t now_tick)
 bsw_bfsk_demod_ret_t bsw_bfsk_demod_stop(void)
 {
     mcal_timer_ic_stop(MCAL_TIMER_TIM1);
-    
-    /* å…³é—­æ¯”è¾ƒå™¨ç”µè·¯ï¼ˆèŠ‚çœåŠŸè€—ï¼‰ */
+
+    /* ¹Ø±Õ±È½ÏÆ÷µçÂ·£¨½ÚÊ¡¹¦ºÄ£© */
     COMPARATOR_CLOSE();
-    
-    /* ä¼ é€’è™šæ‹Ÿæ—¶é—´æˆ³ï¼ˆstop ä¸éœ€è¦å®é™…æ—¶é—´ï¼Œåªç”¨äºé‡ç½®ï¼‰ */
-    _reset_bit_buffer(0);
+
+    /* ´«µİĞéÄâÊ±¼ä´Á£¨stop ²»ĞèÒªÊµ¼ÊÊ±¼ä£¬Ö»ÓÃÓÚÖØÖÃ£© */
+    _reset_all(0);
     s_ctx.state = BSW_BFSK_DEMOD_IDLE;
     return BSW_BFSK_DEMOD_OK;
 }
@@ -386,12 +458,12 @@ bsw_bfsk_demod_ret_t bsw_bfsk_demod_stop(void)
 void bsw_bfsk_demod_run(uint32_t now_tick)
 {
 #if DEMOD_ALWAYS_ON
-    /* å¸¸å¼€æ¨¡å¼ï¼šä¸è¿›è¡Œè½½æ³¢é™é»˜æ£€æµ‹ï¼Œä¹Ÿæ— è¶…æ—¶å…œåº•ã€‚
-     * è§£è°ƒå™¨ä¿æŒ RUNNING æŒç»­ç›‘å¬ï¼Œä»…åœ¨åº”ç”¨å±‚ç¦»å¼€ demod å­çŠ¶æ€æ—¶ç”± app è°ƒç”¨ stop å…³é—­ã€‚ */
+    /* ³£¿ªÄ£Ê½£º²»½øĞĞÔØ²¨¾²Ä¬¼ì²â£¬Ò²ÎŞ³¬Ê±¶µµ×¡£
+     * ½âµ÷Æ÷±£³Ö RUNNING ³ÖĞø¼àÌı£¬½öÔÚÓ¦ÓÃ²ãÀë¿ª demod ×Ó×´Ì¬Ê±ÓÉ app µ÷ÓÃ stop ¹Ø±Õ¡£ */
     (void)now_tick;
     return;
 #else
-    /* é™é»˜æ¨¡å¼ï¼šé™é»˜å…³é—­åè¿›å…¥å†·å´æ€ï¼Œåˆ°æœŸè‡ªåŠ¨é‡å¼€ */
+    /* ¾²Ä¬Ä£Ê½£º¾²Ä¬¹Ø±Õºó½øÈëÀäÈ´Ì¬£¬µ½ÆÚ×Ô¶¯ÖØ¿ª */
     if (s_ctx.state == BSW_BFSK_DEMOD_OFF) {
         if ((int32_t)(now_tick - s_ctx.off_retry_deadline) >= 0) {
             _launch(now_tick);
@@ -403,13 +475,13 @@ void bsw_bfsk_demod_run(uint32_t now_tick)
         return;
     }
 
-    /* è½½æ³¢é™é»˜æ£€æµ‹ï¼šè¿ç»­ DEMOD_SILENCE_TIMEOUT_MS æ— è·³å˜ â†’ åˆ¤å®šé‡‡é›†ç»“æŸå¹¶å…³é—­ */
+    /* ÔØ²¨¾²Ä¬¼ì²â£ºÁ¬Ğø DEMOD_SILENCE_TIMEOUT_MS ÎŞÌø±ä ¡ú ÅĞ¶¨²É¼¯½áÊø²¢¹Ø±Õ */
     if ((int32_t)(now_tick - s_ctx.last_edge_tick) >= (int32_t)DEMOD_SILENCE_TIMEOUT_MS) {
         _demod_enter_off(now_tick);
         return;
     }
 
-    /* è¶…æ—¶å…œåº•ï¼šè½½æ³¢æ—¢æœªåœä¹Ÿæœªæ”¶é½ï¼ˆæ˜¯å¦æˆå¸§ç”±ä¸Šå±‚æ® proto çŠ¶æ€å¦è¡Œåˆ¤å®šï¼‰ */
+    /* ³¬Ê±¶µµ×£ºÔØ²¨¼ÈÎ´Í£Ò²Î´ÊÕÆë£¨ÊÇ·ñ³ÉÖ¡ÓÉÉÏ²ã¾İ proto ×´Ì¬ÁíĞĞÅĞ¶¨£© */
     if ((int32_t)(now_tick - s_ctx.timeout_tick) >= 0) {
         mcal_timer_ic_stop(MCAL_TIMER_TIM1);
         COMPARATOR_CLOSE();
@@ -423,153 +495,151 @@ bsw_bfsk_demod_state_t bsw_bfsk_demod_get_state(void)
     return s_ctx.state;
 }
 
-bsw_bfsk_demod_ret_t bsw_bfsk_demod_drain_bits(uint8_t *bit_buf,
+bsw_bfsk_demod_ret_t bsw_bfsk_demod_drain_bits(uint8_t pipe_idx,
+                                               uint8_t *bit_buf,
                                                uint16_t buf_bits,
                                                uint16_t *out_bit_count)
 {
     if ((bit_buf == NULL) || (out_bit_count == NULL)) {
         return BSW_BFSK_DEMOD_ERR_PARAM;
     }
+    if (pipe_idx >= DEMOD_PIPE_COUNT) {
+        return BSW_BFSK_DEMOD_ERR_PARAM;
+    }
     *out_bit_count = 0u;
 
-    /* é€ bit äº¤ä»˜ï¼šè‡ªä¸Šæ¬¡ drain ä»¥æ¥æ–°å¢å¤šå°‘ bit å°±è¾“å‡ºå¤šå°‘ï¼Œä¸å†æŒ‰å­—èŠ‚å¯¹é½ */
-    if (s_ctx.bit_count <= s_ctx.consumed_bits) {
-        return BSW_BFSK_DEMOD_OK;  /* æ— æ–°å¢ bit */
+    /* Ã¿ÌõÁ÷Ë®Ïß¶ÀÁ¢ drain£ºÉÏĞĞ/ÏÂĞĞ¸÷×Ô½»¸¶¸÷×ÔµÄ bit Á÷ */
+    demod_pipe_t *pipe = &s_ctx.pipe[pipe_idx];
+
+    /* Öğ bit ½»¸¶£º×ÔÉÏ´Î drain ÒÔÀ´ĞÂÔö¶àÉÙ bit ¾ÍÊä³ö¶àÉÙ£¬²»ÔÙ°´×Ö½Ú¶ÔÆë */
+    if (pipe->bit_count <= pipe->consumed_bits) {
+        return BSW_BFSK_DEMOD_OK;  /* ÎŞĞÂÔö bit */
     }
 
-    uint16_t new_bits = (uint16_t)(s_ctx.bit_count - s_ctx.consumed_bits);
+    uint16_t new_bits = (uint16_t)(pipe->bit_count - pipe->consumed_bits);
     if (new_bits > buf_bits) {
         new_bits = buf_bits;
     }
 
-    /* bit_buf æ¯ä¸ªå…ƒç´ å­˜ 0/1ï¼ˆå  1 å­—èŠ‚ï¼‰ï¼Œæ•… bit æ•° = å…ƒç´ æ•°ï¼Œç›´æ¥æ•´æ®µæ‹·è´ */
-    memcpy(bit_buf, &s_ctx.bit_buf[s_ctx.consumed_bits], new_bits);
-    s_ctx.consumed_bits += new_bits;
+    /* bit_buf Ã¿¸öÔªËØ´æ 0/1£¨Õ¼ 1 ×Ö½Ú£©£¬¹Ê bit Êı = ÔªËØÊı£¬Ö±½ÓÕû¶Î¿½±´ */
+    memcpy(bit_buf, &pipe->bit_buf[pipe->consumed_bits], new_bits);
+    pipe->consumed_bits += new_bits;
     *out_bit_count = new_bits;
     return BSW_BFSK_DEMOD_OK;
 }
 
-/* ========== TIM1 IC ä¸­æ–­å›è°ƒï¼ˆHAL å±‚ï¼‰ ========== */
+/* ========== TIM1 IC ÖĞ¶Ï»Øµ÷£¨HAL ²ã£© ========== */
 
 /**
- * @brief   HAL TIM1 è¾“å…¥æ•è·ä¸­æ–­å›è°ƒï¼ˆé‡å†™ HAL çš„ __weak å‡½æ•°ï¼‰
- * @param   htim  TIM å¥æŸ„
- * @note    å®Œæ•´å‘¨æœŸéªŒè¯ï¼šæµ‹é«˜åŠå‘¨æœŸ + ä½åŠå‘¨æœŸï¼Œå¯¹ç§°æ€§æ£€æŸ¥
- *          çŠ¶æ€æœºæµç¨‹ï¼š
- *            EDGE_WAIT_RISE1 â†’ CH1ä¸Šå‡æ²¿ â†’ EDGE_WAIT_FALL
- *            EDGE_WAIT_FALL  â†’ CH2ä¸‹é™æ²¿ â†’ EDGE_WAIT_RISE2
- *            EDGE_WAIT_RISE2 â†’ CH1ä¸Šå‡æ²¿ â†’ å®Œæ•´å‘¨æœŸåˆ¤å®š â†’ å›åˆ° EDGE_WAIT_FALL
- * 
- * @important FreeRTOS å…¼å®¹æ€§ï¼š
- *            ä» xTaskGetTickCountFromISR() è·å–æ—¶é—´æˆ³ï¼Œé¿å…è°ƒç”¨ HAL_GetTick()
+ * @brief   HAL TIM1 ÊäÈë²¶»ñÖĞ¶Ï»Øµ÷£¨ÖØĞ´ HAL µÄ __weak º¯Êı£©
+ * @param   htim  TIM ¾ä±ú
+ * @note    ÍêÕûÖÜÆÚÑéÖ¤£º²â¸ß°ëÖÜÆÚ + µÍ°ëÖÜÆÚ£¬¶Ô³ÆĞÔ¼ì²é
+ *          ×´Ì¬»úÁ÷³Ì£º
+ *            EDGE_WAIT_RISE1 ¡ú CH1ÉÏÉıÑØ ¡ú EDGE_WAIT_FALL
+ *            EDGE_WAIT_FALL  ¡ú CH2ÏÂ½µÑØ ¡ú EDGE_WAIT_RISE2
+ *            EDGE_WAIT_RISE2 ¡ú CH1ÉÏÉıÑØ ¡ú ÍêÕûÖÜÆÚÅĞ¶¨ ¡ú »Øµ½ EDGE_WAIT_FALL
+ *
+ * @important FreeRTOS ¼æÈİĞÔ£º
+ *            ´Ó xTaskGetTickCountFromISR() »ñÈ¡Ê±¼ä´Á£¬±ÜÃâµ÷ÓÃ HAL_GetTick()
  */
 void HAL_TIM_IC_CaptureCallback(TIM_HandleTypeDef *htim)
 {
     if (htim->Instance != TIM1) {
         return;
     }
-    
+
     if (s_ctx.state != BSW_BFSK_DEMOD_RUNNING) {
         return;
     }
-    
-    /* è·å–å½“å‰æ—¶é—´æˆ³ï¼ˆISR ä¸Šä¸‹æ–‡ï¼‰ */
+
+    /* »ñÈ¡µ±Ç°Ê±¼ä´Á£¨ISR ÉÏÏÂÎÄ£© */
     uint32_t now_tick = xTaskGetTickCountFromISR();
-    
-    /* ä»»ä½• TIM1 è·³å˜éƒ½ä»£è¡¨è½½æ³¢ä»åœ¨ï¼Œåˆ·æ–°é™é»˜åˆ¤å®šåŸºå‡† */
+
+    /* ÈÎºÎ TIM1 Ìø±ä¶¼´ú±íÔØ²¨ÈÔÔÚ£¬Ë¢ĞÂ¾²Ä¬ÅĞ¶¨»ù×¼ */
     s_ctx.last_edge_tick = now_tick;
-    
-    /* CH1: ä¸Šå‡æ²¿æ•è· */
+
+    /* CH1: ÉÏÉıÑØ²¶»ñ */
     if (htim->Channel == HAL_TIM_ACTIVE_CHANNEL_1) {
         uint32_t ccr1 = HAL_TIM_ReadCapturedValue(htim, TIM_CHANNEL_1);
-        
+
         if (s_ctx.edge_state == EDGE_WAIT_RISE1) {
-            /* ç¬¬ä¸€ä¸ªä¸Šå‡æ²¿ï¼šå‘¨æœŸèµ·ç‚¹ */
+            /* µÚÒ»¸öÉÏÉıÑØ£ºÖÜÆÚÆğµã */
             s_ctx.t_rise1 = ccr1;
             s_ctx.edge_state = EDGE_WAIT_FALL;
         }
         else if (s_ctx.edge_state == EDGE_WAIT_RISE2) {
-            /* ç¬¬äºŒä¸ªä¸Šå‡æ²¿ï¼šå‘¨æœŸç»“æŸï¼Œå¼€å§‹å®Œæ•´å‘¨æœŸéªŒè¯ */
+            /* µÚ¶ş¸öÉÏÉıÑØ£ºÖÜÆÚ½áÊø£¬¿ªÊ¼ÍêÕûÖÜÆÚÑéÖ¤ */
             s_ctx.t_rise2 = ccr1;
-            
-            /* è®¡ç®—é«˜åŠå‘¨æœŸã€ä½åŠå‘¨æœŸã€å®Œæ•´å‘¨æœŸï¼ˆå¤„ç†æº¢å‡ºï¼‰ */
+
+            /* ¼ÆËã¸ß°ëÖÜÆÚ¡¢µÍ°ëÖÜÆÚ¡¢ÍêÕûÖÜÆÚ£¨´¦ÀíÒç³ö£© */
             uint32_t t_high, t_low, t_full;
-            
+
             if (s_ctx.t_fall >= s_ctx.t_rise1) {
                 t_high = s_ctx.t_fall - s_ctx.t_rise1;
             } else {
                 t_high = (DEMOD_ARR_OVERFLOW + s_ctx.t_fall) - s_ctx.t_rise1;
             }
-            
+
             if (s_ctx.t_rise2 >= s_ctx.t_fall) {
                 t_low = s_ctx.t_rise2 - s_ctx.t_fall;
             } else {
                 t_low = (DEMOD_ARR_OVERFLOW + s_ctx.t_rise2) - s_ctx.t_fall;
             }
-            
+
             if (s_ctx.t_rise2 >= s_ctx.t_rise1) {
                 t_full = s_ctx.t_rise2 - s_ctx.t_rise1;
             } else {
                 t_full = (DEMOD_ARR_OVERFLOW + s_ctx.t_rise2) - s_ctx.t_rise1;
             }
-            
-            /* å¯¹ç§°æ€§æ£€æŸ¥ï¼šé«˜åŠå‘¨æœŸå’Œä½åŠå‘¨æœŸå¿…é¡»æ¥è¿‘ */
+
+            /* ¶Ô³ÆĞÔ¼ì²é£º¸ß°ëÖÜÆÚºÍµÍ°ëÖÜÆÚ±ØĞë½Ó½ü */
             int32_t asymmetry = (int32_t)t_high - (int32_t)t_low;
             if (asymmetry < 0) asymmetry = -asymmetry;
-            
-            /* å®¹å·® = å®Œæ•´å‘¨æœŸçš„ 25%ï¼ˆå…è®¸ä¸€å®šæ³¢å½¢ç•¸å˜ï¼‰ */
+
+            /* Èİ²î = ÍêÕûÖÜÆÚµÄ 25%£¨ÔÊĞíÒ»¶¨²¨ĞÎ»û±ä£© */
             uint32_t symmetry_tolerance = t_full / 4;
-            
+
             if ((uint32_t)asymmetry > symmetry_tolerance) {
-                /* æ³¢å½¢ä¸å¯¹ç§°ï¼Œå¯èƒ½æ˜¯å™ªå£°æ¯›åˆº â†’ ä¸¢å¼ƒï¼Œä»ä¸‹é™æ²¿é‡æ–°å¼€å§‹ */
+                /* ²¨ĞÎ²»¶Ô³Æ£¬¿ÉÄÜÊÇÔëÉùÃ«´Ì ¡ú ¶ªÆú£¬´ÓÏÂ½µÑØÖØĞÂ¿ªÊ¼ */
                 s_ctx.edge_state = EDGE_WAIT_FALL;
-                s_ctx.t_rise1 = s_ctx.t_rise2;  /* å½“å‰ä¸Šå‡æ²¿ä½œä¸ºæ–°èµ·ç‚¹ */
+                s_ctx.t_rise1 = s_ctx.t_rise2;  /* µ±Ç°ÉÏÉıÑØ×÷ÎªĞÂÆğµã */
                 return;
             }
-            
-            /* å¯¹ç§°æ€§æ£€æŸ¥é€šè¿‡ï¼Œå¼€å§‹é¢‘ç‡åˆ¤å®šï¼ˆç”¨å®Œæ•´å‘¨æœŸçš„ä¸€åŠï¼‰ */
+
+            /* ¶Ô³ÆĞÔ¼ì²éÍ¨¹ı£¬¿ªÊ¼ÆµÂÊÅĞ¶¨£¨ÓÃÍêÕûÖÜÆÚµÄÒ»°ë£© */
             uint32_t half_period = t_full / 2;
-            
-            int32_t diff_f0 = (int32_t)half_period - (int32_t)s_ctx.f0_half_period_ticks;
-            int32_t diff_f1 = (int32_t)half_period - (int32_t)s_ctx.f1_half_period_ticks;
-            
-            if (diff_f0 < 0) diff_f0 = -diff_f0;
-            if (diff_f1 < 0) diff_f1 = -diff_f1;
-            
-            freq_id_t detected_freq = FREQ_UNKNOWN;
-            
-            if ((uint32_t)diff_f0 <= s_ctx.tolerance_ticks) {
-                detected_freq = FREQ_IS_F0;
+
+            /* Î¹¸øËùÓĞÆôÓÃÁ÷Ë®Ïß£º¸÷×Ô¶ÀÁ¢·ÖÀà + ´°¿Ú»¯ + ÔÜ bit */
+            for (uint8_t i = 0; i < DEMOD_PIPE_COUNT; ++i) {
+                demod_pipe_t *pipe = &s_ctx.pipe[i];
+                if (!pipe->enabled) {
+                    continue;
+                }
+                freq_id_t detected_freq = _classify_freq(pipe, half_period);
+                _process_freq_result(pipe, detected_freq, now_tick);
             }
-            else if ((uint32_t)diff_f1 <= s_ctx.tolerance_ticks) {
-                detected_freq = FREQ_IS_F1;
-            }
-            
-            /* äº¤ç»™æ—¶é—´çª—å£è§£è°ƒé€»è¾‘å¤„ç†ï¼ˆç´¯ç§¯åˆ°å½“å‰çª—å£ï¼Œçª—å£åˆ°æœŸæ—¶å¤šæ•°è¡¨å†³ï¼‰ */
-            /* ä¼ é€’æ—¶é—´æˆ³å‚æ•°ï¼Œé¿å…åœ¨ ISR ä¸­è°ƒç”¨ HAL_GetTick() */
-            _process_freq_result(detected_freq, now_tick);
-            
-            /* ç»§ç»­ä¸‹ä¸€å‘¨æœŸ */
+
+            /* ¼ÌĞøÏÂÒ»ÖÜÆÚ */
             s_ctx.edge_state = EDGE_WAIT_FALL;
             s_ctx.t_rise1 = s_ctx.t_rise2;
         }
     }
-    /* CH2: ä¸‹é™æ²¿æ•è· */
+    /* CH2: ÏÂ½µÑØ²¶»ñ */
     else if (htim->Channel == HAL_TIM_ACTIVE_CHANNEL_2) {
         if (s_ctx.edge_state != EDGE_WAIT_FALL) {
-            return;  /* æ²¡æœ‰å¯¹åº”çš„ä¸Šå‡æ²¿ï¼Œä¸¢å¼ƒ */
+            return;  /* Ã»ÓĞ¶ÔÓ¦µÄÉÏÉıÑØ£¬¶ªÆú */
         }
-        
+
         uint32_t ccr2 = HAL_TIM_ReadCapturedValue(htim, TIM_CHANNEL_2);
         s_ctx.t_fall = ccr2;
-        s_ctx.edge_state = EDGE_WAIT_RISE2;  /* ç­‰å¾…ç¬¬äºŒä¸ªä¸Šå‡æ²¿ */
+        s_ctx.edge_state = EDGE_WAIT_RISE2;  /* µÈ´ıµÚ¶ş¸öÉÏÉıÑØ */
     }
 }
 
-/* ========== å…¼å®¹æ—§æ¥å£ï¼ˆå ä½ï¼‰ ========== */
+/* ========== ¼æÈİ¾É½Ó¿Ú£¨Õ¼Î»£© ========== */
 
 void bsw_bfsk_demod_on_ic_edge(uint32_t tick_us)
 {
-    /* æ­¤å‡½æ•°å·²åºŸå¼ƒï¼Œå®é™…è§£è°ƒé€»è¾‘åœ¨ HAL_TIM_IC_CaptureCallback() ä¸­å®ç° */
+    /* ´Ëº¯ÊıÒÑ·ÏÆú£¬Êµ¼Ê½âµ÷Âß¼­ÔÚ HAL_TIM_IC_CaptureCallback() ÖĞÊµÏÖ */
     (void)tick_us;
 }

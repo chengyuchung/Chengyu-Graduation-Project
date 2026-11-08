@@ -514,11 +514,6 @@ void app_remote_cmd_on_frame(const proto_frame_t *p_frame)
                     (unsigned)((p_frame->payload[0] >> 4) & PROTO_ADDR_NIBBLE_MASK),
                     (unsigned)(p_frame->payload[0] & PROTO_ADDR_NIBBLE_MASK));
         }
-        else
-        {
-            bsw_log("ALARM src=%u msg=%u\r\n",
-                    (unsigned)p_frame->addr.src, (unsigned)p_frame->type_info.msg_num);
-        }
         break;
 
     default:

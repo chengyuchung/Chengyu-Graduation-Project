@@ -153,14 +153,17 @@ typedef enum {
 void app_scan_init(void);
 
 /**
- * @brief 启动主动扫频会话（SCAN 状态入口）
+ * @brief 启动主动扫频会话（SCAN 状态外部入口）
  * @param now_tick 当前时刻（ms）
  *
  * @details
- *  1. 禁用 ADC、停止输入捕获（发送模式不需要接收）
- *  2. 以 now_tick 作为本轮 850ms 会话起点
- *  3. 唤醒 AD9833 并发送第一个频点
- *  4. LED 显示扫频状态
+ *  1. 完整复位重试预算：大循环计数清零，本会话重新获得完整的
+ *     SCAN_MAX_BIG_LOOPS 轮大循环（内部大循环升级不走本接口，
+ *     直接累加计数，避免预算被清零变成无限重试）
+ *  2. 禁用 ADC、停止输入捕获（发送模式不需要接收）
+ *  3. 以 now_tick 作为本轮 850ms 会话起点
+ *  4. 唤醒 AD9833 并发送第一个频点
+ *  5. LED 显示扫频状态
  */
 void app_scan_enter(uint32_t now_tick);
 

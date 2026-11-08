@@ -23,14 +23,14 @@
  *
  * @usage
  *   bsw_bfsk_demod_init();
- *   // ...需要收帧时启动：
- *   bsw_bfsk_demod_start(f0_hz, f1_hz, bit_period_ms, timeout_ms, local_addr, now);
- *   // 主循环中周期驱动，并流式取走新增 bit 喂给协议层：
+ *   // ...需要收帧时启动（任一频对未锁定传 0 禁用该侧）：
+ *   bsw_bfsk_demod_start(uf0, uf1, df0, df1, bit_period_ms, timeout_ms, local_addr, now);
+ *   // 主循环中周期驱动，并流式取走各流水线新增 bit 喂给协议层：
  *   bsw_bfsk_demod_run(now);
  *   uint8_t bits[BSW_BFSK_DEMOD_BIT_BUF_SIZE];
  *   uint16_t n = 0;
- *   bsw_bfsk_demod_drain_bits(bits, sizeof(bits), &n);
- *   if (n) proto_rx_feed_bits(bits, n);   // 帧收齐由 proto 用 TAIL 判定
+ *   bsw_bfsk_demod_drain_bits(0, bits, sizeof(bits), &n);
+ *   if (n) proto_rx_feed_bits(0, bits, n);   // 帧收齐由 proto 用 TAIL 判定
  */
 
 #ifndef BSW_BFSK_DEMOD_H
@@ -89,12 +89,14 @@ typedef enum {
 bsw_bfsk_demod_ret_t bsw_bfsk_demod_init(void);
 
 /**
- * @brief   启动一次 ACK 帧的解调监听
- * @param   f0_hz         当前锁定低频点（Hz）
- * @param   f1_hz         当前锁定高频点（Hz）
+ * @brief   启动一次 BFSK 解调监听（上行/下行两套频对并行解调）
+ * @param   f0_a_hz        频对 A 低频点（Hz，bit=0），未锁定传 0 表示禁用该侧
+ * @param   f1_a_hz        频对 A 高频点（Hz，bit=1）
+ * @param   f0_b_hz        频对 B 低频点（Hz，bit=0），未锁定传 0 表示禁用该侧
+ * @param   f1_b_hz        频对 B 高频点（Hz，bit=1）
  * @param   bit_period_ms 每个 bit 持续时间（ms），协议层统一配置
  * @param   timeout_ms    监听超时（ms，协议 §4.2.3 给出上限）
- * @param   local_addr    本机地址（用于 ADDR 域早期过滤）
+ * @param   local_addr    本机地址（用于 ADDR 域早期过滤，物理层不使用）
  * @param   now_tick      当前系统时刻（ms），来自 xTaskGetTickCount()
  * @retval  BSW_BFSK_DEMOD_OK / ERR_PARAM / ERR_STATE
  *
@@ -102,15 +104,18 @@ bsw_bfsk_demod_ret_t bsw_bfsk_demod_init(void);
  *          2) 清空内部 bit 缓冲
  *          3) 启动超时计时器
  *          4) 状态置 RUNNING
- *          5) 基于时间窗口解调：每个 bit_period_ms 窗口内对所有周期频率多数表决
- *          6) 域级状态机：边解调边过滤（帧头检测 + 地址过滤）
+ *          5) 两套频对各自独立分类/窗口化/攒 bit，谁先成帧由上层仲裁
  * 
  * @details FreeRTOS 兼容性：
  *          接收外部传入的 now_tick 参数，避免内部调用 HAL_GetTick()
- *          调用方示例：bsw_bfsk_demod_start(f0, f1, 40, 500, addr, xTaskGetTickCount());
+ *          调用方示例：bsw_bfsk_demod_start(uf0, uf1, df0, df1, 40, 500,
+ *                          addr, xTaskGetTickCount());
+ *          任一频对未锁定（f0/f1 == 0）即禁用该侧流水线，至少一侧锁定才有效。
  */
-bsw_bfsk_demod_ret_t bsw_bfsk_demod_start(uint16_t f0_hz,
-                                         uint16_t f1_hz,
+bsw_bfsk_demod_ret_t bsw_bfsk_demod_start(uint16_t f0_a_hz,
+                                         uint16_t f1_a_hz,
+                                         uint16_t f0_b_hz,
+                                         uint16_t f1_b_hz,
                                          uint32_t bit_period_ms,
                                          uint32_t timeout_ms,
                                          uint8_t local_addr,
@@ -142,18 +147,20 @@ void bsw_bfsk_demod_run(uint32_t now_tick);
 bsw_bfsk_demod_state_t bsw_bfsk_demod_get_state(void);
 
 /**
- * @brief   流式取走已解调的新增 bit（自上次调用以来的增量，逐 bit 交付）
+ * @brief   流式取走指定流水线已解调的新增 bit（自上次调用以来的增量，逐 bit 交付）
+ * @param   pipe_idx      流水线号（0 = 频对 A，1 = 频对 B，见 DEMOD_PIPE_COUNT）
  * @param[out] bit_buf       输出缓冲（每元素存 0/1）
  * @param      buf_bits      输出缓冲容量（bit 数）
  * @param[out] out_bit_count 实际输出 bit 数（0 ≤ n ≤ buf_bits，逐 bit 增量）
  * @retval  BSW_BFSK_DEMOD_OK           成功（无新增时 out_bit_count == 0）
- *          BSW_BFSK_DEMOD_ERR_PARAM    入参 NULL
+ *          BSW_BFSK_DEMOD_ERR_PARAM    入参 NULL / pipe_idx 越界
  *
  * @note    物理层只负责累加 bit 流；帧是否收齐由协议层 proto_rx_feed_bits 用
  *          HEAD/TAIL 判定。上层在解调 RUNNING 期间周期性 drain 并喂给 proto；
  *          DONE_OK 仅表示“载波静默、采集结束”，不表示帧完整。
  */
-bsw_bfsk_demod_ret_t bsw_bfsk_demod_drain_bits(uint8_t *bit_buf,
+bsw_bfsk_demod_ret_t bsw_bfsk_demod_drain_bits(uint8_t pipe_idx,
+                                               uint8_t *bit_buf,
                                                uint16_t buf_bits,
                                                uint16_t *out_bit_count);
 
