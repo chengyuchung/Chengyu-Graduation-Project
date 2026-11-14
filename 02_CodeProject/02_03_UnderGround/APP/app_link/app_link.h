@@ -19,6 +19,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "bsw_proto.h"
+#include "app_msg_freq.h"   /* app_freq_dir_t：跟随帧发送方向 */
 
 #ifdef __cplusplus
 extern "C" {
@@ -115,19 +116,27 @@ link_phase_t app_link_get_phase(void);
 bool app_link_request_tx(const proto_frame_t *frame, uint32_t now_tick);
 
 /* ============================================================================ */
-/* Heartbeat inspection: downstream alive timer and fault cache                 */
+/* Heartbeat inspection: per-hop alive, followup frame and fault cache          */
 /* ============================================================================ */
 
 /**
- * @brief Arm the downstream alive timer when forwarding QUERY_HEARTBEAT down
- * @param target_addr heartbeat target node address (e2e target from payload)
- * @param now_tick current tick (ms)
+ * @brief Queue the followup frame sent right after the currently staged frame
+ * @param frame followup frame (copied by value)
+ * @param tx_dir transmit direction used when the followup frame is emitted
+ * @param arm_alive_after true = arm the per-hop alive timer once the followup
+ *                        frame is staged for emission (heartbeat down-forward)
  *
- * @details Relay only. Timeout grows with hop distance (target - self); any
- *          valid frame from the downstream direction cancels the timer.
- *          Expiry -> downstream judged dead -> ALARM_LINK_FAIL + fault cache.
+ * @details Heartbeat per-hop alive: the single-slot send buffer holds one frame
+ *          at a time, but a relay must emit two frames in sequence — first the
+ *          RESPOND_HEARTBEAT_ALIVE back to its upstream, then the forwarded
+ *          QUERY_HEARTBEAT (or an ALARM_LINK_FAIL report). The second frame is
+ *          queued here and dispatched by the MOD sub-phase after the first
+ *          frame finishes. A new call overwrites a pending followup (only one
+ *          followup can arise per received-frame cycle).
  */
-void app_link_arm_downstream_alive(uint8_t target_addr, uint32_t now_tick);
+void app_link_queue_followup(const proto_frame_t *frame,
+                             app_freq_dir_t tx_dir,
+                             bool arm_alive_after);
 
 /**
  * @brief Notify that the SCAN state machine just rebuilt the downstream link

@@ -2,6 +2,7 @@
 D:/work_code/BFSK_Demodulation/04_QT/mainwindow.h
  mmc:Q_OBJECT
  mdp:D:/QT/6.12.0/mingw_64/include/QtCore/QDateTime
+ mdp:D:/QT/6.12.0/mingw_64/include/QtCore/QElapsedTimer
  mdp:D:/QT/6.12.0/mingw_64/include/QtCore/QString
  mdp:D:/QT/6.12.0/mingw_64/include/QtCore/QVector
  mdp:D:/QT/6.12.0/mingw_64/include/QtCore/QtGlobal
@@ -47,6 +48,7 @@ D:/work_code/BFSK_Demodulation/04_QT/mainwindow.h
  mdp:D:/QT/6.12.0/mingw_64/include/QtCore/qdatastream.h
  mdp:D:/QT/6.12.0/mingw_64/include/QtCore/qdatetime.h
  mdp:D:/QT/6.12.0/mingw_64/include/QtCore/qdebug.h
+ mdp:D:/QT/6.12.0/mingw_64/include/QtCore/qelapsedtimer.h
  mdp:D:/QT/6.12.0/mingw_64/include/QtCore/qendian.h
  mdp:D:/QT/6.12.0/mingw_64/include/QtCore/qexceptionhandling.h
  mdp:D:/QT/6.12.0/mingw_64/include/QtCore/qflags.h

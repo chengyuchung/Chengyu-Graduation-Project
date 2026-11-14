@@ -12,6 +12,10 @@
  *   TEMPPRESS temp=%d press=%u      (temp: int16, 0.01°C; press: uint32, 0.01MPa)
  *   BATTERY pct=%u%%
  *   FREQ src=%u up=%u,%u dn=%u,%u   (上/下行频对 f0,f1，单位 Hz)
+ *   HEARTBEAT OK src=%u full link alive   (全链路心跳回执，底节逐跳上行)
+ *   HEARTBEAT ALIVE src=%u hop ok         (逐跳存活确认，井上只收首跳中继的)
+ *   LINK FAIL between node %u and %u      (断链告警，断点在两节点之间)
+ *   LINK RESTORE between node %u and %u   (断链重建)
  *   CMD: v=version t=temp/press b=battery id=<1..14> h=help
  *   OK ... / ERR ...
  */
@@ -22,6 +26,10 @@ struct QueryResult
         TempPress,
         Battery,
         Freq,
+        Heartbeat,        // 全链路心跳回执（底节 RESPOND_HEARTBEAT 到达井上）
+        HeartbeatAlive,   // 逐跳存活确认（首跳中继 ALIVE，逐跳消费不上转）
+        LinkFail,         // 断链告警（断点在 linkNodeA ↔ linkNodeB 之间）
+        LinkRestore,      // 断链重建
         Alarm,
         Help,
         Ok,
@@ -55,6 +63,10 @@ struct QueryResult
 
     // ALARM
     quint8 alarmMsg = 0;    // 告警子类型
+
+    // LINK FAIL / LINK RESTORE：断点（或重建点）两侧节点地址
+    quint8 linkNodeA = 0;
+    quint8 linkNodeB = 0;
 
     // CMD/OK/ERR/未知 的文本
     QString message;

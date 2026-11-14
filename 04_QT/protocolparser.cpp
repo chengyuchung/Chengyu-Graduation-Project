@@ -74,6 +74,58 @@ QueryResult ProtocolParser::parse(const QString &line)
         return r;
     }
 
+    // HEARTBEAT ALIVE src=%u hop ok（逐跳存活确认，须先于 HEARTBEAT OK 判断）
+    if (s.startsWith("HEARTBEAT ALIVE", Qt::CaseInsensitive)) {
+        r.type = QueryResult::Type::HeartbeatAlive;
+        r.message = s;
+        return r;
+    }
+
+    // HEARTBEAT OK src=%u full link alive（全链路心跳回执）
+    if (s.startsWith("HEARTBEAT", Qt::CaseInsensitive)) {
+        r.type = QueryResult::Type::Heartbeat;
+        r.message = s;
+        return r;
+    }
+
+    // LINK FAIL between node %u and %u（断链告警，断点归因到相邻两节点）
+    if (s.startsWith("LINK FAIL", Qt::CaseInsensitive)) {
+        r.type = QueryResult::Type::LinkFail;
+        const QRegularExpression re("between node (\\d+) and (\\d+)",
+                                    QRegularExpression::CaseInsensitiveOption);
+        const auto m = re.match(s);
+        if (m.hasMatch()) {
+            r.linkNodeA = static_cast<quint8>(m.captured(1).toUInt());
+            r.linkNodeB = static_cast<quint8>(m.captured(2).toUInt());
+        }
+        r.message = s;
+        return r;
+    }
+
+    // LINK RESTORE between node %u and %u（断链重建）
+    if (s.startsWith("LINK RESTORE", Qt::CaseInsensitive)) {
+        r.type = QueryResult::Type::LinkRestore;
+        const QRegularExpression re("between node (\\d+) and (\\d+)",
+                                    QRegularExpression::CaseInsensitiveOption);
+        const auto m = re.match(s);
+        if (m.hasMatch()) {
+            r.linkNodeA = static_cast<quint8>(m.captured(1).toUInt());
+            r.linkNodeB = static_cast<quint8>(m.captured(2).toUInt());
+        }
+        r.message = s;
+        return r;
+    }
+
+    // [LINK] heartbeat: first-hop alive timeout...（井上首跳存活超时诊断行）
+    // 语义等同 井上(0)↔中继1(1) 断链，归一化为 LinkFail 统一处理
+    if (s.startsWith("[LINK] heartbeat: first-hop alive timeout", Qt::CaseInsensitive)) {
+        r.type = QueryResult::Type::LinkFail;
+        r.linkNodeA = 0;
+        r.linkNodeB = 1;
+        r.message = s;
+        return r;
+    }
+
     // ALARM msg=%u
     if (s.startsWith("ALARM", Qt::CaseInsensitive)) {
         r.type = QueryResult::Type::Alarm;

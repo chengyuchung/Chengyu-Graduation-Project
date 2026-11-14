@@ -26,12 +26,6 @@
 static char    s_line_buf[APP_REMOTE_CMD_LINE_MAX];
 static uint8_t s_line_len = 0;
 
-/**
- * 已知最深存活节点地址（来自 RESPOND 的端到端来源 / ALARM 的上报节点）。
- * 心跳巡检缺省目标：井上无法预知链深，用"见过的最深节点"作为巡检目标。
- */
-static uint8_t s_max_seen_addr = 0;
-
 /* ============================================================================ */
 /* 噪声底调试监测（命令 n 开关）                                                  */
 /* ============================================================================
@@ -391,26 +385,19 @@ static void _parse_line(uint32_t now_tick)
 
     case 'h':
     case 'H':
-        /* 心跳巡检：h [目标]；缺省目标 = 已知最深存活节点（RESPOND/ALARM 学到） */
+        /* 心跳巡检：固定查至井下底节，逐跳 alive 验证全链路。
+         * 各中继逐跳回 ALIVE 证明与直接上级链路正常，底节回
+         * RESPOND_HEARTBEAT 端到端；任一跳超时由该节点上报 ALARM_LINK_FAIL */
         if (app_node_fsm_get_role() != NODE_ROLE_SURFACE)
         {
             bsw_log("ERR heartbeat cmd only for surface node\r\n");
             break;
         }
-        {
-            uint8_t target = _parse_target_arg(s_line_buf + 1);
-            if (target == BSW_NODE_ADDR_UNKNOWN)
-            {
-                target = (s_max_seen_addr != 0U)
-                         ? s_max_seen_addr
-                         : bsw_node_id_get_downstream();
-            }
-            _send_query(PROTO_QUERY_HEARTBEAT, target, now_tick);
-        }
+        _send_query(PROTO_QUERY_HEARTBEAT, BSW_NODE_ADDR_UNDERGROUND, now_tick);
         break;
 
     case '?':
-        bsw_log("CMD: v=local ver t|b|f|s|h[ <node 0..14>] id=<0..14> n=noise mon ?=help\r\n");
+        bsw_log("CMD: v=local ver t|b|f|s[ <node 0..14>] h=full-link heartbeat id=<0..14> n=noise mon ?=help\r\n");
         break;
 
     default:
@@ -478,6 +465,12 @@ static void _print_query_response(const proto_frame_t *p_frame)
         bsw_log("HEARTBEAT OK src=%u full link alive\r\n", (unsigned)src);
         break;
 
+    case PROTO_RESPOND_HEARTBEAT_ALIVE:
+        /* 逐跳存活确认：首跳中继向井上证明"井上<->中继1"链路正常。
+         * ALIVE 逐跳消费，能到达井上的只有首跳中继的这一帧 */
+        bsw_log("HEARTBEAT ALIVE src=%u hop ok\r\n", (unsigned)src);
+        break;
+
     default:
         bsw_log("RESPOND msg=%u\r\n", (unsigned)p_frame->type_info.msg_num);
         break;
@@ -532,13 +525,6 @@ void app_remote_cmd_on_frame(const proto_frame_t *p_frame)
     {
     case PROTO_TYPE_RESPOND:
         _print_query_response(p_frame);
-
-        /* 刷新已知最深存活节点（端到端来源），供心跳缺省目标使用 */
-        if ((p_frame->payload_len > 0U)
-            && (p_frame->payload[0] > s_max_seen_addr))
-        {
-            s_max_seen_addr = p_frame->payload[0];
-        }
         break;
 
     case PROTO_TYPE_ALARM:
@@ -550,12 +536,6 @@ void app_remote_cmd_on_frame(const proto_frame_t *p_frame)
             uint8_t dn_addr   = (uint8_t)(p_frame->payload[0] & PROTO_ADDR_NIBBLE_MASK);
             bsw_log("LINK FAIL between node %u and %u\r\n",
                     (unsigned)node_addr, (unsigned)dn_addr);
-
-            /* 上报节点必然存活：刷新已知最深存活节点 */
-            if (node_addr > s_max_seen_addr)
-            {
-                s_max_seen_addr = node_addr;
-            }
         }
         else if ((p_frame->type_info.msg_num == PROTO_ALARM_LINK_RESTORE)
                  && (p_frame->payload_len >= PROTO_ALARM_LINK_RESTORE_PAYLOAD_SIZE))
@@ -565,12 +545,6 @@ void app_remote_cmd_on_frame(const proto_frame_t *p_frame)
             uint8_t dn_addr   = (uint8_t)(p_frame->payload[0] & PROTO_ADDR_NIBBLE_MASK);
             bsw_log("LINK RESTORE between node %u and %u\r\n",
                     (unsigned)node_addr, (unsigned)dn_addr);
-
-            /* 断链重建：下游节点恢复存活，刷新已知最深存活节点 */
-            if (dn_addr > s_max_seen_addr)
-            {
-                s_max_seen_addr = dn_addr;
-            }
         }
         break;
 

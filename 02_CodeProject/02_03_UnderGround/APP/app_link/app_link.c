@@ -50,15 +50,6 @@
 #define LINK_MOD_TX_DONE_MAX_MS    (26000U)
 
 /**
- * @brief 井上主动查询等待数据回复的超时（ms）
- * @details 覆盖目标节点处理 + 回复帧（RESPOND/ALARM）逐跳中继回井上的时间；
- *          到点未回则解锁，允许再次发起查询（fire-and-forget，无链路层重传）。
- *          井上是半双工总线的一端：命令发出后，在数据回复（RESPOND/ALARM）
- *          回到井上前，禁止再发起新发送，避免干扰中继正在转发的上行回复。
- */
-#define APP_LINK_QUERY_ANSWER_TIMEOUT_MS  (20000U)
-
-/**
  * @brief 发命令前总线能量检测的采样窗口（ms）
  * @details 临时开 ADC 采样，等待超过一个完整分析窗口（400 点 × 100μs = 40ms）
  *          后测量，确保窗口内全是真实采样（enable() 会先 memset 缓冲，
@@ -67,23 +58,44 @@
 #define APP_LINK_TX_GUARD_WINDOW_MS  (50U)
 
 /* ========================================================================== */
-/* Downstream alive timer (heartbeat inspection)                              */
+/* 心跳逐跳 alive 确认：帧时预算与超时                                            */
 /* ========================================================================== */
 
 /**
- * Per-hop time budget (ms): receive + process + re-emit one short frame.
- * 40ms/bit, worst case ~10 wire bytes = 3.2s plus processing margin.
+ * 单个短帧最坏空中时长（ms）：
+ * 心跳 / alive / 告警 / 命令帧载荷 <= 1 字节，最坏转义后线上字节
+ * = HEAD(1)+ADDR(1)+TYPE(1)+LEN(1)+载荷(2)+CRC(4)+TAIL(1) = 11 字节，
+ * 11 x 8 bit x 40 ms/bit = 3520 ms。
  */
-#define APP_LINK_HOP_MS               (4000U)
+#define APP_LINK_SHORT_FRAME_AIR_MS   (11U * 8U * APP_BFSK_BIT_PERIOD_MS)
 
 /**
- * Extra safety per hop (ms): guarantees an upstream relay never times out
- * before its downstream neighbour (which would falsely accuse the middle).
+ * 单个数据帧最坏空中时长（ms）：
+ * 最大的回复帧 RESPOND_FREQ 载荷 9 字节，最坏转义后线上字节 = 27 字节，
+ * 27 x 8 bit x 40 ms/bit = 8640 ms（温压/电池/频点查询的上行回复路径估算用）。
  */
-#define APP_LINK_SAFETY_PER_HOP_MS    (1500U)
+#define APP_LINK_DATA_FRAME_AIR_MS    (27U * 8U * APP_BFSK_BIT_PERIOD_MS)
 
-/** Fixed base margin (ms) added to every downstream alive timeout. */
+/** 短帧单帧发送预算（ms）= 发前监听上限 + 空中时长 */
+#define APP_LINK_SHORT_FRAME_TX_MS    (BSW_BFSK_MOD_LISTEN_MAX_MS + APP_LINK_SHORT_FRAME_AIR_MS)
+
+/** 数据帧单帧发送预算（ms）= 发前监听上限 + 空中时长 */
+#define APP_LINK_DATA_FRAME_TX_MS     (BSW_BFSK_MOD_LISTEN_MAX_MS + APP_LINK_DATA_FRAME_AIR_MS)
+
+/** 固定基础余量（ms）：覆盖两端处理延迟与解调同步误差 */
 #define APP_LINK_BASE_MARGIN_MS       (3000U)
+
+/** 逐跳安全余量（ms）：覆盖下游接收处理与发前监听抖动 */
+#define APP_LINK_HOP_SAFETY_MARGIN_MS (1500U)
+
+/**
+ * 逐跳存活超时（ms）：中继把心跳下转帧暂存发出后，等待下游 ALIVE
+ * 回复（或任一上行帧）的时限。
+ * = 本帧发前监听 + 空中 + 下游发前监听 + ALIVE 空中 + 安全余量。
+ * 固定值，不随深度增长：每个节点只验证自己到直接下级的一跳，
+ * 更深处断裂由更深节点先行判死，其 ALARM 上穿本机时取消本定时器。
+ */
+#define APP_LINK_HOP_ALIVE_TIMEOUT_MS (2U * APP_LINK_SHORT_FRAME_TX_MS + APP_LINK_HOP_SAFETY_MARGIN_MS)
 
 /* ============================================================================ */
 /* 模块内部状态                                                                   */
@@ -107,8 +119,13 @@ typedef struct {
     bool          ax_query_wait;      /* 井上主动查询后置位：命令已发、数据回复未回，禁再发 */
     uint32_t      ax_answer_deadline; /* 等待数据回复的兜底 deadline */
 
-    bool          downstream_alive_armed;    /* heartbeat forwarded down: timer armed */
-    uint32_t      downstream_alive_deadline; /* alive timer deadline (ms) */
+    proto_frame_t  followup_frame;      /* 跟随帧：当前暂存帧发完后接着发送（心跳：先 ALIVE，后转发/告警） */
+    bool           followup_valid;      /* 跟随帧是否有效（等待 MOD 阶段派发） */
+    app_freq_dir_t followup_tx_dir;     /* 跟随帧发送时应使用的发送方向 */
+    bool           followup_arm_alive;  /* 跟随帧暂存后武装逐跳存活定时器（仅心跳下转置位） */
+
+    bool          downstream_alive_armed;    /* 逐跳存活定时器已武装：等待下游 ALIVE */
+    uint32_t      downstream_alive_deadline; /* 逐跳存活定时器 deadline（ms） */
     bool          downstream_relinked;       /* SCAN just rebuilt the downlink (restore trigger) */
 } link_ctx_t;
 
@@ -294,8 +311,14 @@ static void _run_process(uint32_t now_tick)
     s_ctx.pending_to_uplink = route.to_uplink;
     s_ctx.pending_forwarded = route.forwarded;
 
-    /* 井上端点消费到业务回复（RESPOND / ALARM）：解除"命令在途"，允许再次发起 */
+    /* 井上端点消费到业务回复（RESPOND / ALARM）：解除"命令在途"，允许再次发起。
+     * 例外：HEARTBEAT_ALIVE 只是首跳中继的逐跳存活确认，端到端结果
+     * （RESPOND_HEARTBEAT / ALARM_LINK_FAIL）尚未到达，不得解锁 */
+    bool is_hop_alive = (type == PROTO_TYPE_RESPOND)
+                     && (s_ctx.pending_frame.type_info.msg_num == PROTO_RESPOND_HEARTBEAT_ALIVE);
+
     if ((app_node_fsm_get_role() == NODE_ROLE_SURFACE)
+        && !is_hop_alive
         && ((type == PROTO_TYPE_RESPOND) || (type == PROTO_TYPE_ALARM)))
     {
         s_ctx.ax_query_wait = false;
@@ -355,34 +378,65 @@ static void _run_mod(uint32_t now_tick)
     bool tx_done = mod_idle && !app_msg_send_has_pending();
     bool expired = ((int32_t)(now_tick - s_ctx.mod_wait_deadline) >= 0);
 
-    if (tx_done || expired)
+    if (!tx_done && !expired)
     {
-        /* 兜底到期而发射机未回 IDLE：stop() = 立即关功放 + 清缓冲 +
-         * 状态强制回 IDLE，避免功放残留输出污染即将重启的解调，
-         * 同时保证后续回复/转发帧的 mod_send() 不被 ERR_STATE 拒绝 */
-        if (!mod_idle)
-        {
-            (void)bsw_bfsk_mod_stop();
-        }
-
-        /* 兜底到期仍有暂存帧未发出（频点未锁定 / 调制器卡死）：丢弃残留，
-         * 避免被 pump 在重启解调后误发到错误方向 */
-        if (app_msg_send_has_pending())
-        {
-            app_msg_send_flush();
-        }
-
-        /* 仅中继且本帧做了跨侧透传时才切接收方向；端点节点恒单侧（井上=下行、
-         * 井下=上行）不切方向，本地回复帧（无转发）也不切方向 */
-        if (app_node_fsm_is_relay() && (s_ctx.pending_forwarded != 0U))
-        {
-            _set_link_dir(s_ctx.pending_to_uplink ? APP_FREQ_DIR_UPLINK
-                                                  : APP_FREQ_DIR_DOWNLINK);
-        }
-
-        _restart_demod(now_tick);
-        _set_phase(LINK_PHASE_DEMOD, now_tick);
+        return;
     }
+
+    /* 兜底到期而发射机未回 IDLE：stop() = 立即关功放 + 清缓冲 +
+     * 状态强制回 IDLE，避免功放残留输出污染即将重启的解调，
+     * 同时保证后续回复/转发帧的 mod_send() 不被 ERR_STATE 拒绝 */
+    if (!mod_idle)
+    {
+        (void)bsw_bfsk_mod_stop();
+    }
+
+    /* 兜底到期仍有暂存帧未发出（频点未锁定 / 调制器卡死）：丢弃残留，
+     * 避免被 pump 在重启解调后误发到错误方向 */
+    if (app_msg_send_has_pending())
+    {
+        app_msg_send_flush();
+    }
+
+    /* 当前帧已发完（或兜底强制收尾）后派发跟随帧：
+     * 心跳逐跳 alive 时序 = 先向上级发 ALIVE，再发下转心跳 / 故障告警。
+     * 单帧暂存缓冲一次只容一帧，第二帧在此处接力暂存，由泵发发出。 */
+    if (s_ctx.followup_valid)
+    {
+        proto_frame_t followup = s_ctx.followup_frame;
+        app_freq_dir_t dir     = s_ctx.followup_tx_dir;
+        bool arm_alive         = s_ctx.followup_arm_alive;
+
+        s_ctx.followup_valid     = false;
+        s_ctx.followup_arm_alive = false;
+
+        _set_link_dir(dir);
+        if (app_msg_send_frame(&followup) == MSG_SEND_OK)
+        {
+            if (arm_alive)
+            {
+                /* 从下转帧暂存时刻起算：时限内未收到下游任何上行帧则判下级死 */
+                s_ctx.downstream_alive_armed    = true;
+                s_ctx.downstream_alive_deadline = now_tick + APP_LINK_HOP_ALIVE_TIMEOUT_MS;
+            }
+
+            /* 停留在 MOD 阶段等跟随帧发完，复位兜底 deadline */
+            s_ctx.mod_wait_deadline = now_tick + LINK_MOD_TX_DONE_MAX_MS;
+            return;
+        }
+        /* 跟随帧暂存失败（异常）：放弃跟随帧，继续重启解调 */
+    }
+
+    /* 仅中继且本帧做了跨侧透传时才切接收方向；端点节点恒单侧（井上=下行、
+     * 井下=上行）不切方向，本地回复帧（无转发）也不切方向 */
+    if (app_node_fsm_is_relay() && (s_ctx.pending_forwarded != 0U))
+    {
+        _set_link_dir(s_ctx.pending_to_uplink ? APP_FREQ_DIR_UPLINK
+                                              : APP_FREQ_DIR_DOWNLINK);
+    }
+
+    _restart_demod(now_tick);
+    _set_phase(LINK_PHASE_DEMOD, now_tick);
 }
 
 static void _run_tx_guard(uint32_t now_tick)
@@ -475,9 +529,50 @@ bool app_link_request_tx(const proto_frame_t *frame, uint32_t now_tick)
         return false;
     }
 
-    /* 记录命令在途：数据回复回到井上前禁止再发起新发送 */
+    /* 记录命令在途：数据回复回到井上前禁止再发起新发送。
+     * 应答时限按目标深度缩放（井上地址=0，目标地址 = 跳数上界）：
+     * - 心跳巡检：每个中继"ALIVE + 下转"两帧下行、一帧上行，底节一帧回复，
+     *   总预算 = (3D-1) x 短帧预算 + 固定余量；
+     * - 数据查询：下行逐跳短帧、上行逐跳数据帧，
+     *   总预算 = D x (短帧 + 数据帧) 预算 + 固定余量；
+     * - 控制帧（如 SCAN）：无端到端回复，只覆盖下行逐跳传播 */
+    uint32_t depth = BSW_NODE_ADDR_UNDERGROUND;   /* 缺省按最深底节估算 */
+    if (frame->payload_len >= PROTO_CMD_PAYLOAD_SIZE)
+    {
+        depth = frame->payload[0];
+    }
+    if (depth == 0U)
+    {
+        depth = 1U;   /* 防御：深度至少一跳，避免公式下溢 */
+    }
+
+    bool is_heartbeat = (frame->type_info.type == PROTO_TYPE_QUERY)
+                     && (frame->type_info.msg_num == PROTO_QUERY_HEARTBEAT);
+
+    uint32_t answer_timeout_ms;
+    if (is_heartbeat)
+    {
+        answer_timeout_ms = (3U * depth - 1U) * APP_LINK_SHORT_FRAME_TX_MS
+                          + APP_LINK_BASE_MARGIN_MS;
+
+        /* 井上是首跳中继的直接上级：同步武装逐跳存活定时器，
+         * 时限内收不到首跳中继的 ALIVE 即判首跳链路断裂 */
+        s_ctx.downstream_alive_armed    = true;
+        s_ctx.downstream_alive_deadline = now_tick + APP_LINK_HOP_ALIVE_TIMEOUT_MS;
+    }
+    else if (frame->type_info.type == PROTO_TYPE_CONTROL)
+    {
+        answer_timeout_ms = depth * APP_LINK_SHORT_FRAME_TX_MS
+                          + APP_LINK_BASE_MARGIN_MS;
+    }
+    else
+    {
+        answer_timeout_ms = depth * (APP_LINK_SHORT_FRAME_TX_MS + APP_LINK_DATA_FRAME_TX_MS)
+                          + APP_LINK_BASE_MARGIN_MS;
+    }
+
     s_ctx.ax_query_wait      = true;
-    s_ctx.ax_answer_deadline = now_tick + APP_LINK_QUERY_ANSWER_TIMEOUT_MS;
+    s_ctx.ax_answer_deadline = now_tick + answer_timeout_ms;
 
     /* 进入发前检测：窗口采满后测能量，静默则切 MOD 发出 */
     _set_phase(LINK_PHASE_TX_GUARD, now_tick);
@@ -504,6 +599,8 @@ void app_link_enter(uint32_t now_tick)
     s_ctx.hard_id             = p_ctx->hard_id;
     s_ctx.ax_query_wait             = false;
     s_ctx.ax_answer_deadline        = 0U;
+    s_ctx.followup_valid            = false;
+    s_ctx.followup_arm_alive        = false;
     s_ctx.downstream_alive_armed    = false;
     s_ctx.downstream_alive_deadline = 0U;
     _set_phase(LINK_PHASE_DEMOD, now_tick);
@@ -627,32 +724,20 @@ void app_link_fault_cache_clear_match(uint8_t node_addr, uint8_t down_addr)
     }
 }
 
-void app_link_arm_downstream_alive(uint8_t target_addr, uint32_t now_tick)
+void app_link_queue_followup(const proto_frame_t *frame,
+                             app_freq_dir_t tx_dir,
+                             bool arm_alive_after)
 {
-    /* 仅中继需要监视下游存活 */
-    if (!app_node_fsm_is_relay())
+    if (frame == NULL)
     {
         return;
     }
 
-    uint8_t self = bsw_node_id_get();
-    if ((target_addr & PROTO_ADDR_NIBBLE_MASK) <= self)
-    {
-        return;   /* 目标不在本机下方，无需武装 */
-    }
-
-    /* depth = 本机到目标节点的跳数 */
-    uint32_t depth = (uint32_t)((target_addr & PROTO_ADDR_NIBBLE_MASK) - self);
-
-    /* 超时 = 下行+上行双程逐跳预算 + 逐跳安全余量 + 固定余量。
-     * 逐跳安全余量保证更深的中继先判死，其 ALARM_LINK_FAIL 向上穿过本机
-     * 时即取消本定时器，避免本机抢先误判中间节点。 */
-    uint32_t timeout_ms = 2U * depth * APP_LINK_HOP_MS
-                        + depth * APP_LINK_SAFETY_PER_HOP_MS
-                        + APP_LINK_BASE_MARGIN_MS;
-
-    s_ctx.downstream_alive_armed    = true;
-    s_ctx.downstream_alive_deadline = now_tick + timeout_ms;
+    /* 单帧处理周期内至多产生一个跟随帧：直接覆盖即可 */
+    s_ctx.followup_frame     = *frame;
+    s_ctx.followup_tx_dir    = tx_dir;
+    s_ctx.followup_arm_alive = arm_alive_after;
+    s_ctx.followup_valid     = true;
 }
 
 void app_link_notify_downstream_relinked(void)
@@ -736,9 +821,12 @@ LinkEvent_t app_link_run(uint32_t now_tick)
         && ((int32_t)(now_tick - s_ctx.ax_answer_deadline) >= 0))
     {
         s_ctx.ax_query_wait = false;
+        bsw_log("[LINK] surface query answer timeout, command unlocked\r\n");
     }
 
-    /* 下游存活定时器到期：判下游节点死，缓存故障并向上报 ALARM_LINK_FAIL。
+    /* 逐跳存活定时器到期：判直接下级死。
+     * - 中继：缓存故障并向上报 ALARM_LINK_FAIL；
+     * - 井上：首跳中继未回 ALIVE，缓存故障 + 串口提示 + 解锁在途命令。
      * 仅在 DEMOD 子阶段结算（收发路径空闲），避免与在途收发冲突。 */
     if ((s_ctx.phase == LINK_PHASE_DEMOD)
         && s_ctx.downstream_alive_armed
@@ -758,6 +846,12 @@ LinkEvent_t app_link_run(uint32_t now_tick)
                 return LINK_EVENT_NONE;
             }
             _restart_demod(now_tick);
+        }
+        else if (app_node_fsm_get_role() == NODE_ROLE_SURFACE)
+        {
+            app_link_fault_cache_set(bsw_node_id_get(), BSW_NODE_ADDR_RELAY_1);
+            s_ctx.ax_query_wait = false;   /* 首跳已断，继续等待端到端结果无意义 */
+            bsw_log("[LINK] heartbeat: first-hop alive timeout, surface->relay1 link suspected broken\r\n");
         }
     }
 

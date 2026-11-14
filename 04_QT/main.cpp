@@ -1,6 +1,7 @@
 #include <QApplication>
 #include <QPalette>
 #include <QColor>
+#include <QIcon>
 
 #include "mainwindow.h"
 
@@ -277,6 +278,7 @@ int main(int argc, char *argv[])
     QApplication::setApplicationName("BFSK_SerialTool");
     QApplication::setOrganizationName("BFSK");
     QApplication::setStyle("Fusion");
+    app.setWindowIcon(QIcon(":/icons/app.ico"));   // 标题栏/任务栏图标
 
     // 暗色调色板，保证未写 QSS 的控件也落在深色基调上
     QPalette pal;

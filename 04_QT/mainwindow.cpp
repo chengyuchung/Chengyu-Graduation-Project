@@ -42,6 +42,7 @@
 #include <QStandardPaths>
 #include <QCheckBox>
 #include <QDoubleSpinBox>
+#include <QLineEdit>
 
 namespace {
 
@@ -163,11 +164,21 @@ namespace {
 constexpr int kStaleSeconds = 60;   // 节点数据超时（秒）退回休眠状态
 constexpr int kRetentionDays = 365; // 采样数据保留期（天）
 
-/** 节点采样 CSV 路径（应用数据目录下按节点一文件） */
-QString sampleFilePath(int nodeIndex)
+// 命令应答超时预算（与固件 APP/app_link 定时参数对齐，见设计方案 §4.7）
+constexpr int kShortFrameTxMs   = 4020;  // 短帧发送预算 = 500 发前监听 + 3520 空中
+constexpr int kDataFrameTxMs    = 9140;  // 数据帧发送预算 = 500 发前监听 + 8640 空中
+constexpr int kBaseMarginMs     = 3000;  // 固定基础余量
+constexpr int kHostMarginMs     = 2000;  // 主机侧串口链路附加余量
+constexpr int kVersionTimeoutMs = 2000;  // v 为本地回显，无无线往返
+constexpr int kFirstHopAliveMs  = 10000; // 心跳首跳 ALIVE 预警阈值（与链深无关）
+
+/** 节点采样 CSV 路径：baseDir 为空时用应用数据目录，否则用用户指定目录 */
+QString sampleFilePath(int nodeIndex, const QString &baseDir)
 {
-    const QString dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
-                        + QStringLiteral("/samples");
+    const QString dir = baseDir.isEmpty()
+                            ? QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
+                                  + QStringLiteral("/samples")
+                            : baseDir;
     QDir().mkpath(dir);
     return dir + QStringLiteral("/node%1.csv").arg(nodeIndex);
 }
@@ -221,6 +232,7 @@ MainWindow::MainWindow(QWidget *parent)
     buildUi();
     buildChart();
     refreshPorts();
+    m_dataDir = m_settings->value("data/saveDir").toString();
     loadSamples();
     applySettings();
 
@@ -235,6 +247,12 @@ MainWindow::MainWindow(QWidget *parent)
     m_staleTimer->setInterval(5000);
     connect(m_staleTimer, &QTimer::timeout, this, &MainWindow::onStaleCheck);
     m_staleTimer->start();
+
+    // 待回复凭据超时扫描（RTT 结算 / 首跳预警 / 超时告警）
+    m_pendingTimer = new QTimer(this);
+    m_pendingTimer->setInterval(250);
+    connect(m_pendingTimer, &QTimer::timeout, this, &MainWindow::onPendingTimeoutCheck);
+    m_pendingTimer->start();
 }
 
 MainWindow::~MainWindow() = default;
@@ -293,6 +311,7 @@ void MainWindow::buildUi()
     connect(m_btnBattery, &QPushButton::clicked, this, &MainWindow::onSendBattery);
     connect(m_btnFreq, &QPushButton::clicked, this, &MainWindow::onSendFreq);
     connect(m_btnScan, &QPushButton::clicked, this, &MainWindow::onSendScan);
+    connect(m_btnHeartbeat, &QPushButton::clicked, this, &MainWindow::onSendHeartbeat);
     connect(m_btnHelp, &QPushButton::clicked, this, &MainWindow::onSendHelp);
     connect(m_btnSetId, &QPushButton::clicked, this, &MainWindow::onSendSetId);
 
@@ -520,7 +539,9 @@ QWidget *MainWindow::buildChartPage()
 
     cfgLayout->addStretch(1);
     m_exportBtn = new QPushButton(QStringLiteral("导出当日曲线图片"), cfgGroup);
+    m_exportDataBtn = new QPushButton(QStringLiteral("导出数据 (CSV)"), cfgGroup);
     cfgLayout->addWidget(m_exportBtn);
+    cfgLayout->addWidget(m_exportDataBtn);
     root->addWidget(cfgGroup);
 
     // ---- 温度/压力分离双图（可拖拽分割，带采样点数值标注） ----
@@ -566,6 +587,7 @@ QWidget *MainWindow::buildChartPage()
     connect(m_pressYMax, QOverload<double>::of(&QDoubleSpinBox::valueChanged),
             this, [this](double) { refreshCharts(); });
     connect(m_exportBtn, &QPushButton::clicked, this, &MainWindow::onExportChart);
+    connect(m_exportDataBtn, &QPushButton::clicked, this, &MainWindow::onExportData);
     connect(m_chartNodeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, &MainWindow::onNodeSelected);
 
@@ -587,7 +609,8 @@ QWidget *MainWindow::buildCommandPage()
     m_btnBattery = new QPushButton(QStringLiteral("查询电量 (b)"), cmdGroup);
     m_btnFreq = new QPushButton(QStringLiteral("查询频点 (f)"), cmdGroup);
     m_btnScan = new QPushButton(QStringLiteral("命令扫频 (s)"), cmdGroup);
-    m_btnHelp = new QPushButton(QStringLiteral("帮助 (h)"), cmdGroup);
+    m_btnHeartbeat = new QPushButton(QStringLiteral("心跳排查 (h)"), cmdGroup);
+    m_btnHelp = new QPushButton(QStringLiteral("帮助 (?)"), cmdGroup);
 
     // 查询目标节点：按当前节点数动态生成（中继1~N-2 + 井下底节），见 rebuildNodeCombos
     m_targetCombo = new QComboBox(cmdGroup);
@@ -602,6 +625,7 @@ QWidget *MainWindow::buildCommandPage()
     cmdLayout->addWidget(m_btnBattery);
     cmdLayout->addWidget(m_btnFreq);
     cmdLayout->addWidget(m_btnScan);
+    cmdLayout->addWidget(m_btnHeartbeat);
     cmdLayout->addWidget(m_btnHelp);
     cmdLayout->addWidget(new QLabel(QStringLiteral("查询目标:"), cmdGroup));
     cmdLayout->addWidget(m_targetCombo);
@@ -648,6 +672,16 @@ QWidget *MainWindow::buildSettingsPage()
 
     cfgLayout->addRow(QStringLiteral("节点总数:"), m_nodeCountSpin);
     cfgLayout->addRow(QStringLiteral("井筒总长:"), m_depthSpin);
+
+    // 数据保存目录：留空 = 默认应用数据目录；指定后所有采样自动写入该目录
+    auto *dirRow = new QHBoxLayout();
+    m_dataDirEdit = new QLineEdit(cfgGroup);
+    m_dataDirEdit->setReadOnly(true);
+    m_dataDirEdit->setPlaceholderText(QStringLiteral("默认（应用数据目录 AppData）"));
+    m_dataDirBtn = new QPushButton(QStringLiteral("浏览..."), cfgGroup);
+    dirRow->addWidget(m_dataDirEdit, 1);
+    dirRow->addWidget(m_dataDirBtn);
+    cfgLayout->addRow(QStringLiteral("数据保存目录:"), dirRow);
     splitter->addWidget(cfgGroup);
 
     // 各节点深度设置（区域可拖拽拉伸，节点多时内部滚动）
@@ -672,6 +706,7 @@ QWidget *MainWindow::buildSettingsPage()
             this, &MainWindow::onNodeCountChanged);
     connect(m_depthSpin, QOverload<int>::of(&QSpinBox::valueChanged),
             this, &MainWindow::onDepthChanged);
+    connect(m_dataDirBtn, &QPushButton::clicked, this, &MainWindow::onBrowseDataDir);
 
     return page;
 }
@@ -795,7 +830,7 @@ void MainWindow::loadSamples()
         QDateTime::currentDateTime().addDays(-kRetentionDays);
     m_samples.clear();
     for (int i = 0; i < 14; ++i) {
-        QFile file(sampleFilePath(i));
+        QFile file(sampleFilePath(i, m_dataDir));
         if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
             continue;
         }
@@ -828,7 +863,7 @@ void MainWindow::loadSamples()
 
 void MainWindow::appendSampleFile(int nodeIndex, const Sample &sample)
 {
-    QFile file(sampleFilePath(nodeIndex));
+    QFile file(sampleFilePath(nodeIndex, m_dataDir));
     if (!file.open(QIODevice::Append | QIODevice::Text)) {
         return;
     }
@@ -1133,6 +1168,7 @@ void MainWindow::applySettings()
 
     m_wellView->setTotalDepth(depth);
     m_wellView->setNodeCount(nodeCount);
+    m_dataDirEdit->setText(m_dataDir);
     m_nodeLastUpdate.resize(nodeCount);
     m_samples.resize(nodeCount);
     m_nodeData.resize(nodeCount);
@@ -1184,6 +1220,7 @@ void MainWindow::onToggleOpen()
 {
     if (m_serial->isOpen()) {
         m_serial->closePort();
+        m_pending.clear();   // 串口已关，在途凭据不再结算
         m_openBtn->setText(QStringLiteral("打开串口"));
         m_portCombo->setEnabled(true);
         m_baudCombo->setEnabled(true);
@@ -1226,19 +1263,20 @@ void MainWindow::onToggleOpen()
     // 失败时错误信息经 errorOccurred 信号在状态栏提示
 }
 
-void MainWindow::onSendVersion()   { sendLine(QStringLiteral("v")); }
-void MainWindow::onSendTempPress() { sendLine(QStringLiteral("t %1").arg(protoAddrOf(m_targetCombo->currentData().toInt(), m_nodeCountSpin->value()))); }
-void MainWindow::onSendBattery()   { sendLine(QStringLiteral("b %1").arg(protoAddrOf(m_targetCombo->currentData().toInt(), m_nodeCountSpin->value()))); }
-void MainWindow::onSendFreq()      { sendLine(QStringLiteral("f %1").arg(protoAddrOf(m_targetCombo->currentData().toInt(), m_nodeCountSpin->value()))); }
-void MainWindow::onSendScan()      { sendLine(QStringLiteral("s %1").arg(protoAddrOf(m_targetCombo->currentData().toInt(), m_nodeCountSpin->value()))); }
-void MainWindow::onSendHelp()      { sendLine("h"); }
+void MainWindow::onSendVersion()   { sendLine(QStringLiteral("v"), QueryResult::Type::Version, 0); }
+void MainWindow::onSendTempPress() { const int addr = protoAddrOf(m_targetCombo->currentData().toInt(), m_nodeCountSpin->value()); sendLine(QStringLiteral("t %1").arg(addr), QueryResult::Type::TempPress, static_cast<quint8>(addr)); }
+void MainWindow::onSendBattery()   { const int addr = protoAddrOf(m_targetCombo->currentData().toInt(), m_nodeCountSpin->value()); sendLine(QStringLiteral("b %1").arg(addr), QueryResult::Type::Battery, static_cast<quint8>(addr)); }
+void MainWindow::onSendFreq()      { const int addr = protoAddrOf(m_targetCombo->currentData().toInt(), m_nodeCountSpin->value()); sendLine(QStringLiteral("f %1").arg(addr), QueryResult::Type::Freq, static_cast<quint8>(addr)); }
+void MainWindow::onSendScan()      { sendLine(QStringLiteral("s %1").arg(protoAddrOf(m_targetCombo->currentData().toInt(), m_nodeCountSpin->value()))); }   // 扫频无端到端回复，不登记凭据
+void MainWindow::onSendHeartbeat() { sendLine(QStringLiteral("h"), QueryResult::Type::Heartbeat, 14); }   // 固件固定查至底节（地址 14）
+void MainWindow::onSendHelp()      { sendLine("?"); }
 
 void MainWindow::onSendSetId()
 {
     sendLine(QStringLiteral("id %1").arg(m_addrSpin->value()));
 }
 
-void MainWindow::sendLine(const QString &cmd)
+void MainWindow::sendLine(const QString &cmd, QueryResult::Type expectType, quint8 expectSrc)
 {
     if (!m_serial->isOpen()) {
         statusBar()->showMessage(QStringLiteral("串口未打开"), 3000);
@@ -1246,12 +1284,88 @@ void MainWindow::sendLine(const QString &cmd)
     }
     appendLog(QStringLiteral("[TX] %1").arg(cmd));
     m_serial->sendCommand(cmd);
+
+    if (expectType == QueryResult::Type::Unknown) {
+        return;   // s/id/n/? 等无端到端回复，不登记凭据
+    }
+    PendingCmd p;
+    p.cmd = cmd;
+    p.expectType = expectType;
+    p.expectSrc = expectSrc;
+    p.timeoutMs = timeoutForCmd(expectType, expectSrc);
+    p.timer.start();
+    m_pending.append(p);
+}
+
+int MainWindow::timeoutForCmd(QueryResult::Type type, quint8 src) const
+{
+    // 真实链深 H（井上=0 跳，底节=节点数-1 跳），比固件的地址上界更紧
+    const int hopCount = qMax(1, m_nodeCountSpin->value() - 1);
+    switch (type) {
+    case QueryResult::Type::Version:
+        return kVersionTimeoutMs;
+    case QueryResult::Type::Heartbeat:
+        // 心跳 h：下行每中继 2 帧（先回 ALIVE 再转发）+ 上行每跳 1 帧
+        return (3 * hopCount - 1) * kShortFrameTxMs + kBaseMarginMs + kHostMarginMs;
+    case QueryResult::Type::TempPress:
+    case QueryResult::Type::Battery:
+    case QueryResult::Type::Freq: {
+        // 目标深度 D：底节（地址 14）取真实链深，中继地址即跳数
+        const int depth = (src >= 14) ? hopCount : qMax(1, static_cast<int>(src));
+        return depth * (kShortFrameTxMs + kDataFrameTxMs) + kBaseMarginMs + kHostMarginMs;
+    }
+    default:
+        return kBaseMarginMs + kHostMarginMs;
+    }
 }
 
 void MainWindow::onLineReceived(const QString &line)
 {
     appendLog(QStringLiteral("[RX] %1").arg(line));
-    handleResult(ProtocolParser::parse(line));
+    const QueryResult res = ProtocolParser::parse(line);
+    settlePending(res);
+    handleResult(res);
+}
+
+void MainWindow::settlePending(const QueryResult &res)
+{
+    if (res.type == QueryResult::Type::LinkFail) {
+        // 链路已断：在途心跳凭据不可能再被结算，直接清除，避免白等超时
+        for (int i = m_pending.size() - 1; i >= 0; --i) {
+            if (m_pending[i].expectType == QueryResult::Type::Heartbeat) {
+                appendLog(QStringLiteral("[WARN] 心跳排查中止：节点 %1 与节点 %2 之间断链")
+                              .arg(res.linkNodeA).arg(res.linkNodeB));
+                m_pending.remove(i);
+            }
+        }
+        return;
+    }
+
+    if (res.type == QueryResult::Type::HeartbeatAlive) {
+        // 首跳中继存活证明：不结算心跳凭据，仅标记首跳已见（供首跳预警）
+        for (PendingCmd &p : m_pending) {
+            if (p.expectType == QueryResult::Type::Heartbeat) {
+                p.firstHopSeen = true;
+            }
+        }
+        return;
+    }
+
+    // 按 (类型, src) 匹配结算并计算 RTT
+    for (int i = 0; i < m_pending.size(); ++i) {
+        const PendingCmd &p = m_pending[i];
+        if (res.type != p.expectType) {
+            continue;
+        }
+        if (res.src != 0xFF && p.expectSrc != 0xFF && res.src != p.expectSrc) {
+            continue;
+        }
+        const qint64 rtt = p.timer.elapsed();
+        appendLog(QStringLiteral("[OK] \"%1\" 用时 %2 ms").arg(p.cmd).arg(rtt));
+        statusBar()->showMessage(QStringLiteral("命令 %1 响应 %2 ms").arg(p.cmd).arg(rtt), 5000);
+        m_pending.remove(i);
+        return;
+    }
 }
 
 void MainWindow::handleResult(const QueryResult &res)
@@ -1353,6 +1467,51 @@ void MainWindow::handleResult(const QueryResult &res)
         refreshCards();
         break;
     }
+
+    case QueryResult::Type::Heartbeat: {
+        // 全链路心跳回执到达：底节应答逐跳上行，所有节点存活
+        const int count = m_nodeCountSpin->value();
+        const QDateTime now = QDateTime::currentDateTime();
+        for (int i = 0; i < count; ++i) {
+            WellNodeInfo node;
+            node.state = 1;
+            node.info = QStringLiteral("心跳存活");
+            node.lastUpdate = now;
+            m_wellView->setNodeInfo(i, node);
+            if (i >= m_nodeLastUpdate.size()) {
+                m_nodeLastUpdate.resize(i + 1);
+            }
+            m_nodeLastUpdate[i] = now;
+        }
+        refreshNodeTable();
+        statusBar()->showMessage(QStringLiteral("全链路心跳正常（src=%1）").arg(res.src), 5000);
+        break;
+    }
+
+    case QueryResult::Type::HeartbeatAlive:
+        // 首跳中继逐跳存活确认（ALIVE 逐跳消费，井上只会收到中继1 的这一帧）
+        updateNodeBySrc(res.src, QStringLiteral("逐跳存活"), 1);
+        refreshNodeTable();
+        break;
+
+    case QueryResult::Type::LinkFail:
+        // 断点归因精确到相邻两节点：两侧均置故障
+        updateNodeBySrc(res.linkNodeA, QStringLiteral("断链(向节点%1)").arg(res.linkNodeB), 2);
+        updateNodeBySrc(res.linkNodeB, QStringLiteral("断链(向节点%1)").arg(res.linkNodeA), 2);
+        refreshNodeTable();
+        appendLog(QStringLiteral("[WARN] 链路断裂：节点 %1 与节点 %2 之间")
+                      .arg(res.linkNodeA).arg(res.linkNodeB));
+        statusBar()->showMessage(QStringLiteral("链路断裂：节点 %1 与节点 %2 之间")
+                                     .arg(res.linkNodeA).arg(res.linkNodeB), 10000);
+        break;
+
+    case QueryResult::Type::LinkRestore:
+        updateNodeBySrc(res.linkNodeA, QStringLiteral("链路恢复"), 1);
+        updateNodeBySrc(res.linkNodeB, QStringLiteral("链路恢复"), 1);
+        refreshNodeTable();
+        statusBar()->showMessage(QStringLiteral("链路恢复：节点 %1 与节点 %2 之间")
+                                     .arg(res.linkNodeA).arg(res.linkNodeB), 5000);
+        break;
 
     case QueryResult::Type::Alarm:
         statusBar()->showMessage(res.message, 5000);
@@ -1568,6 +1727,30 @@ void MainWindow::onNodeDepthChanged()
     refreshNodeTable();
 }
 
+void MainWindow::onPendingTimeoutCheck()
+{
+    for (int i = m_pending.size() - 1; i >= 0; --i) {
+        PendingCmd &p = m_pending[i];
+        const qint64 elapsed = p.timer.elapsed();
+
+        // 心跳首跳预警：中继1 的 ALIVE 最坏约 10s 内应到达，无需等全链路超时
+        if (p.expectType == QueryResult::Type::Heartbeat && !p.firstHopSeen
+            && elapsed >= kFirstHopAliveMs) {
+            p.firstHopSeen = true;   // 只预警一次
+            appendLog(QStringLiteral("[WARN] 心跳首跳 ALIVE %1 s 内未到达，井上↔中继1 链路疑似断裂")
+                          .arg(kFirstHopAliveMs / 1000));
+        }
+
+        if (elapsed >= p.timeoutMs) {
+            appendLog(QStringLiteral("[超时] \"%1\" 等待 %2 ms 未响应，链路可能断裂，建议重发或执行心跳排查(h)")
+                          .arg(p.cmd).arg(elapsed));
+            statusBar()->showMessage(QStringLiteral("命令 \"%1\" 未在 %2 ms 内收到回复，可能链路断裂，建议重新发送或执行心跳排查(h)")
+                                         .arg(p.cmd).arg(elapsed), 10000);
+            m_pending.remove(i);
+        }
+    }
+}
+
 void MainWindow::onStaleCheck()
 {
     // 井下节点（索引 1 起）超过 60 秒无数据则退回休眠状态
@@ -1651,6 +1834,69 @@ void MainWindow::onExportChart()
     m_xWindowCombo->setCurrentIndex(savedWin);
     m_xWindowCombo->blockSignals(false);
     refreshCharts();
+}
+
+void MainWindow::onBrowseDataDir()
+{
+    const QString startDir = m_dataDir.isEmpty() ? QDir::homePath() : m_dataDir;
+    const QString dir = QFileDialog::getExistingDirectory(
+        this, QStringLiteral("选择数据保存目录"), startDir);
+    if (dir.isEmpty()) {
+        return;
+    }
+
+    // 迁移已有采样 CSV 到新目录（新目录已有同名文件则不覆盖），保证历史曲线不断档
+    for (int i = 0; i < 14; ++i) {
+        const QString oldPath = sampleFilePath(i, m_dataDir);
+        const QString newPath = sampleFilePath(i, dir);
+        if (QFile::exists(oldPath) && !QFile::exists(newPath)) {
+            QFile::copy(oldPath, newPath);
+        }
+    }
+
+    m_dataDir = dir;
+    m_settings->setValue("data/saveDir", dir);
+    m_dataDirEdit->setText(dir);
+    loadSamples();
+    refreshCharts();
+    statusBar()->showMessage(QStringLiteral("数据保存目录已改为: %1").arg(dir), 5000);
+}
+
+void MainWindow::onExportData()
+{
+    if (m_selectedNode < 0 || m_selectedNode >= m_samples.size()
+        || m_samples[m_selectedNode].isEmpty()) {
+        statusBar()->showMessage(QStringLiteral("当前节点暂无采样数据，无法导出"), 4000);
+        return;
+    }
+
+    const QString defaultName = QStringLiteral("节点数据_%1_%2.csv")
+                                    .arg(m_wellView->nodeName(m_selectedNode))
+                                    .arg(QDateTime::currentDateTime().toString("yyyyMMdd_HHmmss"));
+    const QString path = QFileDialog::getSaveFileName(
+        this, QStringLiteral("导出节点历史数据"),
+        QDir::home().filePath(defaultName),
+        QStringLiteral("CSV 表格 (*.csv)"));
+    if (path.isEmpty()) {
+        return;
+    }
+
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        statusBar()->showMessage(QStringLiteral("导出失败，请检查路径权限"), 5000);
+        return;
+    }
+    // UTF-8 带 BOM：Excel 直接打开中文表头不乱码
+    file.write("\xEF\xBB\xBF");
+    QTextStream out(&file);
+    out << QStringLiteral("时间,温度(C),压力(MPa),电量(%)\n");
+    for (const Sample &s : m_samples[m_selectedNode]) {
+        out << s.time.toString("yyyy-MM-dd HH:mm:ss") << ','
+            << sampleField(s.tempC) << ','
+            << sampleField(s.pressMPa) << ','
+            << sampleField(s.batteryPct) << '\n';
+    }
+    statusBar()->showMessage(QStringLiteral("数据已导出: %1").arg(path), 6000);
 }
 
 void MainWindow::appendLog(const QString &text)

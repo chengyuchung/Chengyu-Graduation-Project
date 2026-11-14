@@ -317,12 +317,6 @@ msg_send_ret_t app_msg_send_report_downlink_fail(uint8_t down_addr)
                                       bsw_node_id_get(), down_addr);
 }
 
-msg_send_ret_t app_msg_send_report_downlink_fail_pair(uint8_t node_addr,
-                                                      uint8_t down_addr)
-{
-    return msg_send_report_link_alarm(PROTO_ALARM_LINK_FAIL, node_addr, down_addr);
-}
-
 msg_send_ret_t app_msg_send_report_downlink_restore(uint8_t down_addr)
 {
     return msg_send_report_link_alarm(PROTO_ALARM_LINK_RESTORE,

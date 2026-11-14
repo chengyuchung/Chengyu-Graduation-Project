@@ -6,10 +6,11 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 set(CMAKE_AUTOMOC ON)
+set(CMAKE_AUTORCC ON)
 
 find_package(Qt6 REQUIRED COMPONENTS Widgets SerialPort Charts)
 
-qt_add_executable(BFSK_SerialTool
+set(APP_SOURCES
     main.cpp
     serialmanager.cpp
     serialmanager.h
@@ -19,6 +20,16 @@ qt_add_executable(BFSK_SerialTool
     wellboreview.h
     mainwindow.cpp
     mainwindow.h
+    resources.qrc
+)
+
+# Windows：通过 .rc 把图标嵌入 exe（资源管理器文件图标）
+if(WIN32)
+    list(APPEND APP_SOURCES app.rc)
+endif()
+
+qt_add_executable(BFSK_SerialTool
+    ${APP_SOURCES}
 )
 
 target_link_libraries(BFSK_SerialTool PRIVATE

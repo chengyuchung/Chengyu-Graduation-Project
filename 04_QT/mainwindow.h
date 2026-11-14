@@ -4,6 +4,7 @@
 #include <QMainWindow>
 #include <QDateTime>
 #include <QVector>
+#include <QElapsedTimer>
 
 #include "protocolparser.h"
 
@@ -30,6 +31,7 @@ class QVBoxLayout;
 class QTabWidget;
 class QCheckBox;
 class QDoubleSpinBox;
+class QLineEdit;
 class QDateTimeAxis;
 class QChart;
 class QChartView;
@@ -56,6 +58,7 @@ private slots:
     void onSendBattery();
     void onSendFreq();
     void onSendScan();
+    void onSendHeartbeat();
     void onSendHelp();
     void onSendSetId();
     void onLineReceived(const QString &line);
@@ -63,7 +66,12 @@ private slots:
     void onDepthChanged(int meters);
     void onNodeDepthChanged();
     void onStaleCheck();
+    void onPendingTimeoutCheck();
     void onExportChart();
+    /** 导出选中节点历史采样为 CSV（Excel 可直接打开） */
+    void onExportData();
+    /** 选择数据保存目录（指定后所有采样自动写入该目录） */
+    void onBrowseDataDir();
     /** 示意图/下拉框选中节点变化：刷新卡片与曲线 */
     void onNodeSelected(int index);
 
@@ -78,7 +86,14 @@ private:
     void applySettings();
     void saveSettings();
     void handleResult(const QueryResult &res);
-    void sendLine(const QString &cmd);
+    /** 发送命令；expectType 非 Unknown 时登记待回复凭据（超时扫描/RTT 结算用） */
+    void sendLine(const QString &cmd,
+                  QueryResult::Type expectType = QueryResult::Type::Unknown,
+                  quint8 expectSrc = 0xFF);
+    /** 按回显类型/来源结算在途凭据（心跳首跳 ALIVE 标记、断链清凭据、匹配算 RTT） */
+    void settlePending(const QueryResult &res);
+    /** 动态超时阈值（按节点数/跳数，与固件定时参数对齐，见设计方案 §4.7） */
+    int timeoutForCmd(QueryResult::Type type, quint8 src) const;
     void appendLog(const QString &text);
     /** 按回显源地址更新井筒示意图节点（src=0 时兼容旧固件，落到井下末端节点）
      *  @return 映射后的节点索引 */
@@ -111,6 +126,8 @@ private:
     QLabel *m_linkStateLabel = nullptr;    // 顶栏连接状态（绿点已连接/灰点未连接）
     QSpinBox *m_nodeCountSpin = nullptr;
     QSpinBox *m_depthSpin = nullptr;
+    QLineEdit *m_dataDirEdit = nullptr;      // 数据保存目录显示（只读）
+    QPushButton *m_dataDirBtn = nullptr;     // 浏览选择目录
     QTimer *m_staleTimer = nullptr;
     QVBoxLayout *m_nodeDepthLayout = nullptr;      // 节点深度编辑行容器
     QVector<QSpinBox *> m_nodeDepthSpins;          // 各节点深度编辑器（索引 0 为井上，禁用）
@@ -127,6 +144,7 @@ private:
     QPushButton *m_btnBattery = nullptr;
     QPushButton *m_btnFreq = nullptr;
     QPushButton *m_btnScan = nullptr;
+    QPushButton *m_btnHeartbeat = nullptr;
     QPushButton *m_btnHelp = nullptr;
     QSpinBox *m_addrSpin = nullptr;
     QComboBox *m_targetCombo = nullptr;   // 查询目标节点（井下14/中继1~13）
@@ -184,6 +202,7 @@ private:
     QDoubleSpinBox *m_pressYMin = nullptr;
     QDoubleSpinBox *m_pressYMax = nullptr;
     QPushButton *m_exportBtn = nullptr;
+    QPushButton *m_exportDataBtn = nullptr;
 
     // 采样数据（曲线重绘与导出用，磁盘持久化保留最近 365 天）
     struct Sample {
@@ -193,6 +212,9 @@ private:
         double batteryPct = kSampleNoValue; // 电量 %（无值=哨兵）
     };
     QVector<QVector<Sample>> m_samples;   // 外层索引 = 节点索引（与示意图一致）
+
+    /** 采样数据保存目录（空 = 默认应用数据目录 AppData） */
+    QString m_dataDir;
 
     /** 从磁盘载入历史采样（按节点 CSV），并裁剪超过保留期的数据 */
     void loadSamples();
@@ -222,6 +244,18 @@ private:
     QVector<QDateTime> m_nodeLastUpdate;
 
     QSettings *m_settings = nullptr;
+
+    // 待回复凭据队列：发出命令即登记，收到匹配回复结算 RTT，超时未回告警
+    struct PendingCmd {
+        QString cmd;                    // 原命令文本（日志用）
+        QueryResult::Type expectType;   // 期望回复类型
+        quint8 expectSrc = 0xFF;        // 期望来源地址（0xFF = 不按 src 匹配）
+        QElapsedTimer timer;            // 自发送时刻计时
+        int timeoutMs = 0;              // 动态超时阈值（按跳数）
+        bool firstHopSeen = false;      // 心跳专用：是否已收到首跳 ALIVE（首跳预警只报一次）
+    };
+    QVector<PendingCmd> m_pending;
+    QTimer *m_pendingTimer = nullptr;   // 凭据超时扫描定时器
 };
 
 #endif // MAINWINDOW_H

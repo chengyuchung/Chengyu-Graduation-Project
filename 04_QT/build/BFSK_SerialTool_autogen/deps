@@ -1,6 +1,7 @@
 BFSK_SerialTool_autogen/timestamp: \
 	D:/QT/6.12.0/mingw_64/include/QtCore/QByteArray \
 	D:/QT/6.12.0/mingw_64/include/QtCore/QDateTime \
+	D:/QT/6.12.0/mingw_64/include/QtCore/QElapsedTimer \
 	D:/QT/6.12.0/mingw_64/include/QtCore/QObject \
 	D:/QT/6.12.0/mingw_64/include/QtCore/QString \
 	D:/QT/6.12.0/mingw_64/include/QtCore/QStringList \
@@ -48,6 +49,7 @@ BFSK_SerialTool_autogen/timestamp: \
 	D:/QT/6.12.0/mingw_64/include/QtCore/qdatastream.h \
 	D:/QT/6.12.0/mingw_64/include/QtCore/qdatetime.h \
 	D:/QT/6.12.0/mingw_64/include/QtCore/qdebug.h \
+	D:/QT/6.12.0/mingw_64/include/QtCore/qelapsedtimer.h \
 	D:/QT/6.12.0/mingw_64/include/QtCore/qendian.h \
 	D:/QT/6.12.0/mingw_64/include/QtCore/qexceptionhandling.h \
 	D:/QT/6.12.0/mingw_64/include/QtCore/qflags.h \
@@ -659,6 +661,7 @@ BFSK_SerialTool_autogen/timestamp: \
 	D:/work_code/BFSK_Demodulation/04_QT/mainwindow.h \
 	D:/work_code/BFSK_Demodulation/04_QT/protocolparser.cpp \
 	D:/work_code/BFSK_Demodulation/04_QT/protocolparser.h \
+	D:/work_code/BFSK_Demodulation/04_QT/resources.qrc \
 	D:/work_code/BFSK_Demodulation/04_QT/serialmanager.cpp \
 	D:/work_code/BFSK_Demodulation/04_QT/serialmanager.h \
 	D:/work_code/BFSK_Demodulation/04_QT/wellboreview.cpp \

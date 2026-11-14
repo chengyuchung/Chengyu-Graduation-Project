@@ -46,7 +46,7 @@
  *   0x0      | PROTO_TYPE_QUERY   | 查询命令（请求上报） | TEMP_PRESS, BATTERY, FREQ, HEARTBEAT
  *   0x1      | PROTO_TYPE_CONTROL | 控制命令（设置参数/状态） | SCAN（原休眠/唤醒/阈值设置已废弃）
  *   0x2      | PROTO_TYPE_ASK     | 逐跳握手       | 仅 FREQ_PAIR(0xB)（旧 HEARTBEAT/ALIVE/ACK/NACK 已移除）
- *   0x3      | PROTO_TYPE_RESPOND | 查询数据回复（上行） | TEMP_PRESS, BATTERY, FREQ, HEARTBEAT
+ *   0x3      | PROTO_TYPE_RESPOND | 查询数据回复（上行） | TEMP_PRESS, BATTERY, FREQ, HEARTBEAT, HEARTBEAT_ALIVE
  *   0x4      | PROTO_TYPE_ALARM   | 链路告警       | LINK_FAIL, LINK_RESTORE
  *   其他     | PROTO_TYPE_RESERVED | 保留              | -
  *
@@ -60,13 +60,21 @@
  *      2. 底节 -> 井上：RESPOND_TEMP_PRESS + 数据（中继逐跳转发）
  *      （业务帧即发即忘，无链路层 ACK/重传）
  *
- *   场景 2：心跳巡检（井上 -> 井下底节）
- *      1. 井上 -> 底节：QUERY_HEARTBEAT（载荷 target = 目标节点）
- *      2. 中继 K 向下转发的同时武装下游存活定时器；
- *         其下游节点的任何上行帧都会取消该定时器。
- *      3a. 全链路通畅：底节回 RESPOND_HEARTBEAT 逐跳上行至井上。
- *      3b. 中继 K 超时：K 向上报 ALARM_LINK_FAIL[(K<<4)|(K+1)] 并缓存
- *          该故障；后续 QUERY_HEARTBEAT 到达 K 时直接重报，不再下转。
+ *   场景 2：心跳巡检（井上 -> 井下底节，逐跳 alive 确认）
+ *      1. 井上 -> 底节：QUERY_HEARTBEAT（载荷 target = 底节，固定全链路巡检）
+ *      2. 中继 K 收到上级转来的心跳后：
+ *         a. 先向直接上级回 RESPOND_HEARTBEAT_ALIVE（载荷 source=K），
+ *            确认"上级与我之间链路正常"；该帧逐跳消费，上级收到即止，
+ *            不再继续上行；
+ *         b. 再向直接下级转发 QUERY_HEARTBEAT（下行不可用或已缓存
+ *            故障时不转发，直接向上报 ALARM_LINK_FAIL）。
+ *      3. 底节（目标节点）收到心跳：回 RESPOND_HEARTBEAT 逐跳上行至井上。
+ *      4. 中继 K 向下转发心跳后武装逐跳存活定时器（固定超时，不随深度
+ *         增长）：超时前未收到下游任何上行帧（正常为下游的 ALIVE），
+ *         向上报 ALARM_LINK_FAIL[(K<<4)|其直接下级] 并缓存该故障；
+ *         后续 QUERY_HEARTBEAT 到达 K 时直接重报，不再下转。
+ *      5. 井上判定：收到 RESPOND_HEARTBEAT = 全链路通畅；
+ *         收到 ALARM_LINK_FAIL = 链路断裂，断点位置由载荷指明。
  *
  *   场景 3：链路故障告警（中继 -> 井上）
  *      1. 中继 -> 井上：ALARM_LINK_FAIL（下游坏死，即发即忘）
@@ -192,6 +200,8 @@ typedef enum
  * @brief RESPOND - 响应帧子类型（查询命令的数据回复，上行）
  * @details 与 QUERY 子类型一一对应：井上发起 QUERY_*，目标节点以 RESPOND_* 回数据。
  *          载荷首字节为真实来源节点（端到端，不被中继改写），其后为业务数据。
+ * @note    例外：HEARTBEAT_ALIVE 为逐跳存活确认帧（中继 -> 直接上级），
+ *          由直接上级逐跳消费，不端到端上行至井上。
  */
 typedef enum
 {
@@ -199,6 +209,7 @@ typedef enum
     PROTO_RESPOND_BATTERY    = 0x1,   /* 电池查询回复：载荷 [source(1)][batt_pct(1)] */
     PROTO_RESPOND_FREQ       = 0x4,   /* 频点查询回复：载荷 [source(1)][up_f0(2)][up_f1(2)][dn_f0(2)][dn_f1(2)] */
     PROTO_RESPOND_HEARTBEAT = 0x5,  /* 载荷 [source(1)]：全链路通畅回复，目标节点 -> 井上 */
+    PROTO_RESPOND_HEARTBEAT_ALIVE = 0x6, /* 载荷 [source(1)]：逐跳存活回复，中继 -> 直接上级，逐跳消费不上转 */
 } proto_respond_msg_t;
 
 /**
@@ -374,6 +385,9 @@ typedef struct
 
 /** 心跳响应载荷大小：仅端到端来源地址 */
 #define PROTO_RESPOND_HEARTBEAT_PAYLOAD_SIZE  (PROTO_E2E_ADDR_SIZE)                                 /* 1 */
+
+/** 心跳逐跳存活回复载荷大小：仅端到端来源地址（回复节点自身） */
+#define PROTO_RESPOND_HEARTBEAT_ALIVE_PAYLOAD_SIZE (PROTO_E2E_ADDR_SIZE)                            /* 1 */
 
 /** 链路故障告警载荷大小：1 字节打包 (node_addr<<4)|downstream_addr */
 #define PROTO_ALARM_LINK_FAIL_PAYLOAD_SIZE    (1u)

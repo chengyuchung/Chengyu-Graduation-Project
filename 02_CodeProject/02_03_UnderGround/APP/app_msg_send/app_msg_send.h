@@ -118,19 +118,6 @@ void app_msg_send_pump(uint32_t now_tick);
 msg_send_ret_t app_msg_send_report_downlink_fail(uint8_t down_addr);
 
 /**
- * @brief 以显式故障对重报缓存的下行链路故障
- * @param node_addr 最初检出故障的节点（载荷高 4 位）
- * @param down_addr 其坏死的下游邻居（载荷低 4 位）
- * @return MSG_SEND_OK = 已暂存等待上行发出
- *
- * @details
- * 用于 QUERY_HEARTBEAT 到达已缓存下游故障（学自转发的 ALARM_LINK_FAIL）
- * 的中继时：该中继不再继续下转心跳，而是把原始故障对直接重报井上。
- */
-msg_send_ret_t app_msg_send_report_downlink_fail_pair(uint8_t node_addr,
-                                                      uint8_t down_addr);
-
-/**
  * @brief 上报下行链路恢复告警（ALARM_LINK_RESTORE）
  * @param down_addr 刚重建链路的下游邻居地址（4 位）
  * @return MSG_SEND_OK = 已暂存等待上行发出

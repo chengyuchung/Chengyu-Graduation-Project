@@ -317,7 +317,8 @@
 		"D:/QT/6.12.0/mingw_64/lib/cmake/Qt6Charts/Qt6ChartsTargets-relwithdebinfo.cmake",
 		"D:/QT/6.12.0/mingw_64/lib/cmake/Qt6Charts/Qt6ChartsAdditionalTargetInfo.cmake",
 		"D:/QT/6.12.0/mingw_64/lib/cmake/Qt6Charts/Qt6ChartsVersionlessAliasTargets.cmake",
-		"D:/QT/6.12.0/mingw_64/lib/cmake/Qt6/windows/app.exe.manifest.in"
+		"D:/QT/6.12.0/mingw_64/lib/cmake/Qt6/windows/app.exe.manifest.in",
+		"D:/work_code/BFSK_Demodulation/04_QT/resources.qrc"
 	],
 	"CMAKE_SOURCE_DIR" : "D:/work_code/BFSK_Demodulation/04_QT",
 	"CROSS_CONFIG" : false,

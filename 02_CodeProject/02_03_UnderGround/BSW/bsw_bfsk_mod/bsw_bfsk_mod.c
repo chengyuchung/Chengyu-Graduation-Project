@@ -59,13 +59,6 @@
  */
 #define BSW_BFSK_MOD_LISTEN_FILL_MS  (40U)
 
-/**
- * 发前监听上限（ms）：总线仍忙则强制发送
- * @details 避免无限退让导致 ACK 等应答帧被一直扣住，
- *          与对端的等待形成互相锁死
- */
-#define BSW_BFSK_MOD_LISTEN_MAX_MS   (500U)
-
 /* ========== 内部状态 ========== */
 
 /**

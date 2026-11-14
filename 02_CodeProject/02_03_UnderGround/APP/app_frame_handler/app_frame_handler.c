@@ -209,6 +209,14 @@ static bool _is_handshake_reply_frame(const proto_frame_t *p_frame);
 static bool _is_forwardable_frame(const proto_frame_t *p_frame);
 static frame_handler_ret_t _send_frames(const proto_frame_t *p_frames, uint8_t count);
 
+/* 心跳逐跳 alive（中继分支） */
+static frame_handler_ret_t _handle_relay_heartbeat(const proto_frame_t *p_frame,
+                                                   uint8_t local_addr,
+                                                   frame_handler_route_t *p_route);
+static void _build_link_fail_alarm(proto_frame_t *p_alarm, uint8_t dst_addr,
+                                   uint8_t src_addr, uint8_t node_addr,
+                                   uint8_t down_addr);
+
 /* ========== QUERY 处理函数表 ========== */
 
 /**
@@ -354,6 +362,26 @@ frame_handler_ret_t app_frame_handler_dispatch(const proto_frame_t *frame,
         {
             bool from_up = (frame->addr.src < local_addr);
 
+            /* 逐跳存活确认帧：逐跳消费，不再继续上行。
+             * 该帧 dst 即直接上级（本机），收到即完成本跳存活证明
+             * （存活定时器取消由 app_link 依据 src 方向统一处理） */
+            if ((frame->type_info.type == PROTO_TYPE_RESPOND)
+                && (frame->type_info.msg_num == PROTO_RESPOND_HEARTBEAT_ALIVE))
+            {
+                return FRAME_HANDLER_OK;
+            }
+
+            /* 心跳巡检（逐跳 alive）：先回 ALIVE 给上级，再决定下转。
+             * 必须先于 ① 判定：下行不可用 / 故障缓存命中时 ALIVE 仍要回
+             * （确认"上级<->本机"一跳正常），故障改由跟随帧上报 */
+            if (from_up
+                && (frame->type_info.type == PROTO_TYPE_QUERY)
+                && (frame->type_info.msg_num == PROTO_QUERY_HEARTBEAT)
+                && (frame->payload_len >= PROTO_CMD_PAYLOAD_SIZE))
+            {
+                return _handle_relay_heartbeat(frame, local_addr, p_route);
+            }
+
             /* ① 下行断链拦截：命令来自上游、需要向下转发，但下行链路不完整
              *    （下级地址未知 或 下行频点未锁定）→ 不能下发（下发必失败静默丢帧），
              *    通过路由标记让 app_link 立即向上报 ALARM_LINK_FAIL（fire-and-forget） */
@@ -368,36 +396,10 @@ frame_handler_ret_t app_frame_handler_dispatch(const proto_frame_t *frame,
                 return FRAME_HANDLER_OK;
             }
 
-            /* ② 心跳故障缓存捷径：QUERY_HEARTBEAT 需向下穿过已知断链时，
-             *    直接向上重报缓存的故障对，不再向下转发（节约巡检时间） */
-            if (from_up
-                && (frame->type_info.type == PROTO_TYPE_QUERY)
-                && (frame->type_info.msg_num == PROTO_QUERY_HEARTBEAT)
-                && (frame->payload_len >= PROTO_CMD_PAYLOAD_SIZE)
-                && app_link_fault_cache_blocks(frame->payload[0]))
-            {
-                uint8_t f_node = 0U;
-                uint8_t f_down = 0U;
-                if (app_link_fault_cache_get(&f_node, &f_down))
-                {
-                    (void)app_msg_send_report_downlink_fail_pair(f_node, f_down);
-                }
-                return FRAME_HANDLER_OK;
-            }
-
-            /* ③ 转发到对侧邻居：dst=对侧地址、src=本机（fire-and-forget，无 ACK） */
+            /* ② 转发到对侧邻居：dst=对侧地址、src=本机（fire-and-forget，无 ACK） */
             bool has_peer = from_up ? bsw_node_id_has_downstream() : bsw_node_id_has_upstream();
             if (has_peer)
             {
-                /* 心跳查询向下转发：武装下游存活定时器（到期判下游死并上报） */
-                if (from_up
-                    && (frame->type_info.type == PROTO_TYPE_QUERY)
-                    && (frame->type_info.msg_num == PROTO_QUERY_HEARTBEAT)
-                    && (frame->payload_len >= PROTO_CMD_PAYLOAD_SIZE))
-                {
-                    app_link_arm_downstream_alive(frame->payload[0], s_now_tick);
-                }
-
                 /* 向上转发的 ALARM：学习/清除故障缓存（供后续心跳捷径使用） */
                 if ((!from_up)
                     && (frame->type_info.type == PROTO_TYPE_ALARM)
@@ -1206,6 +1208,115 @@ static bool _is_forwardable_frame(const proto_frame_t *p_frame)
         || (p_frame->type_info.type == PROTO_TYPE_CONTROL)
         || (p_frame->type_info.type == PROTO_TYPE_RESPOND)
         || (p_frame->type_info.type == PROTO_TYPE_ALARM);
+}
+
+/**
+ * @brief 构造链路故障告警帧（ALARM_LINK_FAIL）
+ * @param p_alarm 输出：帧对象
+ * @param dst_addr 发送目标（直接上级）
+ * @param src_addr 本机地址
+ * @param node_addr 判死发起节点（载荷高 4 位）
+ * @param down_addr 其坏死的直接下级（载荷低 4 位）
+ */
+static void _build_link_fail_alarm(proto_frame_t *p_alarm, uint8_t dst_addr,
+                                   uint8_t src_addr, uint8_t node_addr,
+                                   uint8_t down_addr)
+{
+    p_alarm->addr.dst = dst_addr;
+    p_alarm->addr.src = src_addr;
+    p_alarm->type_info.type = PROTO_TYPE_ALARM;
+    p_alarm->type_info.msg_num = PROTO_ALARM_LINK_FAIL;
+    p_alarm->payload_len = PROTO_ALARM_LINK_FAIL_PAYLOAD_SIZE;
+    p_alarm->payload[0] = (uint8_t)(((uint8_t)(node_addr << 4) & (uint8_t)0xF0u)
+                                    | (down_addr & PROTO_ADDR_NIBBLE_MASK));
+}
+
+/**
+ * @brief 中继处理心跳巡检（逐跳 alive 确认）
+ * @param frame 心跳查询帧（来自上级、目标非本机）
+ * @param local_addr 本机地址
+ * @param p_route 路由信息输出（可空）
+ * @return 处理结果
+ *
+ * @details 时序（半双工，先回后转）：
+ *  1. 先向直接上级回 RESPOND_HEARTBEAT_ALIVE，确认"上级<->本机"一跳正常。
+ *     必须先回再转：若先下转，下游的 ALIVE 回复将与本机未结束的发射窗
+ *     在半双工信道上自撞。
+ *  2. 再三分支处理心跳本体：
+ *     a. 下行不可用：不转发；下级地址已知则向上报故障并缓存；
+ *     b. 故障缓存命中：不转发；直接向上重报缓存的故障对；
+ *     c. 正常：向下转发并武装逐跳存活定时器（等下游 ALIVE）。
+ *  单帧暂存缓冲一次只容一帧：ALIVE 先行暂存，第二帧以跟随帧入队
+ *  （app_link_queue_followup），由 MOD 阶段在 ALIVE 发完后接力派发。
+ */
+static frame_handler_ret_t _handle_relay_heartbeat(const proto_frame_t *frame,
+                                                   uint8_t local_addr,
+                                                   frame_handler_route_t *p_route)
+{
+    /* 1. 先回 ALIVE 给直接上级（逐跳消费，不会继续上行） */
+    proto_frame_t alive;
+    alive.addr.dst = frame->addr.src;   /* 原路回给上级 */
+    alive.addr.src = local_addr;
+    alive.type_info.type = PROTO_TYPE_RESPOND;
+    alive.type_info.msg_num = PROTO_RESPOND_HEARTBEAT_ALIVE;
+    alive.payload_len = PROTO_RESPOND_HEARTBEAT_ALIVE_PAYLOAD_SIZE;
+    alive.payload[0] = local_addr;      /* 端到端来源 = 本机 */
+
+    app_msg_freq_set_tx_dir(APP_FREQ_DIR_UPLINK);
+    if (app_msg_send_frame(&alive) != MSG_SEND_OK)
+    {
+        return FRAME_HANDLER_ERR_SEND_FAIL;
+    }
+
+    /* 2a. 下行不可用：不转发。下级地址已知则跟随帧上报故障并缓存；
+     *     下级地址未知则放弃上报（与原下行断链拦截语义一致） */
+    if (!bsw_node_id_has_downstream()
+        || !app_msg_freq_is_locked(app_msg_freq_downlink()))
+    {
+        if (bsw_node_id_has_downstream())
+        {
+            uint8_t dn = bsw_node_id_get_downstream();
+            proto_frame_t alarm;
+
+            _build_link_fail_alarm(&alarm, frame->addr.src, local_addr, local_addr, dn);
+            app_link_fault_cache_set(local_addr, dn);
+            app_link_queue_followup(&alarm, APP_FREQ_DIR_UPLINK, false);
+        }
+        return FRAME_HANDLER_OK;
+    }
+
+    /* 2b. 故障缓存命中：心跳需向下穿过已知断链，不转发，
+     *     跟随帧直接向上重报缓存的故障对（节约巡检时间） */
+    if (app_link_fault_cache_blocks(frame->payload[0]))
+    {
+        uint8_t f_node = 0U;
+        uint8_t f_down = 0U;
+
+        if (app_link_fault_cache_get(&f_node, &f_down))
+        {
+            proto_frame_t alarm;
+
+            _build_link_fail_alarm(&alarm, frame->addr.src, local_addr, f_node, f_down);
+            app_link_queue_followup(&alarm, APP_FREQ_DIR_UPLINK, false);
+        }
+        return FRAME_HANDLER_OK;
+    }
+
+    /* 2c. 正常：心跳作为跟随帧向下转发，暂存后武装逐跳存活定时器
+     *     （到期未收到下游 ALIVE 则判下游死，由 app_link 向上报 ALARM_LINK_FAIL） */
+    proto_frame_t fwd = *frame;
+    fwd.addr.dst = bsw_node_id_get_downstream();
+    fwd.addr.src = local_addr;
+
+    app_link_queue_followup(&fwd, APP_FREQ_DIR_DOWNLINK, true);
+
+    if (p_route != NULL)
+    {
+        p_route->to_uplink = 0U;   /* 转发方向向下 */
+        p_route->forwarded = 1U;
+    }
+
+    return FRAME_HANDLER_OK;
 }
 
 /**
