@@ -1,16 +1,16 @@
 /**
  * @file    app_task.h
- * @brief   APP ²ã FreeRTOS ÈÎÎñÍ³Ò»¹ÜÀí
- * @note    ËùÓÐÒµÎñÈÎÎñµÄ´´½¨¶¼¼¯ÖÐÔÚ app_task.c ÖÐ
- *          app_main_init() µ÷Ò»´Î app_task_create_all() ¼´¿É
- *          osKernelStart() ÈÔÓÉ main.c µ÷ÓÃ
+ * @brief   APP å±‚ FreeRTOS ä»»åŠ¡ç»Ÿä¸€ç®¡ç†
+ * @note    æ‰€æœ‰ä¸šåŠ¡ä»»åŠ¡çš„åˆ›å»ºéƒ½é›†ä¸­åœ¨ app_task.c ä¸­
+ *          app_main_init() è°ƒä¸€æ¬¡ app_task_create_all() å³å¯
+ *          osKernelStart() ä»ç”± main.c è°ƒç”¨
  *
- * Éè¼ÆÒªµã£º
- *   - ÈÎÎñÃèÊö·û±í£¨task_desc_t Êý×é£©£ºÒÔºóÐÂÔöÈÎÎñÖ»×·¼ÓÒ»ÐÐ
- *   - ¼¯ÖÐÊ½ osThreadNew µ÷ÓÃ£¬±ãÓÚÍ³Ò»´òÈÕÖ¾ / ´íÎó´¦Àí
- *   - ²»³ÖÓÐÈÎºÎÒµÎñÂß¼­£¬Ö»×ö"×¢²áÓë´´½¨"
- *   - ÈÎÎñ²ÎÊýÈ«²¿×ßºê¶¨Òå£¨ÓÅÏÈ¼¶ / Õ»´óÐ¡ / tick ÖÜÆÚ£©
- *     ·½±ãºóÆÚµ÷²ÎÓë¼ô²Ã
+ * è®¾è®¡è¦ç‚¹ï¼š
+ *   - ä»»åŠ¡æè¿°ç¬¦è¡¨ï¼ˆtask_desc_t æ•°ç»„ï¼‰ï¼šä»¥åŽæ–°å¢žä»»åŠ¡åªè¿½åŠ ä¸€è¡Œ
+ *   - é›†ä¸­å¼ osThreadNew è°ƒç”¨ï¼Œä¾¿äºŽç»Ÿä¸€æ‰“æ—¥å¿— / é”™è¯¯å¤„ç†
+ *   - ä¸æŒæœ‰ä»»ä½•ä¸šåŠ¡é€»è¾‘ï¼Œåªåš"æ³¨å†Œä¸Žåˆ›å»º"
+ *   - ä»»åŠ¡å‚æ•°å…¨éƒ¨èµ°å®å®šä¹‰ï¼ˆä¼˜å…ˆçº§ / æ ˆå¤§å° / tick å‘¨æœŸï¼‰
+ *     æ–¹ä¾¿åŽæœŸè°ƒå‚ä¸Žå‰ªè£
  */
 
 #ifndef APP_TASK_H
@@ -22,100 +22,100 @@ extern "C" {
 
 #include <stdint.h>
 
-/* ========== ÈÎÎñ²ÎÊý£¨¼¯ÖÐºê¶¨Òå£¬±ãÓÚºóÆÚÐÞ¸Ä£© ==========
+/* ========== ä»»åŠ¡å‚æ•°ï¼ˆé›†ä¸­å®å®šä¹‰ï¼Œä¾¿äºŽåŽæœŸä¿®æ”¹ï¼‰ ==========
  *
- * ¼ÓÐÂÈÎÎñÊ±£¬ÔÚÕâÀï×·¼ÓÒ»×é "<TASK>_<PARAM>" ºê£¬È»ºóÔÚ
- * app_task.c ÓÃ osThreadDef / osDelay µÈÒýÓÃ¼´¿É¡£
+ * åŠ æ–°ä»»åŠ¡æ—¶ï¼Œåœ¨è¿™é‡Œè¿½åŠ ä¸€ç»„ "<TASK>_<PARAM>" å®ï¼Œç„¶åŽåœ¨
+ * app_task.c ç”¨ osThreadDef / osDelay ç­‰å¼•ç”¨å³å¯ã€‚
  */
 
-/* ---- Sensor ÈÎÎñ£ºÖÜÆÚÐÔ¸üÐÂ¾®ÏÂÎÂÑ¹Êý¾Ý ---- */
+/* ---- Sensor ä»»åŠ¡ï¼šå‘¨æœŸæ€§æ›´æ–°äº•ä¸‹æ¸©åŽ‹æ•°æ® ---- */
 
-/** ÈÎÎñÓÅÏÈ¼¶£¨CMSIS-RTOS v1 Ã¶¾Ù£ºosPriorityIdle / Low / BelowNormal / Normal / AboveNormal / High / Realtime£© */
+/** ä»»åŠ¡ä¼˜å…ˆçº§ï¼ˆCMSIS-RTOS v1 æžšä¸¾ï¼šosPriorityIdle / Low / BelowNormal / Normal / AboveNormal / High / Realtimeï¼‰ */
 #ifndef APP_TASK_SENSOR_PRIORITY
 #define APP_TASK_SENSOR_PRIORITY      osPriorityNormal
 #endif
 
-/** ÈÎÎñÕ»´óÐ¡£¨µ¥Î»£º×Ö½Ú£»CMSIS-RTOS v1 stacksize ²ÎÊýÊÇ BYTES ²»ÊÇ WORDS£© */
+/** ä»»åŠ¡æ ˆå¤§å°ï¼ˆå•ä½ï¼šå­—èŠ‚ï¼›CMSIS-RTOS v1 stacksize å‚æ•°æ˜¯ BYTES ä¸æ˜¯ WORDSï¼‰ */
 #ifndef APP_TASK_SENSOR_STACK_BYTES
-#define APP_TASK_SENSOR_STACK_BYTES   384U    /* 96 word£¬¶ÔÆë FreeRTOS Õ»Á£¶È */
+#define APP_TASK_SENSOR_STACK_BYTES   384U    /* 96 wordï¼Œå¯¹é½ FreeRTOS æ ˆç²’åº¦ */
                                             
 #endif
 
-/** Sensor ÈÎÎñµ÷¶È tick£¨ÈÎÎñÃ¿¶àÉÙ ms ±»µ÷¶ÈÒ»´Î£©
- *  ÕæÊµ²ÉÑù½Ú×àÓÉ app_sensor.c ÄÚ²¿°´ APP_SENSOR_SAMPLE_PERIOD_MS ¿ØÖÆ£¬
- *  ´Ë´¦Ö»ÐèÒª±£Ö¤ task µ÷ÓÃÆµÂÊ ? ²ÉÑùÖÜÆÚ¼´¿É£¨100ms ÊÇºÏÊÊÁ£¶È£©¡£ */
+/** Sensor ä»»åŠ¡è°ƒåº¦ tickï¼ˆä»»åŠ¡æ¯å¤šå°‘ ms è¢«è°ƒåº¦ä¸€æ¬¡ï¼‰
+ *  çœŸå®žé‡‡æ ·èŠ‚å¥ç”± app_sensor.c å†…éƒ¨æŒ‰ APP_SENSOR_SAMPLE_PERIOD_MS æŽ§åˆ¶ï¼Œ
+ *  æ­¤å¤„åªéœ€è¦ä¿è¯ task è°ƒç”¨é¢‘çŽ‡ä¸ä½ŽäºŽé‡‡æ ·å‘¨æœŸå³å¯ï¼ˆ100ms æ˜¯åˆé€‚ç²’åº¦ï¼‰ã€‚ */
 #ifndef APP_TASK_SENSOR_TICK_MS
 #define APP_TASK_SENSOR_TICK_MS       100U
 #endif
 
 
-/* ---- Cmd ÈÎÎñ£º´®¿ÚÃüÁî¿ØÖÆÌ¨ ---- */
+/* ---- Cmd ä»»åŠ¡ï¼šä¸²å£å‘½ä»¤æŽ§åˆ¶å° ---- */
 
-/** ÈÎÎñÓÅÏÈ¼¶ */
+/** ä»»åŠ¡ä¼˜å…ˆçº§ */
 #ifndef APP_TASK_CMD_PRIORITY
 #define APP_TASK_CMD_PRIORITY       osPriorityNormal
 #endif
 
-/** ÈÎÎñÕ»´óÐ¡£¨×Ö½Ú£©¡£ÔëÉùµ×µ÷ÊÔ¼à²â£¨ÃüÁî n£©µ÷ÓÃ bsw_adc_ringbuf_calc_rms_sq()£¬
- *  ÆäÕ»ÉÏ¿ìÕÕÔ¼ 800B£¬Ô­ 512B »á±¬Õ»£¬È¡ 1536B Áô×ãÓàÁ¿¡£ */
+/** ä»»åŠ¡æ ˆå¤§å°ï¼ˆå­—èŠ‚ï¼‰ã€‚å™ªå£°åº•è°ƒè¯•ç›‘æµ‹ï¼ˆå‘½ä»¤ nï¼‰è°ƒç”¨ bsw_adc_ringbuf_calc_rms_sq()ï¼Œ
+ *  å…¶æ ˆä¸Šå¿«ç…§çº¦ 800Bï¼ŒåŽŸ 512B ä¼šçˆ†æ ˆï¼Œå– 1536B ç•™è¶³ä½™é‡ã€‚ */
 #ifndef APP_TASK_CMD_STACK_BYTES
 #define APP_TASK_CMD_STACK_BYTES    1536U
 #endif
 
-/** Cmd ÈÎÎñµ÷¶È tick£º´®¿ÚÃüÁî½âÎö£¬10ms Á£¶È×ã¹»¡£ */
+/** Cmd ä»»åŠ¡è°ƒåº¦ tickï¼šä¸²å£å‘½ä»¤è§£æžï¼Œ10ms ç²’åº¦è¶³å¤Ÿã€‚ */
 #ifndef APP_TASK_CMD_TICK_MS
 #define APP_TASK_CMD_TICK_MS        10U
 #endif
 
 
-/* ---- Fsm ÈÎÎñ£º½ÚµãÖ÷×´Ì¬»ú£¨º¬ app_link ½âµ÷Á÷Ë®Ïß£© ---- */
+/* ---- Fsm ä»»åŠ¡ï¼šèŠ‚ç‚¹ä¸»çŠ¶æ€æœºï¼ˆå« app_link è§£è°ƒæµæ°´çº¿ï¼‰ ---- */
 
-/** ÈÎÎñÓÅÏÈ¼¶ */
+/** ä»»åŠ¡ä¼˜å…ˆçº§ */
 #ifndef APP_TASK_FSM_PRIORITY
 #define APP_TASK_FSM_PRIORITY       osPriorityNormal
 #endif
 
-/** ÈÎÎñÕ»´óÐ¡£¨×Ö½Ú£©¡£FSM ÈÎÎñÅÜ app_link ½âµ÷Á÷Ë®Ïß£¬
- *  _run_demod ÄÚ²¿ÓÐ 256B µÄ bit »º³å¾Ö²¿Êý×é£¬Õ»ÐèÁô×ãÓàÁ¿¡£ */
+/** ä»»åŠ¡æ ˆå¤§å°ï¼ˆå­—èŠ‚ï¼‰ã€‚FSM ä»»åŠ¡è·‘ app_link è§£è°ƒæµæ°´çº¿ï¼Œ
+ *  _run_demod å†…éƒ¨æœ‰ 256B çš„ bit ç¼“å†²å±€éƒ¨æ•°ç»„ï¼Œæ ˆéœ€ç•™è¶³ä½™é‡ã€‚ */
 #ifndef APP_TASK_FSM_STACK_BYTES
 #define APP_TASK_FSM_STACK_BYTES    1024U
 #endif
 
-/** Fsm ÈÎÎñµ÷¶È tick£ºÖ÷×´Ì¬»ú·ÖÅÉ + ½âµ÷Á÷Ë®Ïß£¬10ms Á£¶È¡£ */
+/** Fsm ä»»åŠ¡è°ƒåº¦ tickï¼šä¸»çŠ¶æ€æœºåˆ†æ´¾ + è§£è°ƒæµæ°´çº¿ï¼Œ10ms ç²’åº¦ã€‚ */
 #ifndef APP_TASK_FSM_TICK_MS
 #define APP_TASK_FSM_TICK_MS        10U
 #endif
 
 
-/* ---- Tx ÈÎÎñ£º×¨Ö°²¨ÐÎ·¢ËÍ + ACK ³¬Ê±ÖØ´« ---- */
+/* ---- Tx ä»»åŠ¡ï¼šä¸“èŒæ³¢å½¢å‘é€ + ACK è¶…æ—¶é‡ä¼  ---- */
 
-/** ÈÎÎñÓÅÏÈ¼¶ */
+/** ä»»åŠ¡ä¼˜å…ˆçº§ */
 #ifndef APP_TASK_TX_PRIORITY
 #define APP_TASK_TX_PRIORITY        osPriorityNormal
 #endif
 
-/** ÈÎÎñÕ»´óÐ¡£¨×Ö½Ú£©¡£µ÷ÖÆÆ÷·¢Ç°¼àÌýµ÷ÓÃ bsw_adc_ringbuf_calc_rms_sq()£¬
- *  ÆäÕ»ÉÏ¿ìÕÕÔ¼ 800B£¬Ô­ 512B »á±¬Õ»£¬È¡ 1536B Áô×ãÓàÁ¿¡£ */
+/** ä»»åŠ¡æ ˆå¤§å°ï¼ˆå­—èŠ‚ï¼‰ã€‚è°ƒåˆ¶å™¨å‘å‰ç›‘å¬è°ƒç”¨ bsw_adc_ringbuf_calc_rms_sq()ï¼Œ
+ *  å…¶æ ˆä¸Šå¿«ç…§çº¦ 800Bï¼ŒåŽŸ 512B ä¼šçˆ†æ ˆï¼Œå– 1536B ç•™è¶³ä½™é‡ã€‚ */
 #ifndef APP_TASK_TX_STACK_BYTES
 #define APP_TASK_TX_STACK_BYTES     1536U
 #endif
 
-/** Tx ÈÎÎñµ÷¶È tick£º¸²¸Ç 10ms Ô¤ÈÈ/ÀäÈ´£»40ms/bit ÓÉ bsw_bfsk_mod_run()
- *  ÄÚ²¿°´Ê±¼ä¾«È·¿ØÖÆ£¬ÎÞÐèÈÎÎñ¶ÔÆëµ½ 40ms¡£ */
+/** Tx ä»»åŠ¡è°ƒåº¦ tickï¼šè¦†ç›– 10ms é¢„çƒ­/å†·å´ï¼›40ms/bit ç”± bsw_bfsk_mod_run()
+ *  å†…éƒ¨æŒ‰æ—¶é—´ç²¾ç¡®æŽ§åˆ¶ï¼Œæ— éœ€ä»»åŠ¡å¯¹é½åˆ° 40msã€‚ */
 #ifndef APP_TASK_TX_TICK_MS
 #define APP_TASK_TX_TICK_MS         10U
 #endif
 
 
 /**
- * @brief   ´´½¨ APP ²ãËùÓÐ FreeRTOS ÈÎÎñ
- * @note    ±ØÐëÏÈÍê³ÉÒÔÏÂÇ°ÖÃ³õÊ¼»¯£º
+ * @brief   åˆ›å»º APP å±‚æ‰€æœ‰ FreeRTOS ä»»åŠ¡
+ * @note    å¿…é¡»å…ˆå®Œæˆä»¥ä¸‹å‰ç½®åˆå§‹åŒ–ï¼š
  *          - HAL_Init()
- *          - ËùÓÐ MCAL ³õÊ¼»¯£¨app_main_init ÄÚÒÑ°üº¬£©
- *          - ËùÓÐ BSW ³õÊ¼»¯£¨app_main_init ÄÚÒÑ°üº¬£©
+ *          - æ‰€æœ‰ MCAL åˆå§‹åŒ–ï¼ˆapp_main_init å†…å·²åŒ…å«ï¼‰
+ *          - æ‰€æœ‰ BSW åˆå§‹åŒ–ï¼ˆapp_main_init å†…å·²åŒ…å«ï¼‰
  *
- *          ±¾º¯ÊýÖ»´´½¨ÈÎÎñ£¬²»Æô¶¯µ÷¶ÈÆ÷¡£
- *          µ÷¶ÈÆ÷ÓÉ main.c Í¨¹ý osKernelStart() Æô¶¯¡£
+ *          æœ¬å‡½æ•°åªåˆ›å»ºä»»åŠ¡ï¼Œä¸å¯åŠ¨è°ƒåº¦å™¨ã€‚
+ *          è°ƒåº¦å™¨ç”± main.c é€šè¿‡ osKernelStart() å¯åŠ¨ã€‚
  */
 void app_task_create_all(void);
 

@@ -1,5 +1,5 @@
 /**
- * @file    app_main.h - ¾®ÏÂ½Úµã APP ²ãÈë¿Ú
+ * @file    app_main.h - äº•ä¸‹èŠ‚ç‚¹ APP å±‚å…¥å£
  */
 #ifndef APP_MAIN_H
 #define APP_MAIN_H
@@ -8,27 +8,27 @@
 extern "C" {
 #endif
 
-/* ========== ¼æÈİ±ğÃû£¨Ô­ÓĞÄ£¿éÒÀÀµ sys_state_t£© ========== */
-/* ¾É sys_state_t ÒÑÇ¨ÒÆÖÁ app_node_fsm.h ÖĞµÄ node_state_t£¬
- * Îª±ÜÃâ app_sensor / app_task ´óÁ¿¸Ä include£¬´Ë´¦±£Áô±ğÃûÓ³Éä¡£
- * ĞÂ´úÂëÇëÖ±½Ó include "app_node_fsm.h" ²¢Ê¹ÓÃ node_state_t¡£
+/* ========== å…¼å®¹åˆ«åï¼ˆåŸæœ‰æ¨¡å—ä¾èµ– sys_state_tï¼‰ ========== */
+/* æ—§ sys_state_t å·²è¿ç§»è‡³ app_node_fsm.h ä¸­çš„ node_state_tï¼Œ
+ * ä¸ºé¿å… app_sensor / app_task å¤§é‡æ”¹ includeï¼Œæ­¤å¤„ä¿ç•™åˆ«åæ˜ å°„ã€‚
+ * æ–°ä»£ç è¯·ç›´æ¥ include "app_node_fsm.h" å¹¶ä½¿ç”¨ node_state_tã€‚
  *
- * ×¢£ºÊ¹ÓÃÏà¶ÔÂ·¾¶ include£¬ÒòÎª Keil ÏîÄ¿Àï APP ¸÷×ÓÄ£¿é
- * ÉĞÎ´¼ÓÈë Include Path¡£ºóĞøÈôÍ³Ò»¼Ó include path ¿É¸Ä»Ø¶ÌÃû¡£ */
-#include "../app_node_fsm/app_node_fsm.h"   /* node_state_t ÔÚ´Ë¶¨Òå */
+ * æ³¨ï¼šä½¿ç”¨ç›¸å¯¹è·¯å¾„ includeï¼Œå› ä¸º Keil é¡¹ç›®é‡Œ APP å„å­æ¨¡å—
+ * å°šæœªåŠ å…¥ Include Pathã€‚åç»­è‹¥ç»Ÿä¸€åŠ  include path å¯æ”¹å›çŸ­åã€‚ */
+#include "../app_node_fsm/app_node_fsm.h"   /* node_state_t åœ¨æ­¤å®šä¹‰ */
 
 #define SYS_STATE_INIT    NODE_BOOT
 #define SYS_STATE_SCAN    NODE_SCAN_LISTEN
 #define SYS_STATE_LINKED  NODE_LINKED
-#define SYS_STATE_WORK    NODE_LINKED  /* ¹¤×÷Ä£Ê½¶ÔÓ¦ LINKED£¨Æµ¶ÔÒÑËø¶¨£© */
+#define SYS_STATE_WORK    NODE_LINKED  /* å·¥ä½œæ¨¡å¼å¯¹åº” LINKEDï¼ˆé¢‘å¯¹å·²é”å®šï¼‰ */
 #define SYS_STATE_ERROR   NODE_FAULT
 
-/* ========== APP ²ãÈë¿ÚÔ­ĞÍ ========== */
-/* ÊµÏÖ¼û app_main.c¡£
- * µ÷ÓÃ·½£¨main.c¡¢²âÊÔ×®£©Ö»Ğè include ±¾Í·¼´¿ÉÄÃµ½ÉùÃ÷¡£
+/* ========== APP å±‚å…¥å£åŸå‹ ========== */
+/* å®ç°è§ app_main.cã€‚
+ * è°ƒç”¨æ–¹ï¼ˆmain.cã€æµ‹è¯•æ¡©ï¼‰åªéœ€ include æœ¬å¤´å³å¯æ‹¿åˆ°å£°æ˜ã€‚
  *
- * - app_init_all()£ºAPP ²ã×ÔÉíÄ£¿éµÄ³õÊ¼»¯¾ÛºÏ£¨Óë MCAL/BSW ¶Ô³Æ£©
- * - app_main_init()£ºÈı²ã¾ÛºÏÈë¿Ú£¬ÏßĞÔµ÷ÓÃ mcal_init_all ¡ú bsw_init_all ¡ú app_init_all */
+ * - app_init_all()ï¼šAPP å±‚è‡ªèº«æ¨¡å—çš„åˆå§‹åŒ–èšåˆï¼ˆä¸ MCAL/BSW å¯¹ç§°ï¼‰
+ * - app_main_init()ï¼šä¸‰å±‚èšåˆå…¥å£ï¼Œçº¿æ€§è°ƒç”¨ mcal_init_all â†’ bsw_init_all â†’ app_init_all */
 void app_init_all(void);
 void app_main_init(void);
 

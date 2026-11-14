@@ -1,37 +1,37 @@
 /**
  * @file    app_msg_receive.c
- * @brief   ÏûÏ¢½ÓÊÕÄ£¿éÊµÏÖ - ½âµ÷Çı¶¯¡¢Ğ­ÒéÎ¹Ö¡ÓëÈ¡Ö¡
+ * @brief   æ¶ˆæ¯æ¥æ”¶æ¨¡å—å®ç° - è§£è°ƒé©±åŠ¨ã€åè®®å–‚å¸§ä¸å–å¸§
  *
- * ÊµÏÖËµÃ÷£¨Óë app_msg_send ¶Ô³ÆµÄ½ÓÊÕ²àÔ­Óï£©£º
- *   - start()  ¸´Î»Ë«Í¨µÀĞ­Òé²ã + Í£½âµ÷ + Æô¶¯Ë«Æµ¶Ô½âµ÷£¬´ÓÈÎÒâ×´Ì¬°²È«ÖØÆô
- *   - run()    Çı¶¯½âµ÷Æ÷¡¢°´Á÷Ë®ÏßÁ÷Ê½Î¹ bit¡¢ÖÙ²ÃË«Í¨µÀ½á¹û£¬½öÉÏ±¨ÊÂ¼ş
- *   - stop()   Ö÷¶¯Í£½âµ÷£¬ÊÇ¡¸·¢ÉäÇ°±ØĞëÍ£ÊÕ¡¹ÕâÒ»°ëË«¹¤Ô¼ÊøµÄÖ´ĞĞµã
- *   - take_frame / last_error / take_failed_src Í¸´«ÖÙ²ÃÊ¤³öÍ¨µÀµÄĞ­Òé²ã½Ó¿Ú
+ * å®ç°è¯´æ˜ï¼ˆä¸ app_msg_send å¯¹ç§°çš„æ¥æ”¶ä¾§åŸè¯­ï¼‰ï¼š
+ *   - start()  å¤ä½åŒé€šé“åè®®å±‚ + åœè§£è°ƒ + å¯åŠ¨åŒé¢‘å¯¹è§£è°ƒï¼Œä»ä»»æ„çŠ¶æ€å®‰å…¨é‡å¯
+ *   - run()    é©±åŠ¨è§£è°ƒå™¨ã€æŒ‰æµæ°´çº¿æµå¼å–‚ bitã€ä»²è£åŒé€šé“ç»“æœï¼Œä»…ä¸ŠæŠ¥äº‹ä»¶
+ *   - stop()   ä¸»åŠ¨åœè§£è°ƒï¼Œæ˜¯ã€Œå‘å°„å‰å¿…é¡»åœæ”¶ã€è¿™ä¸€åŠåŒå·¥çº¦æŸçš„æ‰§è¡Œç‚¹
+ *   - take_frame / last_error / take_failed_src é€ä¼ ä»²è£èƒœå‡ºé€šé“çš„åè®®å±‚æ¥å£
  *
- * ±¾Ä£¿é½öÎ¬»¤Ò»¸ö¾²Ì¬¡¸Ê¤³öÍ¨µÀ¡¹±ê¼Ç£¨s_active_channel£©¹© take/last_error
- * ¶¨Î»£¬²»»º´æÖ¡¡¢²»×öÒµÎñÅĞ¶Ï£¬´¿±àÅÅ bsw_bfsk_demod Óë bsw_proto¡£
+ * æœ¬æ¨¡å—ä»…ç»´æŠ¤ä¸€ä¸ªé™æ€ã€Œèƒœå‡ºé€šé“ã€æ ‡è®°ï¼ˆs_active_channelï¼‰ä¾› take/last_error
+ * å®šä½ï¼Œä¸ç¼“å­˜å¸§ã€ä¸åšä¸šåŠ¡åˆ¤æ–­ï¼Œçº¯ç¼–æ’ bsw_bfsk_demod ä¸ bsw_protoã€‚
  */
 
 #include "app_msg_receive.h"
 
 #include <stddef.h>            /* NULL */
-#include "bsw_bfsk_demod.h"   /* ½âµ÷Æ÷ + BSW_BFSK_DEMOD_BIT_BUF_SIZE */
+#include "bsw_bfsk_demod.h"   /* è§£è°ƒå™¨ + BSW_BFSK_DEMOD_BIT_BUF_SIZE */
 
-/* ÖÙ²ÃÊ¤³öÍ¨µÀ£ºrun() Àï¾İË«Í¨µÀ×´Ì¬ÖÃÎ»£¬take_frame/last_error ¾İ´Ë¶¨Î» */
+/* ä»²è£èƒœå‡ºé€šé“ï¼šrun() é‡Œæ®åŒé€šé“çŠ¶æ€ç½®ä½ï¼Œtake_frame/last_error æ®æ­¤å®šä½ */
 static uint8_t s_active_channel = 0u;
 
-/* ========== ¹«¹² API ÊµÏÖ ========== */
+/* ========== å…¬å…± API å®ç° ========== */
 
 void app_msg_receive_start(uint16_t f0_a_hz, uint16_t f1_a_hz,
                            uint16_t f0_b_hz, uint16_t f1_b_hz,
                            uint32_t bit_period_ms, uint32_t timeout_ms,
                            uint8_t local_addr, uint32_t now_tick)
 {
-    /* ¢Ù ¸´Î»Ë«Í¨µÀĞ­Òé²ã£º¶ªÆú²ĞÁô°ëÖ¡£¨proto_rx_init »áÇå¸÷×Ô½ÓÊÕ×´Ì¬£© */
+    /* â‘  å¤ä½åŒé€šé“åè®®å±‚ï¼šä¸¢å¼ƒæ®‹ç•™åŠå¸§ï¼ˆproto_rx_init ä¼šæ¸…å„è‡ªæ¥æ”¶çŠ¶æ€ï¼‰ */
     (void)proto_rx_init(0u, local_addr);
     (void)proto_rx_init(1u, local_addr);
 
-    /* ¢Ú ÎŞÌõ¼şÍ£½âµ÷»Ø IDLE£¨¼æÈİ DONE/RUNNING ¸÷Ì¬£©£¬ÔÙÒÔË«Æµ¶ÔÆô¶¯ */
+    /* â‘¡ æ— æ¡ä»¶åœè§£è°ƒå› IDLEï¼ˆå…¼å®¹ DONE/RUNNING å„æ€ï¼‰ï¼Œå†ä»¥åŒé¢‘å¯¹å¯åŠ¨ */
     (void)bsw_bfsk_demod_stop();
     (void)bsw_bfsk_demod_start(f0_a_hz, f1_a_hz,
                                f0_b_hz, f1_b_hz,
@@ -46,10 +46,10 @@ void app_msg_receive_stop(void)
 
 msg_receive_event_t app_msg_receive_run(uint32_t now_tick)
 {
-    /* Çı¶¯½âµ÷Æ÷£ºÍÆ½øÔØ²¨¾²Ä¬²É¼¯½áÊø(DONE_OK)/³¬Ê±(DONE_TIMEOUT)ÅĞ¶¨ */
+    /* é©±åŠ¨è§£è°ƒå™¨ï¼šæ¨è¿›è½½æ³¢é™é»˜é‡‡é›†ç»“æŸ(DONE_OK)/è¶…æ—¶(DONE_TIMEOUT)åˆ¤å®š */
     bsw_bfsk_demod_run(now_tick);
 
-    /* Ë«Á÷Ë®Ïß²¢ĞĞ±Ã£º¸÷×Ô drain ĞÂÔö bit Î¹¸ø¶ÔÓ¦Ğ­Òé²ãÍ¨µÀ */
+    /* åŒæµæ°´çº¿å¹¶è¡Œæ³µï¼šå„è‡ª drain æ–°å¢ bit å–‚ç»™å¯¹åº”åè®®å±‚é€šé“ */
     uint8_t bits[BSW_BFSK_DEMOD_BIT_BUF_SIZE];
     for (uint8_t ch = 0u; ch < PROTO_RX_CHANNEL_COUNT; ++ch)
     {
@@ -61,7 +61,7 @@ msg_receive_event_t app_msg_receive_run(uint32_t now_tick)
         }
     }
 
-    /* ÖÙ²Ã£ºÈÎÒ»Í¨µÀÊÕÆëÕûÖ¡ ¡ú FRAME£»Á½Í¨µÀ¶¼ÊÕÆë£¨Æµ¶ÔÏàÍ¬£©ÓÅÏÈÈ¡Í¨µÀ 0 */
+    /* ä»²è£ï¼šä»»ä¸€é€šé“æ”¶é½æ•´å¸§ â†’ FRAMEï¼›ä¸¤é€šé“éƒ½æ”¶é½ï¼ˆé¢‘å¯¹ç›¸åŒï¼‰ä¼˜å…ˆå–é€šé“ 0 */
     if (proto_rx_get_state(0u) == PROTO_RX_DONE)
     {
         s_active_channel = 0u;
@@ -73,7 +73,7 @@ msg_receive_event_t app_msg_receive_run(uint32_t now_tick)
         return MSG_RECEIVE_EVENT_FRAME;
     }
 
-    /* Ğ­Òé²ã½âÎö³ö´í£¨CRC µÈ£©¡ú ERROR£¬¼ÇÂ¼³ö´íÍ¨µÀ¹© last_error ¶¨Î» */
+    /* åè®®å±‚è§£æå‡ºé”™ï¼ˆCRC ç­‰ï¼‰â†’ ERRORï¼Œè®°å½•å‡ºé”™é€šé“ä¾› last_error å®šä½ */
     if (proto_rx_get_state(0u) == PROTO_RX_ERROR)
     {
         s_active_channel = 0u;
@@ -85,7 +85,7 @@ msg_receive_event_t app_msg_receive_run(uint32_t now_tick)
         return MSG_RECEIVE_EVENT_ERROR;
     }
 
-    /* ½âµ÷»á»°ÒÑ½áÊø£¨¾²Ä¬/³¬Ê±/´íÎó£©£¬µ«Ö¡ÈÔÎ´´ÕÆë ¡ú ÉÏ±¨ SESSION_END */
+    /* è§£è°ƒä¼šè¯å·²ç»“æŸï¼ˆé™é»˜/è¶…æ—¶/é”™è¯¯ï¼‰ï¼Œä½†å¸§ä»æœªå‡‘é½ â†’ ä¸ŠæŠ¥ SESSION_END */
     bsw_bfsk_demod_state_t demod_state = bsw_bfsk_demod_get_state();
     if ((demod_state == BSW_BFSK_DEMOD_DONE_OK)
         || (demod_state == BSW_BFSK_DEMOD_DONE_TIMEOUT)
@@ -94,7 +94,7 @@ msg_receive_event_t app_msg_receive_run(uint32_t now_tick)
         return MSG_RECEIVE_EVENT_SESSION_END;
     }
 
-    /* ÆäÓàÇé¿ö£º¼ÌĞø½ÓÊÕ */
+    /* å…¶ä½™æƒ…å†µï¼šç»§ç»­æ¥æ”¶ */
     return MSG_RECEIVE_EVENT_NONE;
 }
 
@@ -102,7 +102,7 @@ proto_err_t app_msg_receive_take_frame(proto_frame_t *out)
 {
     if (out == NULL)
     {
-        return PROTO_ERR_BUF_TOO_SMALL;  /* Èë²Î NULL */
+        return PROTO_ERR_BUF_TOO_SMALL;  /* å…¥å‚ NULL */
     }
     return proto_rx_take_frame(s_active_channel, out);
 }

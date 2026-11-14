@@ -1,71 +1,71 @@
 /**
  * @file    bsw_freq_storage.h
- * @brief   ��·���� Flash �洢ģ�飨Ƶ�� + ���¼��ڵ��ַ��
+ * @brief   链路配置 Flash 存储模块（频对 + 上下级节点地址）
  *
- * ���ܣ�
- * - ������������ + ����Ƶ�Ա��浽 Flash�����ڵ���ָ�
- * - ������ѧ�����ϼ� / �¼��ڵ��ַһ�����棬�ϵ������������
- * - ʹ�� STM32L4 �����һҳ Flash ��Ϊ�洢����
- * - �ṩ�򵥵�ħ����У�飬��ֹ��ȡδ��ʼ������
+ * 功能：
+ * - 将锁定的上行 + 下行频对保存到 Flash，用于掉电恢复
+ * - 将握手学到的上级 / 下级节点地址一并保存，上电后免重新握手
+ * - 使用 STM32L4 的最后一页 Flash 作为存储区域
+ * - 提供简单的魔术字校验，防止读取未初始化数据
  *
- * �洢��ʽ��16 �ֽڣ�8 �ֽڶ��룩��
- *   [0-3]   : ħ���� 0x46525151 ("FRQQ")
- *   [4-5]   : ���� f0_hz (uint16_t, С����)
- *   [6-7]   : ���� f1_hz (uint16_t, С����)
- *   [8-9]   : ���� f0_hz (uint16_t, С����)
- *   [10-11] : ���� f1_hz (uint16_t, С����)
- *   [12]    : ���ð汾�ţ�0 = �ɹ̼���Ƶ�㣬1 = �����¼���ַ��2 = ��������ַ��
- *   [13]    : �ϼ��ڵ��ַ��0x0~0xE ��Ч�����ఴδ֪������
- *   [14]    : �¼��ڵ��ַ��0x0~0xE ��Ч�����ఴδ֪������
- *   [15]    : ������ַ��0x1~0xE ��Ч��0��0xF ���汾 <2 ʱ����Ч��
+ * 存储格式（16 字节，8 字节对齐）：
+ *   [0-3]   : 魔术字 0x46525151 ("FRQQ")
+ *   [4-5]   : 上行 f0_hz (uint16_t, 小端序)
+ *   [6-7]   : 上行 f1_hz (uint16_t, 小端序)
+ *   [8-9]   : 下行 f0_hz (uint16_t, 小端序)
+ *   [10-11] : 下行 f1_hz (uint16_t, 小端序)
+ *   [12]    : 配置版本号（0 = 旧固件仅频点，1 = 含上下级地址，2 = 含本机地址）
+ *   [13]    : 上级节点地址（0x0~0xE 有效，其余按未知处理）
+ *   [14]    : 下级节点地址（0x0~0xE 有效，其余按未知处理）
+ *   [15]    : 本机地址（0x1~0xE 有效；0、0xF 及版本 <2 时判无效）
  *
- * Ϊʲô�ð汾�Ŷ�������ħ���֣�
- *   �ɹ̼��� [12-15] ����д 0��ħ�������� "FRQQ"������ħ���֣��ֳ��ѱ����
- *   Ƶ�������У��ʧ�ܡ���Ƶ����ַһ�𶪣�����ȫ�����½������ð汾����
- *   ���������ָܻ�Ƶ�㣬ֻ�ǵ�ַ��δ֪����������һ������ѧ�������ɡ�
+ * 为什么用版本号而不是升魔术字：
+ *   旧固件把 [12-15] 整块写 0，魔术字仍是 "FRQQ"。若改魔术字，现场已保存的
+ *   频点会整体校验失败、连频带地址一起丢，必须全部重新建链。用版本号则
+ *   旧数据仍能恢复频点，只是地址按未知处理，重走一次握手学回来即可。
  *
- * Ϊʲô��ַ������ 0 ��"δ֪"��
- *   BSW_NODE_ADDR_GROUND == 0x0 �ǺϷ���ַ���������������� Flash ��������
- *   0xFF���ɹ̼�д���� 0x00������ȡֵ������ȫ��ͬ�����뿿�汾�����֡�
+ * 为什么地址不能拿 0 当"未知"：
+ *   BSW_NODE_ADDR_GROUND == 0x0 是合法地址（井上主机），且 Flash 擦除后是
+ *   0xFF、旧固件写的是 0x00，三种取值含义完全不同，必须靠版本号区分。
  *
- * Ϊʲô������ַ����"Ƶ���Ž�"��һ����磺
- *   Ƶ��������"��ʱ����"��ҵ���Ž��������������ȣ�����������ַ�ǳ���/�ֳ�
- *   һ�������ã���Ƶ���Ƿ������޹أ����������д�������״��ϵ磨Ƶ��δ������
- *   ��Զ�治��������ַ��
+ * 为什么本机地址不放"频点门禁"里一起掉电：
+ *   频点落盘有"何时保存"的业务门禁（上下行完整度），而本机地址是出厂/现场
+ *   一次性配置，与频点是否锁定无关，必须独立读写，否则首次上电（频点未锁定）
+ *   永远存不进本机地址。
  */
 
 #ifndef BSW_FREQ_STORAGE_H
 #define BSW_FREQ_STORAGE_H
 
 #include <stdint.h>
-#include "bsw_node_id.h"   /* BSW_NODE_ADDR_UNKNOWN / BROADCAST �ڱ����� */
+#include "bsw_node_id.h"   /* BSW_NODE_ADDR_UNKNOWN / BROADCAST 哨兵常量 */
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 /**
- * @brief ��ʼ��Ƶ��洢ģ��
+ * @brief 初始化频点存储模块
  *
- * ������ʹ�� save/load ֮ǰ����һ��
+ * 必须在使用 save/load 之前调用一次
  */
 void bsw_freq_storage_init(void);
 
 /**
- * @brief �������� + ����Ƶ�������¼��ڵ��ַ�� Flash
+ * @brief 保存上行 + 下行频对与上下级节点地址到 Flash
  *
- * @param uplink_f0_hz    ����Ƶ�� 0 (Hz)
- * @param uplink_f1_hz    ����Ƶ�� 1 (Hz)
- * @param downlink_f0_hz  ����Ƶ�� 0 (Hz)
- * @param downlink_f1_hz  ����Ƶ�� 1 (Hz)
- * @param upstream_addr   �ϼ��ڵ��ַ��δѧ��ʱ�� BSW_NODE_ADDR_UNKNOWN��
- * @param downstream_addr �¼��ڵ��ַ��δѧ��ʱ�� BSW_NODE_ADDR_UNKNOWN��
- * @param local_addr      ������ַ��1~14���� BSW_NODE_ID_INVALID ��ʾ��д������ַ��
- * @return 0 �ɹ���-1 ʧ��
+ * @param uplink_f0_hz    上行频点 0 (Hz)
+ * @param uplink_f1_hz    上行频点 1 (Hz)
+ * @param downlink_f0_hz  下行频点 0 (Hz)
+ * @param downlink_f1_hz  下行频点 1 (Hz)
+ * @param upstream_addr   上级节点地址（未学到时传 BSW_NODE_ADDR_UNKNOWN）
+ * @param downstream_addr 下级节点地址（未学到时传 BSW_NODE_ADDR_UNKNOWN）
+ * @param local_addr      本机地址（1~14；传 BSW_NODE_ID_INVALID 表示不写本机地址）
+ * @return 0 成功，-1 失败
  *
- * ע�⣺
- * - Flash ����/д�������~20ms������Ҫ��ʱ������·������
- * - ʧ�ܲ�Ӱ��ϵͳ���У�ֻ���´ε����޷����ٻָ�
+ * 注意：
+ * - Flash 擦除/写入较慢（~20ms），不要在时间敏感路径调用
+ * - 失败不影响系统运行，只是下次掉电无法快速恢复
  */
 int32_t bsw_freq_storage_save_all(uint16_t uplink_f0_hz,
                                   uint16_t uplink_f1_hz,
@@ -76,21 +76,21 @@ int32_t bsw_freq_storage_save_all(uint16_t uplink_f0_hz,
                                   uint8_t local_addr);
 
 /**
- * @brief �� Flash �������� + ����Ƶ�������¼��ڵ��ַ
+ * @brief 从 Flash 加载上行 + 下行频对与上下级节点地址
  *
- * @param[out] uplink_f0_hz    ����Ƶ�� 0 (Hz)����Чʱ��� 0��
- * @param[out] uplink_f1_hz    ����Ƶ�� 1 (Hz)����Чʱ��� 0��
- * @param[out] downlink_f0_hz  ����Ƶ�� 0 (Hz)����Чʱ��� 0��
- * @param[out] downlink_f1_hz  ����Ƶ�� 1 (Hz)����Чʱ��� 0��
- * @param[out] upstream_addr   �ϼ��ڵ��ַ����Ч��ɰ�����ʱ��� BSW_NODE_ADDR_UNKNOWN��
- * @param[out] downstream_addr �¼��ڵ��ַ����Ч��ɰ�����ʱ��� BSW_NODE_ADDR_UNKNOWN��
- * @param[out] local_addr      ������ַ����Ч��ɰ�����ʱ��� BSW_NODE_ID_INVALID��
- * @return 0 �ɹ���-1 ʧ�ܣ�Flash δ��ʼ���������𻵣�
+ * @param[out] uplink_f0_hz    上行频点 0 (Hz)（无效时输出 0）
+ * @param[out] uplink_f1_hz    上行频点 1 (Hz)（无效时输出 0）
+ * @param[out] downlink_f0_hz  下行频点 0 (Hz)（无效时输出 0）
+ * @param[out] downlink_f1_hz  下行频点 1 (Hz)（无效时输出 0）
+ * @param[out] upstream_addr   上级节点地址（无效或旧版数据时输出 BSW_NODE_ADDR_UNKNOWN）
+ * @param[out] downstream_addr 下级节点地址（无效或旧版数据时输出 BSW_NODE_ADDR_UNKNOWN）
+ * @param[out] local_addr      本机地址（无效或旧版数据时输出 BSW_NODE_ID_INVALID）
+ * @return 0 成功，-1 失败（Flash 未初始化或数据损坏）
  *
- * @note   ʧ��ʱƵ����� 0����ַ��� BSW_NODE_ADDR_UNKNOWN��������ַ���
- *         BSW_NODE_ID_INVALID�����ڵ��÷�ͳһ�ж�"��Ч"���������ά����־λ
- * @note   Ƶ�����ַ���Զ���У�飺�ɹ̼����ݣ��汾�� <2����Ƶ���Կ��ã�
- *         �ھӵ�ַ�˻�Ϊδ֪��������ַ�˻�Ϊ BSW_NODE_ID_INVALID
+ * @note   失败时频点输出 0、地址输出 BSW_NODE_ADDR_UNKNOWN、本机地址输出
+ *         BSW_NODE_ID_INVALID，便于调用方统一判定"无效"而无需额外维护标志位
+ * @note   频点与地址各自独立校验：旧固件数据（版本号 <2）下频点仍可用，
+ *         邻居地址退化为未知，本机地址退化为 BSW_NODE_ID_INVALID
  */
 int32_t bsw_freq_storage_load_all(uint16_t *uplink_f0_hz,
                                   uint16_t *uplink_f1_hz,
@@ -101,33 +101,33 @@ int32_t bsw_freq_storage_load_all(uint16_t *uplink_f0_hz,
                                   uint8_t *local_addr);
 
 /**
- * @brief ��� Flash �е�Ƶ������
+ * @brief 清除 Flash 中的频点配置
  *
- * @return 0 �ɹ���-1 ʧ��
+ * @return 0 成功，-1 失败
  *
- * ���ڲ��Ի����ó���
+ * 用于测试或重置场景
  */
 int32_t bsw_freq_storage_clear(void);
 
 /**
- * @brief �������汾����ַ�� Flash��������Ƶ���Ƿ�������
+ * @brief 独立保存本机地址到 Flash（不依赖频点是否锁定）
  *
- * @param local_addr ������ַ��1~14��
- * @return 0 �ɹ���-1 ʧ��
+ * @param local_addr 本机地址（1~14）
+ * @return 0 成功，-1 失败
  *
  * @details
- * ��ȡ��ǰҳ�ڵ�Ƶ�� + �ھӵ�ַ����Ч���� 0 / UNKNOWN ռλ����
- * �����䲻�䣬�����±�����ַ�ֶκ���ҳ��д���� bsw_freq_storage_save_all
- * ��Ψһ�����ǣ�����������Ҫ���÷��ṩƵ�㣬�ʺ�"�״��ϵ� / Ƶ����δ����"
- * ʱ�ֳ����ñ�����ַ��
+ * 读取当前页内的频点 + 邻居地址（无效则以 0 / UNKNOWN 占位），
+ * 保持其不变，仅更新本机地址字段后整页擦写。与 bsw_freq_storage_save_all
+ * 的唯一区别是：本函数不需要调用方提供频点，适合"首次上电 / 频点尚未锁定"
+ * 时现场配置本机地址。
  */
 int32_t bsw_freq_storage_save_local_addr(uint8_t local_addr);
 
 /**
- * @brief ��ȡ Flash �еı�����ַ
+ * @brief 读取 Flash 中的本机地址
  *
- * @param[out] local_addr ������ַ��1~14������Чʱ��� BSW_NODE_ID_INVALID
- * @return 0 �ɹ���-1 ʧ�ܣ�Flash δ��ʼ����������/δ���ã�
+ * @param[out] local_addr 本机地址（1~14）；无效时输出 BSW_NODE_ID_INVALID
+ * @return 0 成功，-1 失败（Flash 未初始化或数据损坏/未配置）
  */
 int32_t bsw_freq_storage_load_local_addr(uint8_t *local_addr);
 

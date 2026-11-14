@@ -1,19 +1,19 @@
 /**
  * @file    app_node_fsm.h
- * @brief   ���½ڵ�״̬��ģ�� - �����ӿ�
+ * @brief   井下节点状态机模块 - 公共接口
  * 
  * @details
- *  ��ģ��ʵ�־���ͨ�Žڵ��״̬����֧�֣�
- *  - �Զ�ɨƵ��Ƶ������
- *  - ����/������·����
- *  - ���������Զ��ָ�
- *  - ���ֽڵ��ɫ�����ϡ����¡��м�
+ *  本模块实现井下通信节点的状态机，支持：
+ *  - 自动扫频和频点锁定
+ *  - 上行/下行链路管理
+ *  - 断链检测和自动恢复
+ *  - 三种节点角色：井上、井下、中继
  *  
- *  ʹ�����̣�
- *  1. ���� app_node_fsm_init() ��ʼ��
- *  2. ���ڵ��� app_node_fsm_run() ����״̬��
- *  3. ͨ���¼�ע�� API ע���ⲿ�¼�
- *  4. ͨ����ѯ API ��ȡ״̬��Ƶ����Ϣ
+ *  使用流程：
+ *  1. 调用 app_node_fsm_init() 初始化
+ *  2. 周期调用 app_node_fsm_run() 运行状态机
+ *  3. 通过事件注入 API 注入外部事件
+ *  4. 通过查询 API 获取状态和频点信息
  */
 
 #ifndef APP_NODE_FSM_H
@@ -24,7 +24,7 @@ extern "C" {
 #endif
 
 // ============================================================================
-// ͷ�ļ�����
+// 头文件依赖
 // ============================================================================
 
 #include <stdint.h>
@@ -33,59 +33,59 @@ extern "C" {
 #include "app_msg_freq.h"
 
 // ============================================================================
-// �ڵ�״̬ö��
+// 节点状态枚举
 // ============================================================================
 
 /**
- * @brief �ڵ�״̬����״̬
- * @details ֻ������״̬������/�Ȼ�Ӧ����׶�������״̬����������Ϊ��״̬��
- *  - ԭ NODE_SCAN_WAIT_REPLY ���۵�Ϊ NODE_SCAN ���ӽ׶�
- *    ��scan_phase_t�������� app_scan.h��
- *  - ԭ NODE_PRE_LINKED ���۵�Ϊ NODE_SCAN_LISTEN ���ӽ׶�
- *    ��listen_phase_t�������� app_scan_listen.h��
+ * @brief 节点状态机主状态
+ * @details 只保留主状态。握手/等回应这类阶段属于子状态，不得提升为主状态：
+ *  - 原 NODE_SCAN_WAIT_REPLY 已折叠为 NODE_SCAN 的子阶段
+ *    （scan_phase_t，定义在 app_scan.h）
+ *  - 原 NODE_PRE_LINKED 已折叠为 NODE_SCAN_LISTEN 的子阶段
+ *    （listen_phase_t，定义在 app_scan_listen.h）
  *
- *  ״̬ת�����̣�
- *  BOOT �� SCAN_LISTEN �� LINKED ? SLEEP/FAULT
- *         SCAN��Ψһ��ڣ��ϼ��·� PROTO_CONTROL_SCAN���� LINKED
+ *  状态转换流程：
+ *  BOOT → SCAN_LISTEN → LINKED ⇄ SLEEP/FAULT
+ *         SCAN（唯一入口：上级下发 PROTO_CONTROL_SCAN）→ LINKED
  */
 typedef enum {
-    NODE_BOOT = 0,              // ����״̬
-    NODE_SCAN_LISTEN,           // ���������ϼ�ɨƵ���������ӽ׶Σ�
-    NODE_SCAN,                  // ����ɨƵ�¼������ȴ���Ӧ�ӽ׶Σ�
-    NODE_LINKED,                // �����ӣ�����ͨ�ţ�
-    NODE_SLEEP,                 // ����״̬
-    NODE_FAULT                  // ����״̬
+    NODE_BOOT = 0,              // 启动状态
+    NODE_SCAN_LISTEN,           // 被动监听上级扫频（含握手子阶段）
+    NODE_SCAN,                  // 主动扫频下级（含等待回应子阶段）
+    NODE_LINKED,                // 已链接（正常通信）
+    NODE_SLEEP,                 // 休眠状态
+    NODE_FAULT                  // 故障状态
 } node_state_t;
 
 // ============================================================================
-// �����־λ�ṹ��
+// 事务标志位结构体
 // ============================================================================
 
 /**
- * @brief 4 ��־λ����������
- * @details ���ڸ�����·�״̬��
- *  - flag_rx_up_ok:  �յ��ϼ��ź�
- *  - flag_tx_dn_ok: �ɹ�ת�����¼�
- *  - flag_rx_dn_ok:  �յ��¼��ź�
- *  - flag_tx_up_ok: �ɹ�ת�����ϼ�
+ * @brief 4 标志位事务上下文
+ * @details 用于跟踪链路活动状态：
+ *  - flag_rx_up_ok:  收到上级信号
+ *  - flag_tx_dn_ok: 成功转发给下级
+ *  - flag_rx_dn_ok:  收到下级信号
+ *  - flag_tx_up_ok: 成功转发给上级
  */
 typedef struct {
-    uint8_t flag_rx_up_ok  : 1;  // �����ϼ��źųɹ�
-    uint8_t flag_tx_dn_ok : 1;  // �ɹ�ת�����¼�
-    uint8_t flag_rx_dn_ok  : 1;  // �����¼��źųɹ�
-    uint8_t flag_tx_up_ok : 1;  // �ɹ�ת�����ϼ�
+    uint8_t flag_rx_up_ok  : 1;  // 接收上级信号成功
+    uint8_t flag_tx_dn_ok : 1;  // 成功转发给下级
+    uint8_t flag_rx_dn_ok  : 1;  // 接收下级信号成功
+    uint8_t flag_tx_up_ok : 1;  // 成功转发给上级
 } node_xact_flags_t;
 
 // ============================================================================
-// Ƶ��Խṹ�壨��Ǩ�Ƶ� app_msg_freq.h��
+// 频点对结构体（已迁移到 app_msg_freq.h）
 // ============================================================================
-// ͳһʹ�� app_freq_pair_t ��Ϊȫ����ΨһƵ�����ͣ�
-//   f0_hz = ��Ƶ�� = bit0��f1_hz = ��Ƶ�� = bit1�������� f0 < f1
+// 统一使用 app_freq_pair_t 作为全工程唯一频对类型：
+//   f0_hz = 低频点 = bit0，f1_hz = 高频点 = bit1，恒满足 f0 < f1
 
 // ============================================================================
-// ɨƵ�����궨�壨��Ǩ�Ƶ� app_msg_freq.h��
+// 扫频参数宏定义（已迁移到 app_msg_freq.h）
 // ============================================================================
-// ʹ�� app_msg_freq.h �еĳ�����
+// 使用 app_msg_freq.h 中的常量：
 //   APP_MSG_FREQ_COUNT         (19)
 //   APP_MSG_FREQ_START         (125)
 //   APP_MSG_FREQ_STEP          (50)
@@ -93,322 +93,322 @@ typedef struct {
 //   APP_MSG_FREQ_INVALID_INDEX (0xFF)
 
 // ============================================================================
-// Ƶ�Ծ�ѡ�����궨�壨��Ǩ�Ƶ� app_scan_listen ģ�飩
+// 频对决选参数宏定义（已迁移到 app_scan_listen 模块）
 // ============================================================================
 // 
-// ���³����Ѳ���ʹ�ã�������Ϊ�ο���
-// - SWEEP_MIN_FREQ_GAP_HZ �� ʹ�� APP_SCAN_LISTEN_MIN_FREQ_GAP_HZ (150Hz)
-// - SWEEP_MIN_VALID_FREQ_CNT �� �ڲ�ʹ�� (10)
-// - SWEEP_AMP_STRENGTH_THRESHOLD_PERCENT �� �ڲ�ʹ�� (70%)
+// 以下常量已不再使用，保留作为参考：
+// - SWEEP_MIN_FREQ_GAP_HZ → 使用 APP_SCAN_LISTEN_MIN_FREQ_GAP_HZ (150Hz)
+// - SWEEP_MIN_VALID_FREQ_CNT → 内部使用 (10)
+// - SWEEP_AMP_STRENGTH_THRESHOLD_PERCENT → 内部使用 (70%)
 
 // ============================================================================
-// ɨƵʱ�䳣������Ǩ�Ƶ� app_scan.h��
+// 扫频时间常量（已迁移到 app_scan.h）
 // ============================================================================
-// ʹ�� app_scan.h �еĳ�����
-//   SWEEP_SESSION_TIMEOUT_MS  (850)   ɨƵ�Ự��ʱ
-//   SCAN_FREQ_DURATION_MS     (40)    ����Ƶ�㷢��ʱ��
-//   SCAN_WAIT_1010_TIMEOUT_MS(19000) Сѭ���� 1010 ���ڣ��ܿس�ʱ��
-//   SCAN_TX_ASK_FREQ_PAIR_DONE_MAX_MS   (6000)  �� ASK_FREQ_PAIR ����Ķ���
+// 使用 app_scan.h 中的常量：
+//   SWEEP_SESSION_TIMEOUT_MS  (850)   扫频会话超时
+//   SCAN_FREQ_DURATION_MS     (40)    单个频点发送时长
+//   SCAN_WAIT_1010_TIMEOUT_MS(19000) 小循环等 1010 窗口（总控超时）
+//   SCAN_TX_ASK_FREQ_PAIR_DONE_MAX_MS   (6000)  等 ASK_FREQ_PAIR 发完的兜底
 
-#define ADC_CHECK_PERIOD_MS         (40U)    // ADC ������ڣ�ms��
+#define ADC_CHECK_PERIOD_MS         (40U)    // ADC 检查周期（ms）
 
 // ============================================================================
-// �ڵ��ɫö��
+// 节点角色枚举
 // ============================================================================
 
 /**
- * @brief �ڵ��ɫ����
- * @details ����Ӳ����ַ�жϽڵ��������еĽ�ɫ
+ * @brief 节点角色定义
+ * @details 根据硬件地址判断节点在网络中的角色
  */
 typedef enum {
-    NODE_ROLE_SURFACE    = 0,  // ���Ͻڵ㣨����վ��
-    NODE_ROLE_RELAY      = 1,  // �м̽ڵ�
-    NODE_ROLE_UNDERGROUND = 2  // ���½ڵ㣨�նˣ�
+    NODE_ROLE_SURFACE    = 0,  // 井上节点（地面站）
+    NODE_ROLE_RELAY      = 1,  // 中继节点
+    NODE_ROLE_UNDERGROUND = 2  // 井下节点（终端）
 } node_role_t;
 
 // ============================================================================
-// ��·����������Ǩ�Ƶ� app_msg_freq.h��
+// 链路方向常量（已迁移到 app_msg_freq.h）
 // ============================================================================
-// ʹ�� app_freq_dir_t ö�٣�APP_FREQ_DIR_UPLINK / APP_FREQ_DIR_DOWNLINK
+// 使用 app_freq_dir_t 枚举：APP_FREQ_DIR_UPLINK / APP_FREQ_DIR_DOWNLINK
 
 // ============================================================================
-// ��־λ״̬����
+// 标志位状态常量
 // ============================================================================
 
-#define FLAG_SET     (1U)  // ��־λ��λ
-#define FLAG_CLEARED (0U)  // ��־λ����
+#define FLAG_SET     (1U)  // 标志位置位
+#define FLAG_CLEARED (0U)  // 标志位清零
 
 // ============================================================================
-// Ƶ��״̬��������Ǩ�Ƶ� app_msg_freq.h��
+// 频率状态常量（已迁移到 app_msg_freq.h）
 // ============================================================================
-// ʹ�� APP_FREQ_NOT_LOCKED
+// 使用 APP_FREQ_NOT_LOCKED
 
 // ============================================================================
-// ʱ��״̬����
+// 时刻状态常量
 // ============================================================================
 
-#define QUIET_NOT_STARTED (0U)  // ��Ĭ��ʱδ��ʼ
+#define QUIET_NOT_STARTED (0U)  // 静默计时未开始
 
 // ============================================================================
-// 1010 �������궨�壨��Ǩ�Ƶ� app_scan.h��
+// 1010 检测参数宏定义（已迁移到 app_scan.h）
 // ============================================================================
-// ʹ�� app_scan.h �е� REPLY_1010_MIN_BIT_COUNT / REPLY_1010_MIN_TOGGLE_COUNT /
+// 使用 app_scan.h 中的 REPLY_1010_MIN_BIT_COUNT / REPLY_1010_MIN_TOGGLE_COUNT /
 // REPLY_MIN_AMPLITUDE_MARGIN / REPLY_FREQ_DIFF_MIN_HZ / REPLY_FREQ_TOLERANCE_HZ
 
 // ============================================================================
-// Э�鼶��������
+// 协议级共享参数
 // ============================================================================
 
 /**
- * @brief BFSK ��Ԫ���ڣ�ms��
- * @details ȫ����Ψһ��Ԫ���ڶ��壺app_link �����������app_scan_listen ���ֻط�
- *          ��Ҫ�ã���Э�鼶�����������ڱ�ͷ�ļ�����ĳ��רְģ�顣
+ * @brief BFSK 码元周期（ms）
+ * @details 全工程唯一码元周期定义：app_link 启动解调器、app_scan_listen 握手回发
+ *          都要用，属协议级参数，故留在本头文件而非某个专职模块。
  */
 #define APP_BFSK_BIT_PERIOD_MS   (40U)
 
-// ���֣�ԭ PRE_LINKED��ʱ�����������״̬�۵��³��� app_scan_listen.h��
+// 握手（原 PRE_LINKED）时序参数已随主状态折叠下沉到 app_scan_listen.h：
 //   LISTEN_QUIET_OBSERVE_MAX_MS(4000) / LISTEN_REPLY_1010_MS(1000)
 //   LISTEN_HANDSHAKE_TOTAL_TIMEOUT_MS(14000)
 //   LISTEN_RESEND_1010_MAX_RETRY(1)
 //   LISTEN_SEND_FREQ_PAIR_TX_DONE_MAX_MS(6000)
 
-// LISTEN_SEND_FREQ_PAIR_TX_DONE_MAX_MS ���Ƶ�������� app_scan_listen.h����
-//   FREQ_PAIR �ظ�֡��ת�� 11 �ֽ� = 88bit �� 40ms �� 3540ms���ת�� 17 �ֽ�
-//   = 136bit �� 40ms = 5460ms����Ԥ��/��ȴ����ȡ�� 6000ms��
-//   Ϊʲô��Ҫ���ף�������״̬���� bsw_bfsk_mod_run() �ƽ���������������δ���ߣ�
-//   get_state() ��Զ����ص� IDLE��û���׾ͻ�����ֿ��������
+// LISTEN_SEND_FREQ_PAIR_TX_DONE_MAX_MS 的推导（定义见 app_scan_listen.h）：
+//   FREQ_PAIR 回复帧无转义 11 字节 = 88bit × 40ms ≈ 3540ms，最坏转义 17 字节
+//   = 136bit × 40ms = 5460ms，加预热/冷却余量取整 6000ms。
+//   为什么需要兜底：调制器状态机靠 bsw_bfsk_mod_run() 推进，若周期任务尚未接线，
+//   get_state() 永远不会回到 IDLE，没兜底就会把握手卡死在这里。
 
-// PRE_LINKED �ӽ׶�ö��������״̬�۵�Ǩ�Ƶ� app_scan_listen.h �� listen_phase_t��
+// PRE_LINKED 子阶段枚举已随主状态折叠迁移到 app_scan_listen.h 的 listen_phase_t：
 //   LISTEN_PHASE_SELECT_FREQ / LISTEN_PHASE_QUIET_OBSERVE /
 //   LISTEN_PHASE_REPLY_1010 / LISTEN_PHASE_WAIT_ASK_FREQ_PAIR / LISTEN_PHASE_SEND_ASK_FREQ_PAIR
 
-// SCAN_WAIT_REPLY �ӽ׶�ö��������״̬�۵�Ǩ�Ƶ� app_scan.h �� scan_phase_t��
+// SCAN_WAIT_REPLY 子阶段枚举已随主状态折叠迁移到 app_scan.h 的 scan_phase_t：
 //   SCAN_PHASE_SWEEP / SCAN_PHASE_WAIT_1010 / SCAN_PHASE_SEND_ASK_FREQ_PAIR
 //   / SCAN_PHASE_WAIT_ASK_FREQ_PAIR
 
 // ============================================================================
-// �ڵ�ȫ�������Ľṹ��
+// 节点全局上下文结构体
 // ============================================================================
 
 /**
- * @brief �ڵ�״̬��ȫ��������
- * @details ֻ����״̬��������������Ϣ��״̬��ʱ�̡������־��Ӳ����ַ��
- *          Ƶ�㡢ɨƵ��״̬��Ԥ������״̬�����³������Ե�רְģ��
+ * @brief 节点状态机全局上下文
+ * @details 只包含状态机自身的运行信息（状态、时刻、事务标志、硬件地址）
+ *          频点、扫频子状态、预链接子状态均已下沉到各自的专职模块
  */
 typedef struct {
-    // ״̬��������Ϣ
-    node_state_t       state;              // ��ǰ״̬
-    uint32_t           state_enter_tick;   // ���뵱ǰ״̬��ʱ�̣�ms��
+    // 状态机基本信息
+    node_state_t       state;              // 当前状态
+    uint32_t           state_enter_tick;   // 进入当前状态的时刻（ms）
 
-    // �����־λ
-    node_xact_flags_t  flags;              // ��·���־
+    // 事务标志位
+    node_xact_flags_t  flags;              // 链路活动标志
 
-    // �ڵ�����
-    uint8_t            hard_id;            // �ڵ�Ӳ����ַ
+    // 节点身份
+    uint8_t            hard_id;            // 节点硬件地址
 
-    // Ƶ�����ݣ���/����Ƶ�ԡ��������Ǩ���� app_msg_freq ģ�飺
-    //   ����app_msg_freq_uplink() / downlink() / active() / is_locked()
-    //   д��app_msg_freq_set_uplink() / set_downlink() / clear_*() / set_dir()
-    // SCAN �� SCAN_WAIT_REPLY ��״̬������Ǩ���� app_scan ģ��
-    // PRE_LINKED ��״̬������Ǩ���� app_scan_listen ģ��
+    // 频点数据（上/下行频对、活动方向）已迁移至 app_msg_freq 模块：
+    //   读：app_msg_freq_uplink() / downlink() / active() / is_locked()
+    //   写：app_msg_freq_set_uplink() / set_downlink() / clear_*() / set_dir()
+    // SCAN 与 SCAN_WAIT_REPLY 子状态数据已迁移至 app_scan 模块
+    // PRE_LINKED 子状态数据已迁移至 app_scan_listen 模块
 } app_node_ctx_t;
 
 // ============================================================================
-// ���� API - ��ʼ��������
+// 公共 API - 初始化和运行
 // ============================================================================
 
 /**
- * @brief ��ʼ���ڵ�״̬��
- * @param hard_id �ڵ�Ӳ����ַ
- * @param now_tick ��ǰϵͳʱ�̣�ms�������� xTaskGetTickCount()
+ * @brief 初始化节点状态机
+ * @param hard_id 节点硬件地址
+ * @param now_tick 当前系统时刻（ms），来自 xTaskGetTickCount()
  * 
  * @details
- *  ��ʼ�����̣�
- *  1. ���������
- *  2. �� Flash ��ȡƵ�㱸��
- *  3. У��Ƶ����Ч��
- *  4. ѡ���ʼ״̬��LINKED �� SCAN_LISTEN��
+ *  初始化流程：
+ *  1. 清空上下文
+ *  2. 从 Flash 读取频点备份
+ *  3. 校验频点有效性
+ *  4. 选择初始状态（LINKED 或 SCAN_LISTEN）
  * 
- * @details FreeRTOS �����ԣ�
- *          �����ⲿ����� now_tick �����������ڲ����� HAL_GetTick()
- *          ���÷�ʾ����app_node_fsm_init(hard_id, xTaskGetTickCount());
+ * @details FreeRTOS 兼容性：
+ *          接收外部传入的 now_tick 参数，避免内部调用 HAL_GetTick()
+ *          调用方示例：app_node_fsm_init(hard_id, xTaskGetTickCount());
  */
 void app_node_fsm_init(uint8_t hard_id, uint32_t now_tick);
 
 /**
- * @brief ״̬�����к��������ڵ��ã�
- * @param now_tick ��ǰʱ�̣�ms��
+ * @brief 状态机运行函数（周期调用）
+ * @param now_tick 当前时刻（ms）
  * 
  * @details
- *  Ӧ����ѭ�������ڵ��ã��������ڣ�10~50ms
+ *  应在主循环中周期调用，建议周期：10~50ms
  */
 void app_node_fsm_run(uint32_t now_tick);
 
 // ============================================================================
-// ���� API - ״̬��ѯ
+// 公共 API - 状态查询
 // ============================================================================
 
 /**
- * @brief ��ȡ��ǰ״̬
- * @return ��ǰ״̬��״̬
+ * @brief 获取当前状态
+ * @return 当前状态机状态
  */
 node_state_t app_node_fsm_get_state(void);
 
 /**
- * @brief ������б�־λ�Ƿ����
- * @return true = ���б�־λΪ 0���޻����false = �л
+ * @brief 检查所有标志位是否清空
+ * @return true = 所有标志位为 0（无活动），false = 有活动
  */
 bool app_node_fsm_is_clean(void);
 
 /**
- * @brief ��ȡ״̬�������ģ�ֻ����
- * @return ָ�������ĵĳ���ָ��
+ * @brief 获取状态机上下文（只读）
+ * @return 指向上下文的常量指针
  * 
  * @details
- *  ���ڵ��Ժ���ϣ��ⲿֻ�ܶ�ȡ�����޸�
+ *  用于调试和诊断，外部只能读取不能修改
  */
 const app_node_ctx_t *app_node_fsm_get_ctx(void);
 
 // ============================================================================
-// ���� API - �ڵ��ɫ��ѯ
+// 公共 API - 节点角色查询
 // ============================================================================
 
 /**
- * @brief ��ȡ�ڵ��ɫ
- * @return �ڵ��ɫ������/����/�м̣�
+ * @brief 获取节点角色
+ * @return 节点角色（井上/井下/中继）
  */
 node_role_t app_node_fsm_get_role(void);
 
 /**
- * @brief �жϽڵ��Ƿ�Ϊ�м�
- * @return true = �м̽ڵ㣨����������/������ת״̬������false = �˵�ڵ�
+ * @brief 判断节点是否为中继
+ * @return true = 中继节点（启用完整收/发方向翻转状态机），false = 端点节点
  */
 bool app_node_fsm_is_relay(void);
 
 /**
- * @brief �жϽڵ��Ƿ����ϼ�
- * @return true = ���ϼ���false = ���ϼ������Ͻڵ㣩
+ * @brief 判断节点是否有上级
+ * @return true = 有上级，false = 无上级（井上节点）
  */
 bool app_node_fsm_has_uplink(void);
 
 /**
- * @brief �жϽڵ��Ƿ����¼�
- * @return true = ���¼���false = ���¼������½ڵ㣩
+ * @brief 判断节点是否有下级
+ * @return true = 有下级，false = 无下级（井下节点）
  */
 bool app_node_fsm_has_downlink(void);
 
 // ============================================================================
-// �¼�ע�� API - ɨƵ���
+// 事件注入 API - 扫频相关
 // ============================================================================
 
 /**
- * @brief ɨƵ����¼�ע��
- * @param f_hz ��⵽��Ƶ�ʣ�Hz��
- * @param amplitude �źŷ���
- * @param now_tick ��ǰʱ�̣�ms��
+ * @brief 扫频检测事件注入
+ * @param f_hz 检测到的频率（Hz）
+ * @param amplitude 信号幅度
+ * @param now_tick 当前时刻（ms）
  * 
  * @details
- *  �� ADC ��⵽��ЧƵ��ʱ���ã����ڣ�
- *  - SCAN_LISTEN ״̬���ۻ����ȱ�
- *  - SCAN_WAIT_REPLY ״̬����� 1010 ����
+ *  当 ADC 检测到有效频率时调用，用于：
+ *  - SCAN_LISTEN 状态：累积幅度表
+ *  - SCAN_WAIT_REPLY 状态：检测 1010 波形
  */
 void app_node_fsm_on_sweep_detected(uint16_t f_hz, uint16_t amplitude, uint32_t now_tick);
 
 // ============================================================================
-// �¼�ע�� API - ��־λ����
+// 事件注入 API - 标志位操作
 // ============================================================================
 
 /**
- * @brief �������н��ձ�־
- * @details �յ��ϼ��ź�ʱ����
+ * @brief 设置上行接收标志
+ * @details 收到上级信号时调用
  */
 void app_node_fsm_flag_set_rx_up(void);
 
 /**
- * @brief ��������ת����־
- * @details �ɹ�ת�����¼�ʱ����
+ * @brief 设置下行转发标志
+ * @details 成功转发给下级时调用
  */
 void app_node_fsm_flag_set_fwd_dn(void);
 
 /**
- * @brief �������н��ձ�־
- * @details �յ��¼��ź�ʱ����
+ * @brief 设置下行接收标志
+ * @details 收到下级信号时调用
  */
 void app_node_fsm_flag_set_rx_dn(void);
 
 /**
- * @brief ��������ת����־
- * @details �ɹ�ת�����ϼ�ʱ����
+ * @brief 设置上行转发标志
+ * @details 成功转发给上级时调用
  */
 void app_node_fsm_flag_set_fwd_up(void);
 
 /**
- * @brief һ�������ȫ�� 4 �������־
- * @details ����ת����־��λ���ı�־ȫ 1��һ����������ջ������������ã�
- *          ������λ��������м�̬��
+ * @brief 一次性清除全部 4 个事务标志
+ * @details 上行转发标志置位且四标志全 1（一次完整事务闭环）后立即调用，
+ *          避免逐位清零造成中间态。
  */
 void app_node_fsm_flag_clear_all(void);
 
 // ============================================================================
-// �¼�ע�� API - ϵͳ�¼�
+// 事件注入 API - 系统事件
 // ============================================================================
 
 /**
- * @brief ��Ĭ��ʱ�¼�ע��
- * @param now_tick ��ǰʱ�̣�ms��
+ * @brief 静默超时事件注入
+ * @param now_tick 当前时刻（ms）
  * 
  * @details
- *  ���߳�ʱ���޻ʱ���ã��������߻����¼���
+ *  总线长时间无活动时调用，触发休眠或重新监听
  */
 void app_node_fsm_on_quiet_timeout(uint32_t now_tick);
 
 /**
- * @brief �����¼�ע��
- * @param fault_code ������
+ * @brief 故障事件注入
+ * @param fault_code 故障码
  * 
  * @details
- *  ϵͳ��⵽����ʱ���ã����� FAULT ״̬
+ *  系统检测到故障时调用，进入 FAULT 状态
  */
 void app_node_fsm_on_fault(uint32_t fault_code, uint32_t now_tick);
 
 /**
- * @brief ���Ź���ʱ�¼�ע��
- * @param now_tick ��ǰϵͳʱ�̣�ms��
+ * @brief 看门狗超时事件注入
+ * @param now_tick 当前系统时刻（ms）
  * 
  * @details
- *  ���Ź���ʱʱ���ã����� FAULT ״̬
+ *  看门狗超时时调用，进入 FAULT 状态
  */
 void app_node_fsm_on_wdt_timeout(uint32_t now_tick);
 
 /**
- * @brief ɨƵ�����¼�ע��
- * @param scan_direction ɨƵ����0=ɨ���У�1=ɨ���У�
- * @param now_tick ��ǰϵͳʱ�̣�ms��
+ * @brief 扫频命令事件注入
+ * @param scan_direction 扫频方向（0=扫上行，1=扫下行）
+ * @param now_tick 当前系统时刻（ms）
  * 
  * @details
- *  ��λ������ɨƵ����ʱ���ã����Ļ�ɨƵ����
+ *  上位机发送扫频命令时调用，中心化扫频控制
  */
 void app_node_fsm_on_scan_order(uint8_t scan_direction, uint32_t now_tick);
 
 /**
- * @brief �յ� FREQ_PAIR ֡�¼�ע��
- * @param peer_addr �Զ˽ڵ��ַ
- * @param now_tick ��ǰϵͳʱ�̣�ms��
+ * @brief 收到 FREQ_PAIR 帧事件注入
+ * @param peer_addr 对端节点地址
+ * @param now_tick 当前系统时刻（ms）
  * 
  * @details
- *  �յ� FREQ_PAIR ֡��Ƶ������ app_frame_handler д�� app_msg_freq Ȩ��Դ����
- *  ���ô˽ӿ�֪ͨ״̬������״̬�������Ƿ�ת��״̬��
+ *  收到 FREQ_PAIR 帧后（频点已由 app_frame_handler 写入 app_msg_freq 权威源），
+ *  调用此接口通知状态机，由状态机决定是否转换状态。
  *
- *  ְ����룺
- *  - app_frame_handler: ���������Ƶ��д��
- *  - app_node_fsm: ������ˢ�¡�������״̬ת��
+ *  职责分离：
+ *  - app_frame_handler: 负责解析与频点写入
+ *  - app_node_fsm: 负责方向刷新、落盘与状态转换
  *
- *  ״̬ת�������������־����LINKED �������յ� FREQ_PAIR ֱ�Ӵ�������
- *  - SCAN_LISTEN + �յ��ϼ�Ƶ�� �� ��������/���򣬱��� SCAN_LISTEN
- *    ��LINKED �� SEND_FREQ_PAIR ������ϱ� SCAN_LISTEN_EVENT_LINKED ������
- *  - SCAN + �յ��¼�Ƶ�� �� ˢ�·��������� app_frame_handler ����ɣ�
- *  - LINKED + �յ�����Ƶ�� �� ���� LINKED��ˢ�·��� + ���̣�
- *  - ����״̬ �� ��ת��
+ *  状态转换规则（三次握手精简后，LINKED 不再由收到 FREQ_PAIR 直接触发）：
+ *  - SCAN_LISTEN + 收到上级频点 → 落盘上行/方向，保持 SCAN_LISTEN
+ *    （LINKED 由 SEND_FREQ_PAIR 发完后上报 SCAN_LISTEN_EVENT_LINKED 触发）
+ *  - SCAN + 收到下级频点 → 刷新方向（落盘在 app_frame_handler 内完成）
+ *  - LINKED + 收到任意频点 → 保持 LINKED（刷新方向 + 落盘）
+ *  - 其他状态 → 不转换
  */
 void app_node_fsm_on_freq_pair_received(uint8_t peer_addr, uint32_t now_tick);
 

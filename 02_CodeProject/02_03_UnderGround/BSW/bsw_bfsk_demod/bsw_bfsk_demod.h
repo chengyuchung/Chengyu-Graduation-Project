@@ -1,36 +1,36 @@
 /**
  * @file    bsw_bfsk_demod.h
- * @brief   BFSK ½âµ÷Æ÷ - BSW ²ã
+ * @brief   BFSK è§£è°ƒå™¨ - BSW å±‚
  *
- * @note    Óë bsw_ad9833£¨ÐÅºÅ·¢Éú£©Åä¶Ô£¬¹¹³É¾®ÏÂ½ÚµãµÄË«ÏòÍ¨ÐÅ£º
- *              bsw_ad9833      ©¤©¤ ÉÏÐÐ»Ø·¢ / ×ÔÔØ²¨»ØÏÔ
- *              bsw_bfsk_demod  ©¤©¤ ÏÂÐÐ ACK ½ÓÊÕ / ºóÐøÉÏÐÐÊý¾ÝÖ¡
+ * @note    ä¸Ž bsw_ad9833ï¼ˆä¿¡å·å‘ç”Ÿï¼‰é…å¯¹ï¼Œæž„æˆäº•ä¸‹èŠ‚ç‚¹çš„åŒå‘é€šä¿¡ï¼š
+ *              bsw_ad9833      â”€â”€ ä¸Šè¡Œå›žå‘ / è‡ªè½½æ³¢å›žæ˜¾
+ *              bsw_bfsk_demod  â”€â”€ ä¸‹è¡Œ ACK æŽ¥æ”¶ / åŽç»­ä¸Šè¡Œæ•°æ®å¸§
  *
- * ½âµ÷Á´Â·£¨ÖØ¹¹ºó£©£º
- *   1. TIM1 ÊäÈë²¶»ñ£¨mcal_timer_ic_*£©¼ÇÂ¼ÐÅºÅÏàÁÚÌø±äÊ±¿Ì
- *   2. Ìø±ä¼ä¸ô ¦¤t ¡ú ÆµÂÊ ¡ú BFSK bit£¨¦¤t¡Ö1/f0 ¡ú 0£»¦¤t¡Ö1/f1 ¡ú 1£©
- *   3. bit Á÷ÀÛ»ýµ½»º³åÇø£¨ÎïÀí²ãÖ°Ôð½áÊø£©
- *   4. bit Á÷½»¸ø bsw_proto ½âÎö³ÉÖ¡£¨Ð­Òé²ãÖ°Ôð£©
- *   5. Ö¡¶ÔÏó½»¸ø app_frame_handler ´¦ÀíÒµÎñ£¨Ó¦ÓÃ²ãÖ°Ôð£©
+ * è§£è°ƒé“¾è·¯ï¼ˆé‡æž„åŽï¼‰ï¼š
+ *   1. TIM1 è¾“å…¥æ•èŽ·ï¼ˆmcal_timer_ic_*ï¼‰è®°å½•ä¿¡å·ç›¸é‚»è·³å˜æ—¶åˆ»
+ *   2. è·³å˜é—´éš” Î”t â†’ é¢‘çŽ‡ â†’ BFSK bitï¼ˆÎ”tâ‰ˆ1/f0 â†’ 0ï¼›Î”tâ‰ˆ1/f1 â†’ 1ï¼‰
+ *   3. bit æµç´¯ç§¯åˆ°ç¼“å†²åŒºï¼ˆç‰©ç†å±‚èŒè´£ç»“æŸï¼‰
+ *   4. bit æµäº¤ç»™ bsw_proto è§£æžæˆå¸§ï¼ˆåè®®å±‚èŒè´£ï¼‰
+ *   5. å¸§å¯¹è±¡äº¤ç»™ app_frame_handler å¤„ç†ä¸šåŠ¡ï¼ˆåº”ç”¨å±‚èŒè´£ï¼‰
  *
- * ÆµÂÊ¶ÔÀ´Ô´£º
- *   - ´Ó s_ctx.cur_freq (app_node_fsm) ×¢Èë f0_hz / f1_hz
- *   - Óë bsw_ad9833 ÒÑÐ´ÈëµÄ FREQ0 / FREQ1 ¶Ô³Æ
+ * é¢‘çŽ‡å¯¹æ¥æºï¼š
+ *   - ä»Ž s_ctx.cur_freq (app_node_fsm) æ³¨å…¥ f0_hz / f1_hz
+ *   - ä¸Ž bsw_ad9833 å·²å†™å…¥çš„ FREQ0 / FREQ1 å¯¹ç§°
  *
- * @dependency  mcal_timer    (TIM1 ÊäÈë²¶»ñÓ²¼þ³éÏó)
- *              bsw_proto     (bit Á÷ ¡ú Ö¡¶ÔÏó)
- *              app_node_fsm  (×¢Èë cur_freq + Ïû·Ñ½âµ÷½á¹û)
+ * @dependency  mcal_timer    (TIM1 è¾“å…¥æ•èŽ·ç¡¬ä»¶æŠ½è±¡)
+ *              bsw_proto     (bit æµ â†’ å¸§å¯¹è±¡)
+ *              app_node_fsm  (æ³¨å…¥ cur_freq + æ¶ˆè´¹è§£è°ƒç»“æžœ)
  *
  * @usage
  *   bsw_bfsk_demod_init();
- *   // ...ÐèÒªÊÕÖ¡Ê±Æô¶¯£¨ÈÎÒ»Æµ¶ÔÎ´Ëø¶¨´« 0 ½ûÓÃ¸Ã²à£©£º
+ *   // ...éœ€è¦æ”¶å¸§æ—¶å¯åŠ¨ï¼ˆä»»ä¸€é¢‘å¯¹æœªé”å®šä¼  0 ç¦ç”¨è¯¥ä¾§ï¼‰ï¼š
  *   bsw_bfsk_demod_start(uf0, uf1, df0, df1, bit_period_ms, timeout_ms, local_addr, now);
- *   // Ö÷Ñ­»·ÖÐÖÜÆÚÇý¶¯£¬²¢Á÷Ê½È¡×ß¸÷Á÷Ë®ÏßÐÂÔö bit Î¹¸øÐ­Òé²ã£º
+ *   // ä¸»å¾ªçŽ¯ä¸­å‘¨æœŸé©±åŠ¨ï¼Œå¹¶æµå¼å–èµ°å„æµæ°´çº¿æ–°å¢ž bit å–‚ç»™åè®®å±‚ï¼š
  *   bsw_bfsk_demod_run(now);
  *   uint8_t bits[BSW_BFSK_DEMOD_BIT_BUF_SIZE];
  *   uint16_t n = 0;
  *   bsw_bfsk_demod_drain_bits(0, bits, sizeof(bits), &n);
- *   if (n) proto_rx_feed_bits(0, bits, n);   // Ö¡ÊÕÆëÓÉ proto ÓÃ TAIL ÅÐ¶¨
+ *   if (n) proto_rx_feed_bits(0, bits, n);   // å¸§æ”¶é½ç”± proto ç”¨ TAIL åˆ¤å®š
  */
 
 #ifndef BSW_BFSK_DEMOD_H
@@ -43,74 +43,74 @@ extern "C" {
 #include <stdint.h>
 #include <stdbool.h>
 
-/* ========== ½âµ÷Æ÷×´Ì¬»ú ========== */
+/* ========== è§£è°ƒå™¨çŠ¶æ€æœº ========== */
 typedef enum {
-    BSW_BFSK_DEMOD_IDLE          = 0,   /* Î´Æô¶¯ / ÒÑÍ£Ö¹ */
-    BSW_BFSK_DEMOD_RUNNING       = 1,   /* ¼àÌýÖÐ£¬ÀÛ»ý bit Á÷ */
-    BSW_BFSK_DEMOD_DONE_OK       = 2,   /* ÔØ²¨¾²Ä¬£¬²É¼¯½áÊø£¨ÊÇ·ñ³ÉÖ¡ÓÉ proto ÅÐ£© */
-    BSW_BFSK_DEMOD_DONE_TIMEOUT  = 3,   /* ³¬Ê±Î´ÊÕµ½ÍêÕûÖ¡ */
-    BSW_BFSK_DEMOD_DONE_ERR      = 4,   /* CRC ´í / Ö¡¸ñÊ½´í */
-    BSW_BFSK_DEMOD_OFF           = 5,   /* ¾²Ä¬¹Ø±ÕºóµÄÀäÈ´Ì¬£¬µ½ÆÚ×Ô¶¯ÖØ¿ª */
+    BSW_BFSK_DEMOD_IDLE          = 0,   /* æœªå¯åŠ¨ / å·²åœæ­¢ */
+    BSW_BFSK_DEMOD_RUNNING       = 1,   /* ç›‘å¬ä¸­ï¼Œç´¯ç§¯ bit æµ */
+    BSW_BFSK_DEMOD_DONE_OK       = 2,   /* è½½æ³¢é™é»˜ï¼Œé‡‡é›†ç»“æŸï¼ˆæ˜¯å¦æˆå¸§ç”± proto åˆ¤ï¼‰ */
+    BSW_BFSK_DEMOD_DONE_TIMEOUT  = 3,   /* è¶…æ—¶æœªæ”¶åˆ°å®Œæ•´å¸§ */
+    BSW_BFSK_DEMOD_DONE_ERR      = 4,   /* CRC é”™ / å¸§æ ¼å¼é”™ */
+    BSW_BFSK_DEMOD_OFF           = 5,   /* é™é»˜å…³é—­åŽçš„å†·å´æ€ï¼Œåˆ°æœŸè‡ªåŠ¨é‡å¼€ */
 } bsw_bfsk_demod_state_t;
 
-/* ========== ·µ»ØÂë ========== */
+/* ========== è¿”å›žç  ========== */
 typedef enum {
     BSW_BFSK_DEMOD_OK        =  0,
-    BSW_BFSK_DEMOD_ERR_PARAM = -1,   /* ÆµÂÊ²ÎÊý·Ç·¨ / ×´Ì¬²»ÔÊÐí */
-    BSW_BFSK_DEMOD_ERR_STATE = -2,   /* Î´³õÊ¼»¯¾Íµ÷ÓÃ / ÖØ¸´ start */
-    BSW_BFSK_DEMOD_ERR_HW    = -3,   /* mcal_timer_ic Æô¶¯Ê§°Ü£¨Õ¼Î»£© */
+    BSW_BFSK_DEMOD_ERR_PARAM = -1,   /* é¢‘çŽ‡å‚æ•°éžæ³• / çŠ¶æ€ä¸å…è®¸ */
+    BSW_BFSK_DEMOD_ERR_STATE = -2,   /* æœªåˆå§‹åŒ–å°±è°ƒç”¨ / é‡å¤ start */
+    BSW_BFSK_DEMOD_ERR_HW    = -3,   /* mcal_timer_ic å¯åŠ¨å¤±è´¥ï¼ˆå ä½ï¼‰ */
 } bsw_bfsk_demod_ret_t;
 
-/* ========== bit Á÷»º³åÈÝÁ¿ ========== */
-#define BSW_BFSK_DEMOD_BIT_BUF_SIZE  256u  /* bit »º³åÈÝÁ¿£¨256 bit£©£¬Á÷Ê½ drain Ê±ÉÏ²ãÓÃ×÷»º³å */
+/* ========== bit æµç¼“å†²å®¹é‡ ========== */
+#define BSW_BFSK_DEMOD_BIT_BUF_SIZE  256u  /* bit ç¼“å†²å®¹é‡ï¼ˆ256 bitï¼‰ï¼Œæµå¼ drain æ—¶ä¸Šå±‚ç”¨ä½œç¼“å†² */
 
-/* ========== ½âµ÷Æ÷¿ª¹ØÅäÖÃ ========== */
+/* ========== è§£è°ƒå™¨å¼€å…³é…ç½® ========== */
 /*
- * DEMOD_ALWAYS_ON : ½âµ÷Æ÷ÊÇ·ñ³£¿ª
- *   =1 ³£¿ª£º²»½øÐÐÔØ²¨¾²Ä¬¼ì²â¡¢ÎÞ³¬Ê±¶µµ×£»½öÔÚÓ¦ÓÃ²ãÀë¿ª demod ×Ó×´Ì¬Ê±
- *            ÓÉ app µ÷ÓÃ bsw_bfsk_demod_stop() ¹Ø±Õ¡£
- *   =0 ¾²Ä¬¼ì²â£ºÁ¬Ðø DEMOD_SILENCE_TIMEOUT_MS ÎÞÔØ²¨ÅÐ¶¨²É¼¯½áÊø£¬¹Ø±Õ½âµ÷Æ÷£¬
- *            ÀäÈ´ DEMOD_OFF_RETRY_MS ºó×Ô¶¯ÖØ¿ª£»Í¬Ê±±£Áô³¬Ê±¶µµ×¡£
+ * DEMOD_ALWAYS_ON : è§£è°ƒå™¨æ˜¯å¦å¸¸å¼€
+ *   =1 å¸¸å¼€ï¼šä¸è¿›è¡Œè½½æ³¢é™é»˜æ£€æµ‹ã€æ— è¶…æ—¶å…œåº•ï¼›ä»…åœ¨åº”ç”¨å±‚ç¦»å¼€ demod å­çŠ¶æ€æ—¶
+ *            ç”± app è°ƒç”¨ bsw_bfsk_demod_stop() å…³é—­ã€‚
+ *   =0 é™é»˜æ£€æµ‹ï¼šè¿žç»­ DEMOD_SILENCE_TIMEOUT_MS æ— è½½æ³¢åˆ¤å®šé‡‡é›†ç»“æŸï¼Œå…³é—­è§£è°ƒå™¨ï¼Œ
+ *            å†·å´ DEMOD_OFF_RETRY_MS åŽè‡ªåŠ¨é‡å¼€ï¼›åŒæ—¶ä¿ç•™è¶…æ—¶å…œåº•ã€‚
  */
 #define DEMOD_ALWAYS_ON           1
 
-#define DEMOD_SILENCE_TIMEOUT_MS  5000u   /* ÎÞÔØ²¨¾²Ä¬ÅÐ¶¨ãÐÖµ£¨ms£© */
-#define DEMOD_OFF_RETRY_MS        3000u   /* ¾²Ä¬¹Ø±ÕºóµÄÀäÈ´ÖØ¿ª¼ä¸ô£¨ms£© */
+#define DEMOD_SILENCE_TIMEOUT_MS  5000u   /* æ— è½½æ³¢é™é»˜åˆ¤å®šé˜ˆå€¼ï¼ˆmsï¼‰ */
+#define DEMOD_OFF_RETRY_MS        3000u   /* é™é»˜å…³é—­åŽçš„å†·å´é‡å¼€é—´éš”ï¼ˆmsï¼‰ */
 
-/* ========== º¯ÊýÉùÃ÷ ========== */
+/* ========== å‡½æ•°å£°æ˜Ž ========== */
 
 /**
- * @brief   ³õÊ¼»¯ BFSK ½âµ÷Æ÷
- * @note    1) ×¢²á TIM1 IC Ìø±ä»Øµ÷µ½ mcal_timer
- *          2) ÄÚ²¿×´Ì¬»úÖÃ IDLE
- *          3) ²»Æô¶¯Ó²¼þ²ÉÑù
+ * @brief   åˆå§‹åŒ– BFSK è§£è°ƒå™¨
+ * @note    1) æ³¨å†Œ TIM1 IC è·³å˜å›žè°ƒåˆ° mcal_timer
+ *          2) å†…éƒ¨çŠ¶æ€æœºç½® IDLE
+ *          3) ä¸å¯åŠ¨ç¡¬ä»¶é‡‡æ ·
  * @retval  BSW_BFSK_DEMOD_OK
  */
 bsw_bfsk_demod_ret_t bsw_bfsk_demod_init(void);
 
 /**
- * @brief   Æô¶¯Ò»´Î BFSK ½âµ÷¼àÌý£¨ÉÏÐÐ/ÏÂÐÐÁ½Ì×Æµ¶Ô²¢ÐÐ½âµ÷£©
- * @param   f0_a_hz        Æµ¶Ô A µÍÆµµã£¨Hz£¬bit=0£©£¬Î´Ëø¶¨´« 0 ±íÊ¾½ûÓÃ¸Ã²à
- * @param   f1_a_hz        Æµ¶Ô A ¸ßÆµµã£¨Hz£¬bit=1£©
- * @param   f0_b_hz        Æµ¶Ô B µÍÆµµã£¨Hz£¬bit=0£©£¬Î´Ëø¶¨´« 0 ±íÊ¾½ûÓÃ¸Ã²à
- * @param   f1_b_hz        Æµ¶Ô B ¸ßÆµµã£¨Hz£¬bit=1£©
- * @param   bit_period_ms Ã¿¸ö bit ³ÖÐøÊ±¼ä£¨ms£©£¬Ð­Òé²ãÍ³Ò»ÅäÖÃ
- * @param   timeout_ms    ¼àÌý³¬Ê±£¨ms£¬Ð­Òé ¡ì4.2.3 ¸ø³öÉÏÏÞ£©
- * @param   local_addr    ±¾»úµØÖ·£¨ÓÃÓÚ ADDR ÓòÔçÆÚ¹ýÂË£¬ÎïÀí²ã²»Ê¹ÓÃ£©
- * @param   now_tick      µ±Ç°ÏµÍ³Ê±¿Ì£¨ms£©£¬À´×Ô xTaskGetTickCount()
+ * @brief   å¯åŠ¨ä¸€æ¬¡ BFSK è§£è°ƒç›‘å¬ï¼ˆä¸Šè¡Œ/ä¸‹è¡Œä¸¤å¥—é¢‘å¯¹å¹¶è¡Œè§£è°ƒï¼‰
+ * @param   f0_a_hz        é¢‘å¯¹ A ä½Žé¢‘ç‚¹ï¼ˆHzï¼Œbit=0ï¼‰ï¼Œæœªé”å®šä¼  0 è¡¨ç¤ºç¦ç”¨è¯¥ä¾§
+ * @param   f1_a_hz        é¢‘å¯¹ A é«˜é¢‘ç‚¹ï¼ˆHzï¼Œbit=1ï¼‰
+ * @param   f0_b_hz        é¢‘å¯¹ B ä½Žé¢‘ç‚¹ï¼ˆHzï¼Œbit=0ï¼‰ï¼Œæœªé”å®šä¼  0 è¡¨ç¤ºç¦ç”¨è¯¥ä¾§
+ * @param   f1_b_hz        é¢‘å¯¹ B é«˜é¢‘ç‚¹ï¼ˆHzï¼Œbit=1ï¼‰
+ * @param   bit_period_ms æ¯ä¸ª bit æŒç»­æ—¶é—´ï¼ˆmsï¼‰ï¼Œåè®®å±‚ç»Ÿä¸€é…ç½®
+ * @param   timeout_ms    ç›‘å¬è¶…æ—¶ï¼ˆmsï¼Œåè®® Â§4.2.3 ç»™å‡ºä¸Šé™ï¼‰
+ * @param   local_addr    æœ¬æœºåœ°å€ï¼ˆç”¨äºŽ ADDR åŸŸæ—©æœŸè¿‡æ»¤ï¼Œç‰©ç†å±‚ä¸ä½¿ç”¨ï¼‰
+ * @param   now_tick      å½“å‰ç³»ç»Ÿæ—¶åˆ»ï¼ˆmsï¼‰ï¼Œæ¥è‡ª xTaskGetTickCount()
  * @retval  BSW_BFSK_DEMOD_OK / ERR_PARAM / ERR_STATE
  *
- * @note    1) ÆôÓÃ TIM1 IC£¨mcal_timer_ic_start£©
- *          2) Çå¿ÕÄÚ²¿ bit »º³å
- *          3) Æô¶¯³¬Ê±¼ÆÊ±Æ÷
- *          4) ×´Ì¬ÖÃ RUNNING
- *          5) Á½Ì×Æµ¶Ô¸÷×Ô¶ÀÁ¢·ÖÀà/´°¿Ú»¯/ÔÜ bit£¬Ë­ÏÈ³ÉÖ¡ÓÉÉÏ²ãÖÙ²Ã
+ * @note    1) å¯ç”¨ TIM1 ICï¼ˆmcal_timer_ic_startï¼‰
+ *          2) æ¸…ç©ºå†…éƒ¨ bit ç¼“å†²
+ *          3) å¯åŠ¨è¶…æ—¶è®¡æ—¶å™¨
+ *          4) çŠ¶æ€ç½® RUNNING
+ *          5) ä¸¤å¥—é¢‘å¯¹å„è‡ªç‹¬ç«‹åˆ†ç±»/çª—å£åŒ–/æ”’ bitï¼Œè°å…ˆæˆå¸§ç”±ä¸Šå±‚ä»²è£
  * 
- * @details FreeRTOS ¼æÈÝÐÔ£º
- *          ½ÓÊÕÍâ²¿´«ÈëµÄ now_tick ²ÎÊý£¬±ÜÃâÄÚ²¿µ÷ÓÃ HAL_GetTick()
- *          µ÷ÓÃ·½Ê¾Àý£ºbsw_bfsk_demod_start(uf0, uf1, df0, df1, 40, 500,
+ * @details FreeRTOS å…¼å®¹æ€§ï¼š
+ *          æŽ¥æ”¶å¤–éƒ¨ä¼ å…¥çš„ now_tick å‚æ•°ï¼Œé¿å…å†…éƒ¨è°ƒç”¨ HAL_GetTick()
+ *          è°ƒç”¨æ–¹ç¤ºä¾‹ï¼šbsw_bfsk_demod_start(uf0, uf1, df0, df1, 40, 500,
  *                          addr, xTaskGetTickCount());
- *          ÈÎÒ»Æµ¶ÔÎ´Ëø¶¨£¨f0/f1 == 0£©¼´½ûÓÃ¸Ã²àÁ÷Ë®Ïß£¬ÖÁÉÙÒ»²àËø¶¨²ÅÓÐÐ§¡£
+ *          ä»»ä¸€é¢‘å¯¹æœªé”å®šï¼ˆf0/f1 == 0ï¼‰å³ç¦ç”¨è¯¥ä¾§æµæ°´çº¿ï¼Œè‡³å°‘ä¸€ä¾§é”å®šæ‰æœ‰æ•ˆã€‚
  */
 bsw_bfsk_demod_ret_t bsw_bfsk_demod_start(uint16_t f0_a_hz,
                                          uint16_t f1_a_hz,
@@ -122,55 +122,55 @@ bsw_bfsk_demod_ret_t bsw_bfsk_demod_start(uint16_t f0_a_hz,
                                          uint32_t now_tick);
 
 /**
- * @brief   Ö÷¶¯Í£Ö¹½âµ÷£¨×´Ì¬»úÇÐ×ß / ¸´Î» / µ÷ÊÔÊ±ÓÃ£©
- * @note    1) ¹Ø±Õ TIM1 IC
- *          2) Çå¿Õ»º³å
- *          3) ×´Ì¬ÖÃ IDLE
+ * @brief   ä¸»åŠ¨åœæ­¢è§£è°ƒï¼ˆçŠ¶æ€æœºåˆ‡èµ° / å¤ä½ / è°ƒè¯•æ—¶ç”¨ï¼‰
+ * @note    1) å…³é—­ TIM1 IC
+ *          2) æ¸…ç©ºç¼“å†²
+ *          3) çŠ¶æ€ç½® IDLE
  */
 bsw_bfsk_demod_ret_t bsw_bfsk_demod_stop(void);
 
 /**
- * @brief   Ö÷Ñ­»·¹³×Ó£º¼ì²é³¬Ê± / ´¦ÀíÒì²½ÊÂ¼þ
- * @param   now_tick    ÏµÍ³Ê±¿Ì£¨ms£©£¬À´×Ô xTaskGetTickCount() ÔÚÈÎÎñÖÐ
- *                      »ò xTaskGetTickCountFromISR() ÔÚ ISR ÖÐ
- * @note    ÐèÔÚ app_task 10ms ½ÚÅÄÆ÷Àïµ÷ÓÃ
+ * @brief   ä¸»å¾ªçŽ¯é’©å­ï¼šæ£€æŸ¥è¶…æ—¶ / å¤„ç†å¼‚æ­¥äº‹ä»¶
+ * @param   now_tick    ç³»ç»Ÿæ—¶åˆ»ï¼ˆmsï¼‰ï¼Œæ¥è‡ª xTaskGetTickCount() åœ¨ä»»åŠ¡ä¸­
+ *                      æˆ– xTaskGetTickCountFromISR() åœ¨ ISR ä¸­
+ * @note    éœ€åœ¨ app_task 10ms èŠ‚æ‹å™¨é‡Œè°ƒç”¨
  * 
- * @details FreeRTOS ¼æÈÝÐÔ£º
- *          Ê¹ÓÃ FreeRTOS Ìá¹©µÄÊ±¼ä´Á¶ø·Ç HAL_GetTick()£¬±ÜÃâ SysTick ³åÍ»
- *          Ê¾Àý£ºbsw_bfsk_demod_run(xTaskGetTickCount());
+ * @details FreeRTOS å…¼å®¹æ€§ï¼š
+ *          ä½¿ç”¨ FreeRTOS æä¾›çš„æ—¶é—´æˆ³è€Œéž HAL_GetTick()ï¼Œé¿å… SysTick å†²çª
+ *          ç¤ºä¾‹ï¼šbsw_bfsk_demod_run(xTaskGetTickCount());
  */
 void bsw_bfsk_demod_run(uint32_t now_tick);
 
 /**
- * @brief   ²éÑ¯½âµ÷Æ÷×´Ì¬
+ * @brief   æŸ¥è¯¢è§£è°ƒå™¨çŠ¶æ€
  */
 bsw_bfsk_demod_state_t bsw_bfsk_demod_get_state(void);
 
 /**
- * @brief   Á÷Ê½È¡×ßÖ¸¶¨Á÷Ë®ÏßÒÑ½âµ÷µÄÐÂÔö bit£¨×ÔÉÏ´Îµ÷ÓÃÒÔÀ´µÄÔöÁ¿£¬Öð bit ½»¸¶£©
- * @param   pipe_idx      Á÷Ë®ÏßºÅ£¨0 = Æµ¶Ô A£¬1 = Æµ¶Ô B£¬¼û DEMOD_PIPE_COUNT£©
- * @param[out] bit_buf       Êä³ö»º³å£¨Ã¿ÔªËØ´æ 0/1£©
- * @param      buf_bits      Êä³ö»º³åÈÝÁ¿£¨bit Êý£©
- * @param[out] out_bit_count Êµ¼ÊÊä³ö bit Êý£¨0 ¡Ü n ¡Ü buf_bits£¬Öð bit ÔöÁ¿£©
- * @retval  BSW_BFSK_DEMOD_OK           ³É¹¦£¨ÎÞÐÂÔöÊ± out_bit_count == 0£©
- *          BSW_BFSK_DEMOD_ERR_PARAM    Èë²Î NULL / pipe_idx Ô½½ç
+ * @brief   æµå¼å–èµ°æŒ‡å®šæµæ°´çº¿å·²è§£è°ƒçš„æ–°å¢ž bitï¼ˆè‡ªä¸Šæ¬¡è°ƒç”¨ä»¥æ¥çš„å¢žé‡ï¼Œé€ bit äº¤ä»˜ï¼‰
+ * @param   pipe_idx      æµæ°´çº¿å·ï¼ˆ0 = é¢‘å¯¹ Aï¼Œ1 = é¢‘å¯¹ Bï¼Œè§ DEMOD_PIPE_COUNTï¼‰
+ * @param[out] bit_buf       è¾“å‡ºç¼“å†²ï¼ˆæ¯å…ƒç´ å­˜ 0/1ï¼‰
+ * @param      buf_bits      è¾“å‡ºç¼“å†²å®¹é‡ï¼ˆbit æ•°ï¼‰
+ * @param[out] out_bit_count å®žé™…è¾“å‡º bit æ•°ï¼ˆ0 â‰¤ n â‰¤ buf_bitsï¼Œé€ bit å¢žé‡ï¼‰
+ * @retval  BSW_BFSK_DEMOD_OK           æˆåŠŸï¼ˆæ— æ–°å¢žæ—¶ out_bit_count == 0ï¼‰
+ *          BSW_BFSK_DEMOD_ERR_PARAM    å…¥å‚ NULL / pipe_idx è¶Šç•Œ
  *
- * @note    ÎïÀí²ãÖ»¸ºÔðÀÛ¼Ó bit Á÷£»Ö¡ÊÇ·ñÊÕÆëÓÉÐ­Òé²ã proto_rx_feed_bits ÓÃ
- *          HEAD/TAIL ÅÐ¶¨¡£ÉÏ²ãÔÚ½âµ÷ RUNNING ÆÚ¼äÖÜÆÚÐÔ drain ²¢Î¹¸ø proto£»
- *          DONE_OK ½ö±íÊ¾¡°ÔØ²¨¾²Ä¬¡¢²É¼¯½áÊø¡±£¬²»±íÊ¾Ö¡ÍêÕû¡£
+ * @note    ç‰©ç†å±‚åªè´Ÿè´£ç´¯åŠ  bit æµï¼›å¸§æ˜¯å¦æ”¶é½ç”±åè®®å±‚ proto_rx_feed_bits ç”¨
+ *          HEAD/TAIL åˆ¤å®šã€‚ä¸Šå±‚åœ¨è§£è°ƒ RUNNING æœŸé—´å‘¨æœŸæ€§ drain å¹¶å–‚ç»™ protoï¼›
+ *          DONE_OK ä»…è¡¨ç¤ºâ€œè½½æ³¢é™é»˜ã€é‡‡é›†ç»“æŸâ€ï¼Œä¸è¡¨ç¤ºå¸§å®Œæ•´ã€‚
  */
 bsw_bfsk_demod_ret_t bsw_bfsk_demod_drain_bits(uint8_t pipe_idx,
                                                uint8_t *bit_buf,
                                                uint16_t buf_bits,
                                                uint16_t *out_bit_count);
 
-/* ========== ÄÚ²¿»Øµ÷£¨mcal_timer µ÷ÓÃ£¬²»ÒªÔÚÓ¦ÓÃ²ãÖ±½Óµ÷£© ========== */
+/* ========== å†…éƒ¨å›žè°ƒï¼ˆmcal_timer è°ƒç”¨ï¼Œä¸è¦åœ¨åº”ç”¨å±‚ç›´æŽ¥è°ƒï¼‰ ========== */
 
 /**
- * @brief   TIM1 IC ÖÐ¶Ï»Øµ÷£ºÃ¿´ÎÐÅºÅÌø±ä´¥·¢
- * @param   tick_us    Ìø±ä·¢ÉúµÄÊ±¿Ì£¨¦Ìs£¬ÓÉ TIM1 CCR »»Ëã£©
- * @note    ÓÉ mcal_timer_ic_register_callback() ×¢²á
- *          ±¾º¯Êý¾ö¶¨ ¦¤t ¡ú bit ¡ú Ö¡ÀÛ»ý
+ * @brief   TIM1 IC ä¸­æ–­å›žè°ƒï¼šæ¯æ¬¡ä¿¡å·è·³å˜è§¦å‘
+ * @param   tick_us    è·³å˜å‘ç”Ÿçš„æ—¶åˆ»ï¼ˆÎ¼sï¼Œç”± TIM1 CCR æ¢ç®—ï¼‰
+ * @note    ç”± mcal_timer_ic_register_callback() æ³¨å†Œ
+ *          æœ¬å‡½æ•°å†³å®š Î”t â†’ bit â†’ å¸§ç´¯ç§¯
  */
 void bsw_bfsk_demod_on_ic_edge(uint32_t tick_us);
 

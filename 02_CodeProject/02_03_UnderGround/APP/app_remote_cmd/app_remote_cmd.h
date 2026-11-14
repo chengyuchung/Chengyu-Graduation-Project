@@ -1,33 +1,35 @@
 /**
  * @file    app_remote_cmd.h
- * @brief   ���Ͻڵ㴮���������̨
+ * @brief   井上节点串口命令控制台
  *
  * @details
- * ���Ͻڵ�ͨ�����Դ��ڣ�USART1��������λ�� ASCII ���ӳ������� BFSK ��ѯ֡
- * �������½ڵ㣻���Ѿ��»ش��Ĳ�ѯ�ظ� / �澯֡��ʽ�����Ե����ڡ�
+ * 井上节点通过调试串口（USART1）接收上位机 ASCII 命令，映射成下行 BFSK 查询帧
+ * 发给井下节点；并把井下回传的查询回复 / 告警帧格式化回显到串口。
  *
- * ��������н�������Сд�����У���
- *   v       ���Ա����̼��汾�ţ�ȫ�ڵ�汾һ�£����·���ѯ֡��
- *   t [n]   ��ѯ��ѹ���ݣ�PROTO_QUERY_TEMP_PRESS����n ΪĿ��ڵ� 0~14��ȱʡ=���µ׽�
- *   b [n]   ��ѯ��ص�ѹ��PROTO_QUERY_BATTERY����n ͬ��
- *   f [n]   ��ѯͨ��Ƶ�㣨PROTO_QUERY_FREQ����/����Ƶ�ԣ���n ͬ��
- *   s [n]   ����Ŀ��ڵ����ɨƵ��PROTO_CONTROL_SCAN�����Ļ�ɨƵΨһ��ڣ���n ͬ��
- *   id <n>  ���ñ�����ַ n��0~14��д�� Flash��������Ч��
- *   h / ?   ��ӡ����
+ * 命令集（换行结束，大小写不敏感）：
+ *   v       回显本机固件版本号（全节点版本一致，不下发查询帧）
+ *   t [n]   查询温压数据（PROTO_QUERY_TEMP_PRESS），n 为目标节点 0~14，缺省=井下底节
+ *   b [n]   查询电池电压（PROTO_QUERY_BATTERY），n 同上
+ *   f [n]   查询通信频点（PROTO_QUERY_FREQ，上/下行频对），n 同上
+ *   s [n]   命令目标节点进入扫频（PROTO_CONTROL_SCAN，中心化扫频唯一入口），n 同上
+ *   id <n>  设置本机地址 n（0~14，写入 Flash，重启生效）
+ *   h       全链路心跳巡检（PROTO_QUERY_HEARTBEAT，逐跳 ALIVE 回执）
+ *   n       总线噪声监听开关（打印当前能量快照）
+ *   ?       打印帮助
  *
- * ��ѯ֡�غ�β��Я�� CMD ·��ͷ��kind+Ŀ��ڵ㣩���м�����ת������д��
- * �ذ�Я�� DATA ·��ͷ��kind+��ʵ��Դ�ڵ㣩������ src ȡ��·��ͷ��
+ * 查询帧载荷尾部携带 CMD 路由头（kind+目标节点），中继逐跳转发不改写，
+ * 回包携带 DATA 路由头（kind+真实来源节点），回显 src 取自路由头。
  *
- * �ֲ�ְ��
- *   - mcal_uart �ṩ�ֽ�������ԭ�rx_getc��
- *   - app_remote_cmd �����л��塢���������֡����/����
- *   - app_link_request_tx ����ʵ�ʵ����з��ͱ��ţ�ͣ������������������
- *   - app_frame_handler �����лذ�/�澯֡�ص� app_remote_cmd_on_frame ����
+ * 分层职责：
+ *   - mcal_uart 提供字节流接收原语（rx_getc）
+ *   - app_remote_cmd 负责行缓冲、命令解析、帧构造/触发
+ *   - app_link_request_tx 负责实际的下行发送编排（停解调→发→重启解调）
+ *   - app_frame_handler 把上行回包/告警帧回调 app_remote_cmd_on_frame 回显
  *
- * ��ɫȨ�ޣ�
- *   - id / v �������нڵ㣨����/�м�/���£������ã�id �ֳ����ñ�����ַ��
- *     v ���ػ��Թ̼��汾��������·����
- *   - t / b ��ѯ��������Ͻڵ㣨NODE_ROLE_SURFACE�����á�
+ * 角色权限：
+ *   - id / v 命令所有节点（井上/中继/井下）均可用：id 现场配置本机地址，
+ *     v 本地回显固件版本（不经链路）；
+ *   - t / b 查询命令仅井上节点（NODE_ROLE_SURFACE）可用。
  */
 
 #ifndef APP_REMOTE_CMD_H
@@ -41,23 +43,23 @@ extern "C" {
 #endif
 
 /**
- * @brief ����̨��ʼ������λ�л��壩
+ * @brief 控制台初始化（复位行缓冲）
  */
 void app_remote_cmd_init(void);
 
 /**
- * @brief ����̨��������
- * @param now_tick ��ǰʱ�̣�ms��
- * @details �� mcal_uart RX ���λ���ȡ�ֽ��ۻ����У������н������������в�ѯ��
- *          ��ͨ������������ã�ÿ�� tick �������ѵ��ֽ�һ����ȡ�ߡ�
+ * @brief 控制台周期驱动
+ * @param now_tick 当前时刻（ms）
+ * @details 从 mcal_uart RX 环形缓冲取字节累积成行，遇换行解析并触发下行查询。
+ *          由通信周期任务调用，每个 tick 把所有已到字节一次性取走。
  */
 void app_remote_cmd_run(uint32_t now_tick);
 
 /**
- * @brief ���лذ� / �澯֡�������
- * @param p_frame �յ���֡
- * @details �� app_frame_handler �ھ��Ͻڵ���������ҵ��֡ʱ�ص���
- *          ��֡���ݸ�ʽ��Ϊ�ɶ��ı��� bsw_log ��������ڡ�
+ * @brief 上行回包 / 告警帧回显入口
+ * @param p_frame 收到的帧
+ * @details 由 app_frame_handler 在井上节点消费上行业务帧时回调，
+ *          把帧内容格式化为可读文本经 bsw_log 输出到串口。
  */
 void app_remote_cmd_on_frame(const proto_frame_t *p_frame);
 

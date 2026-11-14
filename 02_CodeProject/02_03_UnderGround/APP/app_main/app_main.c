@@ -1,24 +1,24 @@
-/* app_main.c - ¾®ÏÂ½Úµã APP ²ãÈë¿Ú
+/* app_main.c - äº•ä¸‹èŠ‚ç‚¹ APP å±‚å…¥å£
  *
- * ³õÊ¼»¯Ë³Ğò£º
- *   MCAL ¡ú BSW ¡ú APP ¡ú app_task_create_all()
+ * åˆå§‹åŒ–é¡ºåºï¼š
+ *   MCAL â†’ BSW â†’ APP â†’ app_task_create_all()
  *
- * ³õÊ¼»¯²ÉÓÃÈı²ã¾ÛºÏ£¨Óë·Ö²ã·½ÏòÒ»ÖÂ£©£º
- *   mcal_init_all() ¡ú bsw_init_all() ¡ú app_init_all()
+ * åˆå§‹åŒ–é‡‡ç”¨ä¸‰å±‚èšåˆï¼ˆä¸åˆ†å±‚æ–¹å‘ä¸€è‡´ï¼‰ï¼š
+ *   mcal_init_all() â†’ bsw_init_all() â†’ app_init_all()
  *
- * ×¢£º
- *   - ËùÓĞ FreeRTOS ÈÎÎñÓÉ app_task Ä£¿éÍ³Ò»×¢²áÓë´´½¨£»
- *   - osKernelStart() ÓÉ main.c µ÷ÓÃ£¨CubeMX Ä£°åÔ¼¶¨£©¡£
+ * æ³¨ï¼š
+ *   - æ‰€æœ‰ FreeRTOS ä»»åŠ¡ç”± app_task æ¨¡å—ç»Ÿä¸€æ³¨å†Œä¸åˆ›å»ºï¼›
+ *   - osKernelStart() ç”± main.c è°ƒç”¨ï¼ˆCubeMX æ¨¡æ¿çº¦å®šï¼‰ã€‚
  */
 
 #include "app_main.h"
 
-#include "mcal_init.h"              /* MCAL ²ã³õÊ¼»¯¾ÛºÏ */
-#include "bsw_init.h"               /* BSW ²ã³õÊ¼»¯¾ÛºÏ */
+#include "mcal_init.h"              /* MCAL å±‚åˆå§‹åŒ–èšåˆ */
+#include "bsw_init.h"               /* BSW å±‚åˆå§‹åŒ–èšåˆ */
 
 #include "bsw_log.h"
-#include "bsw_node_id.h"            /* LOCAL_ADDRESS ºê */
-#include "bsw_freq_storage.h"       /* ±¾»úµØÖ· Flash ³Ö¾Ã»¯ */
+#include "bsw_node_id.h"            /* LOCAL_ADDRESS å® */
+#include "bsw_freq_storage.h"       /* æœ¬æœºåœ°å€ Flash æŒä¹…åŒ– */
 
 #include "app_sensor.h"
 #include "app_task.h"
@@ -30,16 +30,16 @@
 #include "app_scan_listen.h"
 #include "app_remote_cmd.h"
 
-/* ========== APP ²ã³õÊ¼»¯¾ÛºÏ ========== */
+/* ========== APP å±‚åˆå§‹åŒ–èšåˆ ========== */
 
 void app_init_all(void)
 {
     app_sensor_init();
 
-    /* Í¨ĞÅÁ´Â·Ä£¿é³õÊ¼»¯£¨±ØĞëÔÚ app_node_fsm_init Ö®Ç°¾ÍĞ÷£º
-     * - app_msg_send / app_frame_handler / app_link£º·¢ËÍ»º³åÓëÖ¡´¦ÀíÉÏÏÂÎÄ¸´Î»
-     * - app_scan / app_scan_listen£ºÉ¨ÆµÓë¼àÌıµÄ×Ó×´Ì¬ÉÏÏÂÎÄ¸´Î»
-     * app_node_fsm_init »áÁ¢¿Ì´¥·¢³õÊ¼×´Ì¬½øÈë£¬Ç°ÖÃÒÀÀµ±ØĞëÒÑ½ÓÏß£© */
+    /* é€šä¿¡é“¾è·¯æ¨¡å—åˆå§‹åŒ–ï¼ˆå¿…é¡»åœ¨ app_node_fsm_init ä¹‹å‰å°±ç»ªï¼š
+     * - app_msg_send / app_frame_handler / app_linkï¼šå‘é€ç¼“å†²ä¸å¸§å¤„ç†ä¸Šä¸‹æ–‡å¤ä½
+     * - app_scan / app_scan_listenï¼šæ‰«é¢‘ä¸ç›‘å¬çš„å­çŠ¶æ€ä¸Šä¸‹æ–‡å¤ä½
+     * app_node_fsm_init ä¼šç«‹åˆ»è§¦å‘åˆå§‹çŠ¶æ€è¿›å…¥ï¼Œå‰ç½®ä¾èµ–å¿…é¡»å·²æ¥çº¿ï¼‰ */
     app_msg_send_init();
     app_frame_handler_init();
     app_link_init();
@@ -47,33 +47,33 @@ void app_init_all(void)
     app_scan_listen_init();
     app_remote_cmd_init();
 
-    /* ´Ó Flash »Ö¸´±¾»úµØÖ·£¨´®¿Ú¿ÉÅä + µôµç±£´æ£©£º
-     * Flash ÖĞÓĞÓĞĞ§±¾»úµØÖ·ÔòÑØÓÃ£¬·ñÔò»ØÍË±àÒëÆÚÄ¬ÈÏ LOCAL_ADDRESS¡£ */
+    /* ä» Flash æ¢å¤æœ¬æœºåœ°å€ï¼ˆä¸²å£å¯é… + æ‰ç”µä¿å­˜ï¼‰ï¼š
+     * Flash ä¸­æœ‰æœ‰æ•ˆæœ¬æœºåœ°å€åˆ™æ²¿ç”¨ï¼Œå¦åˆ™å›é€€ç¼–è¯‘æœŸé»˜è®¤ LOCAL_ADDRESSã€‚ */
     uint8_t local_id = LOCAL_ADDRESS;
     if (bsw_freq_storage_load_local_addr(&local_id) != 0) {
         local_id = LOCAL_ADDRESS;
     }
 
-    /* ½Úµã×´Ì¬»ú³õÊ¼»¯£¨±ØĞëÔÚËùÓĞÍâÉè¾ÍĞ÷Ö®ºó£©
-     * ±¾»úµØÖ·ÓÅÏÈÈ¡ Flash »Ö¸´Öµ£¬È±Ê¡ÓÃ LOCAL_ADDRESS£¨¼û bsw_node_id.h£©£¬
-     * init() »áÁ¢¼´´¥·¢ NODE_SCAN_LISTEN ×ªÒÆ£¬
-     * Í¬²½Æô¶¯ TIM6 + DMA£¬ADC Á´Â·ÕıÊ½Í¨µç¡£ */
-    app_node_fsm_init(local_id, 0);  /* ³õÊ¼»¯½×¶ÎÊ¹ÓÃ 0£¬FreeRTOS ÉĞÎ´Æô¶¯ */
+    /* èŠ‚ç‚¹çŠ¶æ€æœºåˆå§‹åŒ–ï¼ˆå¿…é¡»åœ¨æ‰€æœ‰å¤–è®¾å°±ç»ªä¹‹åï¼‰
+     * æœ¬æœºåœ°å€ä¼˜å…ˆå– Flash æ¢å¤å€¼ï¼Œç¼ºçœç”¨ LOCAL_ADDRESSï¼ˆè§ bsw_node_id.hï¼‰ï¼Œ
+     * init() ä¼šç«‹å³è§¦å‘ NODE_SCAN_LISTEN è½¬ç§»ï¼Œ
+     * åŒæ­¥å¯åŠ¨ TIM6 + DMAï¼ŒADC é“¾è·¯æ­£å¼é€šç”µã€‚ */
+    app_node_fsm_init(local_id, 0);  /* åˆå§‹åŒ–é˜¶æ®µä½¿ç”¨ 0ï¼ŒFreeRTOS å°šæœªå¯åŠ¨ */
 }
 
-/* ========== APP ²ã×ÜÈë¿Ú£¨¶¥²ã boot ±àÅÅ£¬ÏßĞÔµ÷ÓÃÈı²ã init£© ========== */
+/* ========== APP å±‚æ€»å…¥å£ï¼ˆé¡¶å±‚ boot ç¼–æ’ï¼Œçº¿æ€§è°ƒç”¨ä¸‰å±‚ initï¼‰ ========== */
 
 void app_main_init(void)
 {
-    mcal_init_all();                 /* MCAL ÍâÉèµ××ù */
-    bsw_init_all();                  /* BSW Ä£¿é£¨ÒÀÀµ MCAL£© */
-    app_init_all();                  /* APP Ä£¿é£¨ÒÀÀµ BSW£© */
+    mcal_init_all();                 /* MCAL å¤–è®¾åº•åº§ */
+    bsw_init_all();                  /* BSW æ¨¡å—ï¼ˆä¾èµ– MCALï¼‰ */
+    app_init_all();                  /* APP æ¨¡å—ï¼ˆä¾èµ– BSWï¼‰ */
 
-    /* ============ BSW ÈÕÖ¾Ê×·¢£¨ÑéÖ¤ MCAL UART ¡ú BSW log Á´Â·£© ============ */
+    /* ============ BSW æ—¥å¿—é¦–å‘ï¼ˆéªŒè¯ MCAL UART â†’ BSW log é“¾è·¯ï¼‰ ============ */
     bsw_log("UnderGround node boot OK (RTOS online)\r\n");
 
-    /* ============ ´´½¨ËùÓĞ FreeRTOS ÈÎÎñ£¨ÈÎÎñ¹ÜÀíÓÉ app_task Ä£¿é¸ºÔğ£© ============ */
+    /* ============ åˆ›å»ºæ‰€æœ‰ FreeRTOS ä»»åŠ¡ï¼ˆä»»åŠ¡ç®¡ç†ç”± app_task æ¨¡å—è´Ÿè´£ï¼‰ ============ */
     app_task_create_all();
 
-    /* ×¢Òâ£ºosKernelStart() ÓÉ main.c µ÷ÓÃ */
+    /* æ³¨æ„ï¼šosKernelStart() ç”± main.c è°ƒç”¨ */
 }

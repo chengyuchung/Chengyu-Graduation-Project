@@ -1,8 +1,8 @@
 /**
  * @file    mcal_uart.h
- * @brief   UART Çı¶¯ - MCAL ²ã
- * @note    MCAL ²ãÖ»±©Â¶×Ö½ÚÁ÷Ô­Óï£¨putc/puts/write£©£»
- *          printf ·ç¸ñµÄ¸ñÊ½»¯Êä³öÊôÓÚ BSW ²ã£¨¼û bsw_log.h£©¡£
+ * @brief   UART é©±åŠ¨ - MCAL å±‚
+ * @note    MCAL å±‚åªæš´éœ²å­—èŠ‚æµåŸè¯­ï¼ˆputc/puts/writeï¼‰ï¼›
+ *          printf é£æ ¼çš„æ ¼å¼åŒ–è¾“å‡ºå±äº BSW å±‚ï¼ˆè§ bsw_log.hï¼‰ã€‚
  */
 
 #ifndef MCAL_UART_H
@@ -14,53 +14,53 @@ extern "C" {
 
 #include "main.h"
 
-/* ========== ºê¶¨Òå ========== */
-#define UART_ID_DEBUG  1   /* µ÷ÊÔ´®¿Ú */
+/* ========== å®å®šä¹‰ ========== */
+#define UART_ID_DEBUG  1   /* è°ƒè¯•ä¸²å£ */
 
-/* ========== º¯ÊıÉùÃ÷ ========== */
+/* ========== å‡½æ•°å£°æ˜ ========== */
 
 /**
- * @brief   UART ³õÊ¼»¯
- * @param   id   UART ºÅ
- * @param   baud ²¨ÌØÂÊ
+ * @brief   UART åˆå§‹åŒ–
+ * @param   id   UART å·
+ * @param   baud æ³¢ç‰¹ç‡
  */
 void mcal_uart_init(uint8_t id, uint32_t baud);
 
 /**
- * @brief   UART ·¢ËÍÒ»¸ö×Ö½Ú
- * @param   id    UART ºÅ
- * @param   data  Êı¾İ
+ * @brief   UART å‘é€ä¸€ä¸ªå­—èŠ‚
+ * @param   id    UART å·
+ * @param   data  æ•°æ®
  */
 void mcal_uart_putc(uint8_t id, uint8_t data);
 
 /**
- * @brief   UART ·¢ËÍ×Ö·û´®£¨²»º¬×Ô¶¯»»ĞĞ£©
- * @param   id    UART ºÅ
- * @param   str   ×Ö·û´®
+ * @brief   UART å‘é€å­—ç¬¦ä¸²ï¼ˆä¸å«è‡ªåŠ¨æ¢è¡Œï¼‰
+ * @param   id    UART å·
+ * @param   str   å­—ç¬¦ä¸²
  */
 void mcal_uart_puts(uint8_t id, const char *str);
 
 /**
- * @brief   UART ×Ö½ÚÁ÷·¢ËÍ£¨Í¨ÓÃÔ­Óï£©
- * @param   id    UART ºÅ
- * @param   buf   Êı¾İ»º³åÇø
- * @param   len   ³¤¶È
- * @note    BSW ²ã£¨Èç bsw_log£©Ó¦ÓÅÏÈÊ¹ÓÃ±¾½Ó¿Ú¡£
+ * @brief   UART å­—èŠ‚æµå‘é€ï¼ˆé€šç”¨åŸè¯­ï¼‰
+ * @param   id    UART å·
+ * @param   buf   æ•°æ®ç¼“å†²åŒº
+ * @param   len   é•¿åº¦
+ * @note    BSW å±‚ï¼ˆå¦‚ bsw_logï¼‰åº”ä¼˜å…ˆä½¿ç”¨æœ¬æ¥å£ã€‚
  */
 void mcal_uart_write(uint8_t id, const uint8_t *buf, uint16_t len);
 
-/* ========== ½ÓÊÕ£¨ÖĞ¶ÏÇı¶¯£¬»·ĞÎ»º³å£© ========== */
+/* ========== æ¥æ”¶ï¼ˆä¸­æ–­é©±åŠ¨ï¼Œç¯å½¢ç¼“å†²ï¼‰ ========== */
 
 /**
- * @brief  È¡Ò»¸öÒÑ½ÓÊÕ×Ö½Ú£¨·Ç×èÈû£©
- * @param  id  UART ºÅ
- * @return  0~255 = ×Ö½ÚÖµ£»-1 = µ±Ç°ÎŞ¿ÉÓÃ×Ö½Ú
- * @note    ½ÓÊÕÓÉ mcal_uart_init() ÄÚ²¿¿ªÆô RX ÖĞ¶Ï£¬×Ö½Ú½øÈë»·ĞÎ»º³å£¬
- *          ±¾½Ó¿ÚÓÉÈÎÎñÉÏÏÂÎÄ´Ó»º³åÈ¡×ß¡£
+ * @brief  å–ä¸€ä¸ªå·²æ¥æ”¶å­—èŠ‚ï¼ˆéé˜»å¡ï¼‰
+ * @param  id  UART å·
+ * @return  0~255 = å­—èŠ‚å€¼ï¼›-1 = å½“å‰æ— å¯ç”¨å­—èŠ‚
+ * @note    æ¥æ”¶ç”± mcal_uart_init() å†…éƒ¨å¼€å¯ RX ä¸­æ–­ï¼Œå­—èŠ‚è¿›å…¥ç¯å½¢ç¼“å†²ï¼Œ
+ *          æœ¬æ¥å£ç”±ä»»åŠ¡ä¸Šä¸‹æ–‡ä»ç¼“å†²å–èµ°ã€‚
  */
 int16_t mcal_uart_rx_getc(uint8_t id);
 
-/* ========== Getter£¨¸ø stm32l4xx_it.c ÓÃ£© ========== */
+/* ========== Getterï¼ˆç»™ stm32l4xx_it.c ç”¨ï¼‰ ========== */
 UART_HandleTypeDef *mcal_uart_get_handle1(void);
 
 #ifdef __cplusplus

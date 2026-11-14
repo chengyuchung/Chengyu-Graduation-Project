@@ -126,7 +126,7 @@ typedef struct {
 
     bool          downstream_alive_armed;    /* 逐跳存活定时器已武装：等待下游 ALIVE */
     uint32_t      downstream_alive_deadline; /* 逐跳存活定时器 deadline（ms） */
-    bool          downstream_relinked;       /* SCAN just rebuilt the downlink (restore trigger) */
+    bool          downstream_relinked;       /* SCAN 刚重建下行链路，作为链路恢复上报的触发源 */
 } link_ctx_t;
 
 static link_ctx_t s_ctx;

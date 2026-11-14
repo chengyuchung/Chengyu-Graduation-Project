@@ -1,37 +1,37 @@
 /**
  * @file    app_frame_handler.h
- * @brief   ֡ҵ������ - ������������Э��֡
+ * @brief   帧业务处理层 - 独立处理各类协议帧
  *
- * �������̣���һְ�𣩣�
- *   ����֡ �� �ж����� �� ִ��ҵ���߼� �� ��װ�ظ�֡ �� ���Ʒ��� �� ���ؽ��
+ * 处理流程（单一职责）：
+ *   接收帧 → 判断类型 → 执行业务逻辑 → 组装回复帧 → 调制发送 → 返回结果
  *
- * ְ��ֹ���
- *   ? ����Э�������õ�֡����proto_frame_t��
- *   ? ����֡���ͷַ�����Ӧ�Ĵ�������
- *   ? ��������ҵ���߼����汾��ѯ����ѹ��ѯ����������ȣ�
- *   ? �������лظ�֡
- *   ? �ڲ����õ������������лظ�֡
- *   ? ���ش������
+ * 职责分工：
+ *   - 接收协议层解析好的帧对象（proto_frame_t）
+ *   - 根据帧类型分发到对应的处理函数
+ *   - 处理具体业务逻辑（版本查询、温压查询、控制命令等）
+ *   - 构造所有回复帧
+ *   - 内部调用调制器发送所有回复帧
+ *   - 返回处理结果
  *
- * �ֲ��ϵ��
- *   app_node_fsm��״̬����
- *       �� ����
- *   app_frame_handler��֡ҵ�������� ��ģ��
- *       �� ʹ��
- *   bsw_proto��Э��֡���/�����
- *   bsw_bfsk_mod�����Ʒ��ͣ�
+ * 分层关系：
+ *   app_node_fsm（状态机）
+ *       ↓ 调用
+ *   app_frame_handler（帧业务处理）← 本模块
+ *       ↓ 使用
+ *   bsw_proto（协议帧打包/解包）
+ *   bsw_bfsk_mod（调制发送）
  *
- * @dependency  bsw_proto.h        (֡�ṹ����)
- *              bsw_version.h      (�汾��Ϣ)
- *              bsw_node_id.h      (�ڵ��ַ)
- *              bsw_bfsk_mod.h     (���Ʒ���)
+ * @dependency  bsw_proto.h        (帧结构定义)
+ *              bsw_version.h      (版本信息)
+ *              bsw_node_id.h      (节点地址)
+ *              bsw_bfsk_mod.h     (调制发送)
  *
  * @usage
- *   // ��ʼ��
+ *   // 初始化
  *   app_frame_handler_init();
  *   
- *   // �� app_node_fsm �н��յ�֡�����
- *   // �˺����ڲ���ɣ�ҵ���� �� ��װ�ظ�֡ �� ���� �� ����
+ *   // 在 app_node_fsm 中接收到帧后调用
+ *   // 此函数内部完成：业务处理 → 组装回复帧 → 发送 → 返回
  *   proto_frame_t frame;
  *   proto_rx_take_frame(&frame);
  *   frame_handler_ret_t ret = app_frame_handler_dispatch(&frame, now_tick, NULL);
@@ -47,51 +47,51 @@ extern "C" {
 #include <stdint.h>
 #include "bsw_proto.h"
 
-/* ========== ������ ========== */
+/* ========== 返回码 ========== */
 
 typedef enum {
-    FRAME_HANDLER_OK                = 0,   /* �����ɹ� */
-    FRAME_HANDLER_ERR_ADDR_MISMATCH = -1,  /* ��ַ��ƥ�� */
-    FRAME_HANDLER_ERR_UNKNOWN_TYPE  = -2,  /* δ֪֡���� */
-    FRAME_HANDLER_ERR_SEND_FAIL     = -3,  /* ����ʧ�� */
-    FRAME_HANDLER_ERR_PARAM         = -4,  /* �������� */
-    FRAME_HANDLER_ERR_ROLE_MISMATCH = -5,  /* ��ɫ��֡���Ͳ�ƥ�䣨ҵ��֡������ڵ����������� */
+    FRAME_HANDLER_OK                = 0,   /* 处理成功 */
+    FRAME_HANDLER_ERR_ADDR_MISMATCH = -1,  /* 地址不匹配 */
+    FRAME_HANDLER_ERR_UNKNOWN_TYPE  = -2,  /* 未知帧类型 */
+    FRAME_HANDLER_ERR_SEND_FAIL     = -3,  /* 发送失败 */
+    FRAME_HANDLER_ERR_PARAM         = -4,  /* 参数错误 */
+    FRAME_HANDLER_ERR_ROLE_MISMATCH = -5,  /* 角色与帧类型不匹配（业务帧被错误节点类型受理） */
 } frame_handler_ret_t;
 
-/* ========== ·����Ϣ ========== */
+/* ========== 路由信息 ========== */
 
 /**
- * @brief ֡·����Ϣ���� app_link �������־���շ������л���
- * @details �� app_frame_handler_dispatch ����֡��ַ��д��
- *  - from_uplink����Դ�Ƿ����У�src < local��
- *  - to_uplink  ������ȥ���Ƿ����У�����ȥ��֡ dst < local��
- *  ��ַԽСԽ�����ϣ��� src/dst С�ڱ�����ַ = ���У��ϼ�������
+ * @brief 帧路由信息（供 app_link 做事务标志与收发方向切换）
+ * @details 由 app_frame_handler_dispatch 依据帧地址填写：
+ *  - from_uplink：来源是否上行（src < local）
+ *  - to_uplink  ：发送去向是否上行（发出去的帧 dst < local）
+ *  地址越小越靠井上，故 src/dst 小于本机地址 = 上行（上级）方向。
  */
 typedef struct {
-    uint8_t from_uplink;  /*!< 1 = �������У��ϼ�����0 = �������У��¼��� */
-    uint8_t to_uplink;    /*!< 1 = �������У��ϼ�����0 = �������У��¼��� */
-    uint8_t forwarded;    /*!< 1 = ��֡���˿��͸������ app_link ���� MOD ���Ƿ��н��շ��� */
-    uint8_t link_fail_down; /*!< 1 = ���ж������أ��� app_link �۲�����ϻ� ALARM_LINK_FAIL */
+    uint8_t from_uplink;  /*!< 1 = 来自上行（上级），0 = 来自下行（下级） */
+    uint8_t to_uplink;    /*!< 1 = 发往上行（上级），0 = 发往下行（下级） */
+    uint8_t forwarded;    /*!< 1 = 本帧做了跨侧透传（供 app_link 决定 MOD 后是否切接收方向） */
+    uint8_t link_fail_down; /*!< 1 = 下行断链拦截：需 app_link 观察后向上回 ALARM_LINK_FAIL */
 } frame_handler_route_t;
 
-/* ========== ���� API ========== */
+/* ========== 公共 API ========== */
 
 /**
- * @brief   ��ʼ��֡������
- * @note    ��ϵͳ����ʱ����
+ * @brief   初始化帧处理器
+ * @note    在系统启动时调用
  */
 void app_frame_handler_init(void);
 
 /**
- * @brief   �ַ�֡����Ӧ��������
- * @param   frame     ��������֡����
- * @param   now_tick  ��ǰϵͳʱ�̣�ms��
- * @param   p_route   �����֡·����Ϣ����Ϊ NULL�������򲻹���·�ɣ�
- * @return  �������
- * @note    ���� frame->type_info.type �ַ������崦������
- * @note    Ϊʲôʱ���ɵ��÷����룺ȫ����ͳһԼ��ʱ���������ע�룬
- *          ���� HAL_GetTick �� FreeRTOS xTaskGetTickCount ����һ���л���
- *          ֡�������ڲ���������ȡʱ��
+ * @brief   分发帧到对应处理函数
+ * @param   frame     待处理的帧对象
+ * @param   now_tick  当前系统时刻（ms）
+ * @param   p_route   输出：帧路由信息（可为 NULL，不填则不关心路由）
+ * @return  处理结果
+ * @note    根据 frame->type_info.type 分发到具体处理函数
+ * @note    为什么时刻由调用方传入：全工程统一约定时基由最外层注入，
+ *          这样 HAL_GetTick 与 FreeRTOS xTaskGetTickCount 可以一处切换，
+ *          帧处理器内部不得自行取时基
  */
 frame_handler_ret_t app_frame_handler_dispatch(const proto_frame_t *frame,
                                               uint32_t now_tick,

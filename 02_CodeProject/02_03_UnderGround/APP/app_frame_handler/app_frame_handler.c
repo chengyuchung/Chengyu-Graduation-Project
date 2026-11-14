@@ -12,19 +12,19 @@
  *
  * 当前实现状态：
  *   - _handle_query_frame()    QUERY 类型查询处理（函数表，4 项）
- *     - PROTO_QUERY_TEMP_PRESS 温压查询（? 已完成）
- *     - PROTO_QUERY_BATTERY    电池查询（? 预留，采集未接线暂不回复）
- *     - PROTO_QUERY_FREQ       通信频点查询（? 已完成）
- *     - PROTO_QUERY_HEARTBEAT  心跳巡检（? 已完成：目标节点回 RESPOND_HEARTBEAT）
+ *     - PROTO_QUERY_TEMP_PRESS 温压查询（已完成）
+ *     - PROTO_QUERY_BATTERY    电池查询（预留，采集未接线暂不回复）
+ *     - PROTO_QUERY_FREQ       通信频点查询（已完成）
+ *     - PROTO_QUERY_HEARTBEAT  心跳巡检（已完成：目标节点回 RESPOND_HEARTBEAT）
  *     - 原 PROTO_QUERY_FAULT 故障查询已废弃（帧 ID 0x2 不得复用）
  *
  *   - _handle_control_frame()  CONTROL 类型控制帧（函数表，1 项）
- *     - PROTO_CONTROL_SCAN             命令本机进入扫频（? 已完成，中心化扫频唯一入口）
+ *     - PROTO_CONTROL_SCAN             命令本机进入扫频（已完成，中心化扫频唯一入口）
  *     - 原 SET_SLEEP_DUR/SLEEP/WAKE/SET_TEMP_THRESH/SET_PRESS_THRESH 已废弃
  *       （帧 ID 0x0~0x4 不得复用）
  *
  *   - _handle_ask_frame()      ASK 类型握手帧（函数表，1 项）
- *     - PROTO_ASK_FREQ_PAIR    频点确认（? 已完成）
+ *     - PROTO_ASK_FREQ_PAIR    频点确认（已完成）
  *     - 旧 HEARTBEAT/ALIVE/ACK/NACK 已随链路层重传机制移除（业务帧 fire-and-forget）
  *
  *   - RESPOND 类型（含 RESPOND_HEARTBEAT）无本地处理函数：
@@ -225,7 +225,7 @@ static void _build_link_fail_alarm(proto_frame_t *p_alarm, uint8_t dst_addr,
  */
 static const QueryHandlerEntry_t s_query_handler_table[] =
 {
-    /* msg_num,                handler,                        name */
+    /* 消息号, 处理函数, 名称 */
     { PROTO_QUERY_TEMP_PRESS,  _handle_query_temp_press,       "TEMP_PRESS" },
     { PROTO_QUERY_BATTERY,     _handle_query_battery,          "BATTERY" },
     { PROTO_QUERY_FREQ,        _handle_query_freq,             "FREQ" },
@@ -242,7 +242,7 @@ static const QueryHandlerEntry_t s_query_handler_table[] =
  */
 static const AskHandlerEntry_t s_ask_handler_table[] =
 {
-    /* msg_num,              handler,                name */
+    /* 消息号, 处理函数, 名称 */
     { PROTO_ASK_FREQ_PAIR,    _handle_ask_freq_pair, "FREQ_PAIR" },
 };
 
@@ -256,7 +256,7 @@ static const AskHandlerEntry_t s_ask_handler_table[] =
  */
 static const ControlHandlerEntry_t s_control_handler_table[] =
 {
-    /* msg_num,                          handler,                            name */
+    /* 消息号, 处理函数, 名称 */
     { PROTO_CONTROL_SCAN,               _handle_control_scan,               "SCAN" },
 };
 
@@ -270,7 +270,7 @@ static const ControlHandlerEntry_t s_control_handler_table[] =
  */
 static const AlarmHandlerEntry_t s_alarm_handler_table[] =
 {
-    /* msg_num,                  handler,                        name */
+    /* 消息号, 处理函数, 名称 */
     { PROTO_ALARM_LINK_FAIL,     _handle_alarm_link_fail,        "LINK_FAIL" },
     { PROTO_ALARM_LINK_RESTORE,  _handle_alarm_link_restore,     "LINK_RESTORE" },
 };

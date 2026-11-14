@@ -127,14 +127,14 @@ bsw_adc_ringbuf_ret_t bsw_adc_ringbuf_snapshot(uint16_t *out);
 bsw_adc_ringbuf_ret_t bsw_adc_ringbuf_read(uint32_t index_back, uint16_t *out);
 
 /**
- * @brief   计算最近 400 个样本去 DC 后的均方值（RMS?）
+ * @brief   计算最近 400 个样本去 DC 后的均方值（RMS²）
  *
  * @details 总线能量通用判据，门槛由调用方按语义选择：
  *          - 发前监听 / TX guard：与 SIGNAL_THRESHOLD 比（敏感，噪声也算忙）
  *          - 握手仲裁（QUIET_OBSERVE）：与 STRONG_SIGNAL_THRESHOLD 比
  *            （迟钝，只认 1010 应答这类持续强信号，且要求持续时长）
  *
- * @note    算法：先估 DC（窗口均值），再算 sum((x-mean)?) / N
+ * @note    算法：先估 DC（窗口均值），再算 sum((x-mean)²) / N
  *          不开平方，调用方按语义选门槛比较（见上方两档门槛宏）
  *          栈使用 ~800 字节（400 × uint16_t snapshot 缓冲）
  *

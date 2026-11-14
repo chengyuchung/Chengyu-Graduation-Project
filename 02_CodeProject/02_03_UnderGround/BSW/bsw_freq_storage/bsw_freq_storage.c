@@ -1,8 +1,8 @@
 /**
  * @file    bsw_freq_storage.c
- * @brief   ÆµµãÅäÖÃ Flash ´æ´¢Ä£¿éÊµÏÖ
+ * @brief   é¢‘ç‚¹é…ç½® Flash å­˜å‚¨æ¨¡å—å®ç°
  *
- * V2 ¸Ä¶¯£º´æ´¢½á¹¹´Ó 8 ×Ö½ÚÀ©Õ¹Îª 16 ×Ö½Ú£¬Í¬Ê±±£´æÉÏĞĞ + ÏÂĞĞÁ½¶ÔÆµµã
+ * V2 æ”¹åŠ¨ï¼šå­˜å‚¨ç»“æ„ä» 8 å­—èŠ‚æ‰©å±•ä¸º 16 å­—èŠ‚ï¼ŒåŒæ—¶ä¿å­˜ä¸Šè¡Œ + ä¸‹è¡Œä¸¤å¯¹é¢‘ç‚¹
  */
 
 #include "bsw_freq_storage.h"
@@ -10,11 +10,11 @@
 #include <string.h>
 #include <stdbool.h>
 
-/* ========== Flash ´æ´¢ÅäÖÃ ========== */
+/* ========== Flash å­˜å‚¨é…ç½® ========== */
 
-/* STM32L476 ÓĞ 1MB Flash (0x08000000 ~ 0x080FFFFF)
- * Ã¿Ò³ 2KB£¬¹² 512 Ò³
- * Ê¹ÓÃ×îºóÒ»Ò³£¨Page 511£©×÷ÎªÅäÖÃ´æ´¢Çø
+/* STM32L476 æœ‰ 1MB Flash (0x08000000 ~ 0x080FFFFF)
+ * æ¯é¡µ 2KBï¼Œå…± 512 é¡µ
+ * ä½¿ç”¨æœ€åä¸€é¡µï¼ˆPage 511ï¼‰ä½œä¸ºé…ç½®å­˜å‚¨åŒº
  */
 #define FREQ_STORAGE_PAGE_SIZE  2048U
 #define FREQ_STORAGE_BASE_ADDR  0x08000000U
@@ -22,39 +22,39 @@
 #define FREQ_STORAGE_PAGE_NUM   511U
 #define FREQ_STORAGE_ADDR       (FREQ_STORAGE_BASE_ADDR + FREQ_STORAGE_TOTAL_SIZE - FREQ_STORAGE_PAGE_SIZE)
 
-/* Ä§Êõ×Ö "FRQQ" (FReQuency) */
+/* é­”æœ¯å­— "FRQQ" (FReQuency) */
 #define FREQ_MAGIC              0x46525151U
 
-/* ´æ´¢½á¹¹°æ±¾£º0=¾É¹Ì¼ş½öÆµµã£»1=º¬ÉÏÏÂ¼¶µØÖ·£»2=º¬±¾»úµØÖ· */
+/* å­˜å‚¨ç»“æ„ç‰ˆæœ¬ï¼š0=æ—§å›ºä»¶ä»…é¢‘ç‚¹ï¼›1=å«ä¸Šä¸‹çº§åœ°å€ï¼›2=å«æœ¬æœºåœ°å€ */
 #define FREQ_CONFIG_VERSION     2u
 
-/* ÁÚ¾ÓµØÖ·×Ô¸Ã°æ±¾ÆğÓĞĞ§£¨°æ±¾ 1 ÒıÈë£¬ÔçÓÚµ±Ç°°æ±¾£© */
+/* é‚»å±…åœ°å€è‡ªè¯¥ç‰ˆæœ¬èµ·æœ‰æ•ˆï¼ˆç‰ˆæœ¬ 1 å¼•å…¥ï¼Œæ—©äºå½“å‰ç‰ˆæœ¬ï¼‰ */
 #define FREQ_NEIGHBOR_ADDR_VERSION  1u
 
-/* ´æ´¢½á¹¹£¨16 ×Ö½Ú£¬8 ×Ö½Ú¶ÔÆë£© */
+/* å­˜å‚¨ç»“æ„ï¼ˆ16 å­—èŠ‚ï¼Œ8 å­—èŠ‚å¯¹é½ï¼‰ */
 typedef struct {
-    uint32_t magic;            /* [0-3]   Ä§Êõ×Ö£¬ÓÃÓÚĞ£ÑéÊı¾İÓĞĞ§ĞÔ */
-    uint16_t uplink_f0_hz;     /* [4-5]   ÉÏĞĞÆµµã 0 (Hz) */
-    uint16_t uplink_f1_hz;     /* [6-7]   ÉÏĞĞÆµµã 1 (Hz) */
-    uint16_t downlink_f0_hz;   /* [8-9]   ÏÂĞĞÆµµã 0 (Hz) */
-    uint16_t downlink_f1_hz;   /* [10-11] ÏÂĞĞÆµµã 1 (Hz) */
-    uint8_t  config_version;   /* [12]    ÅäÖÃ°æ±¾ºÅ */
-    uint8_t  upstream_addr;    /* [13]    ÉÏ¼¶½ÚµãµØÖ· */
-    uint8_t  downstream_addr;  /* [14]    ÏÂ¼¶½ÚµãµØÖ· */
-    uint8_t  local_addr;       /* [15]    ±¾»úµØÖ·£¨°æ±¾ 2 Æğ£© */
+    uint32_t magic;            /* [0-3]   é­”æœ¯å­—ï¼Œç”¨äºæ ¡éªŒæ•°æ®æœ‰æ•ˆæ€§ */
+    uint16_t uplink_f0_hz;     /* [4-5]   ä¸Šè¡Œé¢‘ç‚¹ 0 (Hz) */
+    uint16_t uplink_f1_hz;     /* [6-7]   ä¸Šè¡Œé¢‘ç‚¹ 1 (Hz) */
+    uint16_t downlink_f0_hz;   /* [8-9]   ä¸‹è¡Œé¢‘ç‚¹ 0 (Hz) */
+    uint16_t downlink_f1_hz;   /* [10-11] ä¸‹è¡Œé¢‘ç‚¹ 1 (Hz) */
+    uint8_t  config_version;   /* [12]    é…ç½®ç‰ˆæœ¬å· */
+    uint8_t  upstream_addr;    /* [13]    ä¸Šçº§èŠ‚ç‚¹åœ°å€ */
+    uint8_t  downstream_addr;  /* [14]    ä¸‹çº§èŠ‚ç‚¹åœ°å€ */
+    uint8_t  local_addr;       /* [15]    æœ¬æœºåœ°å€ï¼ˆç‰ˆæœ¬ 2 èµ·ï¼‰ */
 } freq_config_t;
 
-/* ²¼¾Ö±ØĞëÇ¡ºÃ 16 ×Ö½Ú£ºsave_all °´ 2 ´Î DOUBLEWORD£¨8 ×Ö½Ú£©Ğ´Èë£¬
- * ½á¹¹Ò»µ©±ä´ó»ò²úÉúÌî³ä£¬Ğ´Èë¾Í»áÒÅÂ©Î²²¿×Ö¶Î¡£ */
+/* å¸ƒå±€å¿…é¡»æ°å¥½ 16 å­—èŠ‚ï¼šsave_all æŒ‰ 2 æ¬¡ DOUBLEWORDï¼ˆ8 å­—èŠ‚ï¼‰å†™å…¥ï¼Œ
+ * ç»“æ„ä¸€æ—¦å˜å¤§æˆ–äº§ç”Ÿå¡«å……ï¼Œå†™å…¥å°±ä¼šé—æ¼å°¾éƒ¨å­—æ®µã€‚ */
 typedef char freq_config_size_check[(sizeof(freq_config_t) == 16u) ? 1 : -1];
 
-/* ========== ¾²Ì¬±äÁ¿ ========== */
+/* ========== é™æ€å˜é‡ ========== */
 static uint8_t s_initialized = 0;
 
-/* ========== ÄÚ²¿º¯Êı ========== */
+/* ========== å†…éƒ¨å‡½æ•° ========== */
 
 /**
- * @brief Flash ½âËø
+ * @brief Flash è§£é”
  */
 static void _flash_unlock(void)
 {
@@ -62,7 +62,7 @@ static void _flash_unlock(void)
 }
 
 /**
- * @brief Flash ÉÏËø
+ * @brief Flash ä¸Šé”
  */
 static void _flash_lock(void)
 {
@@ -70,8 +70,8 @@ static void _flash_lock(void)
 }
 
 /**
- * @brief ²Á³ıÅäÖÃÒ³
- * @return 0 ³É¹¦£¬-1 Ê§°Ü
+ * @brief æ“¦é™¤é…ç½®é¡µ
+ * @return 0 æˆåŠŸï¼Œ-1 å¤±è´¥
  */
 static int32_t _erase_config_page(void)
 {
@@ -79,7 +79,7 @@ static int32_t _erase_config_page(void)
     uint32_t page_error = 0;
 
     erase_init.TypeErase = FLASH_TYPEERASE_PAGES;
-    erase_init.Banks     = FLASH_BANK_1;  /* STM32L476 Ö»ÓĞÒ»¸ö Bank */
+    erase_init.Banks     = FLASH_BANK_1;  /* STM32L476 åªæœ‰ä¸€ä¸ª Bank */
     erase_init.Page      = FREQ_STORAGE_PAGE_NUM;
     erase_init.NbPages   = 1;
 
@@ -88,17 +88,17 @@ static int32_t _erase_config_page(void)
     }
 
     if (page_error != 0xFFFFFFFFU) {
-        return -1;  /* ²Á³ıÊ§°Ü */
+        return -1;  /* æ“¦é™¤å¤±è´¥ */
     }
 
     return 0;
 }
 
 /**
- * @brief Ğ´ÈëË«×Ö£¨64-bit£©µ½ Flash
- * @param addr    Ä¿±êµØÖ·£¨±ØĞë 8 ×Ö½Ú¶ÔÆë£©
- * @param data    64-bit Êı¾İ
- * @return 0 ³É¹¦£¬-1 Ê§°Ü
+ * @brief å†™å…¥åŒå­—ï¼ˆ64-bitï¼‰åˆ° Flash
+ * @param addr    ç›®æ ‡åœ°å€ï¼ˆå¿…é¡» 8 å­—èŠ‚å¯¹é½ï¼‰
+ * @param data    64-bit æ•°æ®
+ * @return 0 æˆåŠŸï¼Œ-1 å¤±è´¥
  */
 static int32_t _write_doubleword(uint32_t addr, uint64_t data)
 {
@@ -109,17 +109,17 @@ static int32_t _write_doubleword(uint32_t addr, uint64_t data)
 }
 
 /**
- * @brief Ğ£Ñé´Ó Flash ¶Á»ØµÄ½ÚµãµØÖ·
- * @param version ´æ´¢½á¹¹°æ±¾ºÅ
- * @param addr    ¶Á»ØµÄµØÖ·×Ö½Ú
- * @return ºÏ·¨µØÖ·£¬»ò BSW_NODE_ADDR_UNKNOWN
+ * @brief æ ¡éªŒä» Flash è¯»å›çš„èŠ‚ç‚¹åœ°å€
+ * @param version å­˜å‚¨ç»“æ„ç‰ˆæœ¬å·
+ * @param addr    è¯»å›çš„åœ°å€å­—èŠ‚
+ * @return åˆæ³•åœ°å€ï¼Œæˆ– BSW_NODE_ADDR_UNKNOWN
  *
  * @details
- *  Á½ÖÖÇé¿ö±ØĞëÅĞÎªÎ´Öª£º
- *  1. °æ±¾ºÅµÍÓÚµ±Ç°£º¾É¹Ì¼ş¸Ã×Ö½ÚÊôÓÚ reserved£¨ºãÎª 0£©£¬¶ø 0x0 ÊÇºÏ·¨µÄ
- *     ¾®ÉÏÖ÷»úµØÖ·£¬Ö±½Ó²ÉĞÅ»á°Ñ¾®ÉÏÎóµ±ÁÚ¾Ó¡£
- *  2. µØÖ· ¡İ ¹ã²¥µØÖ·£¨0xF£©£ºº¬ Flash ²Á³ıÌ¬ 0xFF Óë¹ã²¥µØÖ·±¾Éí¡£
- *     ÁÚ¾ÓµØÖ·ÊÇÍ¨¹ıµ¥²¥ÎÕÊÖÑ§µ½µÄ£¬²»¿ÉÄÜÊÇ¹ã²¥µØÖ·¡£
+ *  ä¸¤ç§æƒ…å†µå¿…é¡»åˆ¤ä¸ºæœªçŸ¥ï¼š
+ *  1. ç‰ˆæœ¬å·ä½äºå½“å‰ï¼šæ—§å›ºä»¶è¯¥å­—èŠ‚å±äº reservedï¼ˆæ’ä¸º 0ï¼‰ï¼Œè€Œ 0x0 æ˜¯åˆæ³•çš„
+ *     äº•ä¸Šä¸»æœºåœ°å€ï¼Œç›´æ¥é‡‡ä¿¡ä¼šæŠŠäº•ä¸Šè¯¯å½“é‚»å±…ã€‚
+ *  2. åœ°å€ â‰¥ å¹¿æ’­åœ°å€ï¼ˆ0xFï¼‰ï¼šå« Flash æ“¦é™¤æ€ 0xFF ä¸å¹¿æ’­åœ°å€æœ¬èº«ã€‚
+ *     é‚»å±…åœ°å€æ˜¯é€šè¿‡å•æ’­æ¡æ‰‹å­¦åˆ°çš„ï¼Œä¸å¯èƒ½æ˜¯å¹¿æ’­åœ°å€ã€‚
  */
 static uint8_t _validated_addr(uint8_t version, uint8_t addr)
 {
@@ -133,16 +133,16 @@ static uint8_t _validated_addr(uint8_t version, uint8_t addr)
 }
 
 /**
- * @brief Ğ£Ñé´Ó Flash ¶Á»ØµÄ±¾»úµØÖ·
- * @param version ´æ´¢½á¹¹°æ±¾ºÅ
- * @param addr    ¶Á»ØµÄµØÖ·×Ö½Ú
- * @return ºÏ·¨±¾»úµØÖ·£¨1~14£©£¬»ò BSW_NODE_ID_INVALID
+ * @brief æ ¡éªŒä» Flash è¯»å›çš„æœ¬æœºåœ°å€
+ * @param version å­˜å‚¨ç»“æ„ç‰ˆæœ¬å·
+ * @param addr    è¯»å›çš„åœ°å€å­—èŠ‚
+ * @return åˆæ³•æœ¬æœºåœ°å€ï¼ˆ1~14ï¼‰ï¼Œæˆ– BSW_NODE_ID_INVALID
  *
  * @details
- *  ÒÔÏÂÇé¿öÅĞÎªÎŞĞ§£¨BSW_NODE_ID_INVALID£©£º
- *  1. °æ±¾ºÅ < 2£º±¾»úµØÖ·×Ô°æ±¾ 2 ²ÅÈë´æ´¢£¬¾É¹Ì¼ş¸Ã×Ö½ÚÎª reserved£¨ºã 0£©¡£
- *  2. addr == 0£º0 ÊÇ¾®ÉÏÖ÷»ú×¨ÓÃµØÖ·£¬ÖĞ¼Ì/¾®ÏÂ²»ÄÜ¸´ÓÃÎª±¾»úµØÖ·¡£
- *  3. addr >= 0xF£ºº¬ Flash ²Á³ıÌ¬ 0xFF Óë¹ã²¥µØÖ·±¾Éí£¨¹ã²¥²»ÄÜ×÷Îª±¾»úµØÖ·£©¡£
+ *  ä»¥ä¸‹æƒ…å†µåˆ¤ä¸ºæ— æ•ˆï¼ˆBSW_NODE_ID_INVALIDï¼‰ï¼š
+ *  1. ç‰ˆæœ¬å· < 2ï¼šæœ¬æœºåœ°å€è‡ªç‰ˆæœ¬ 2 æ‰å…¥å­˜å‚¨ï¼Œæ—§å›ºä»¶è¯¥å­—èŠ‚ä¸º reservedï¼ˆæ’ 0ï¼‰ã€‚
+ *  2. addr == 0ï¼š0 æ˜¯äº•ä¸Šä¸»æœºä¸“ç”¨åœ°å€ï¼Œä¸­ç»§/äº•ä¸‹ä¸èƒ½å¤ç”¨ä¸ºæœ¬æœºåœ°å€ã€‚
+ *  3. addr >= 0xFï¼šå« Flash æ“¦é™¤æ€ 0xFF ä¸å¹¿æ’­åœ°å€æœ¬èº«ï¼ˆå¹¿æ’­ä¸èƒ½ä½œä¸ºæœ¬æœºåœ°å€ï¼‰ã€‚
  */
 static uint8_t _validated_local_addr(uint8_t version, uint8_t addr)
 {
@@ -155,7 +155,7 @@ static uint8_t _validated_local_addr(uint8_t version, uint8_t addr)
     return addr;
 }
 
-/* ========== ¹«¹²º¯Êı ========== */
+/* ========== å…¬å…±å‡½æ•° ========== */
 
 void bsw_freq_storage_init(void)
 {
@@ -187,13 +187,13 @@ int32_t bsw_freq_storage_save_all(uint16_t uplink_f0_hz,
 
     _flash_unlock();
 
-    /* ²Á³ıÅäÖÃÒ³ */
+    /* æ“¦é™¤é…ç½®é¡µ */
     if (_erase_config_page() != 0) {
         _flash_lock();
         return -1;
     }
 
-    /* Ğ´ÈëÅäÖÃ£º16 ×Ö½Ú·Ö 2 ´Î DOUBLEWORD Ğ´Èë
+    /* å†™å…¥é…ç½®ï¼š16 å­—èŠ‚åˆ† 2 æ¬¡ DOUBLEWORD å†™å…¥
      * [0-7]:   magic + uplink_f0 + uplink_f1
      * [8-15]:  downlink_f0 + downlink_f1 + version + upstream + downstream + local
      */
@@ -231,7 +231,7 @@ int32_t bsw_freq_storage_load_all(uint16_t *uplink_f0_hz,
         return -1;
     }
 
-    /* Ä¬ÈÏÊä³ö£ºÆµµã 0£¨ÎŞĞ§£©¡¢µØÖ· UNKNOWN£¨Î´Ñ§µ½£©¡¢±¾»úµØÖ· INVALID */
+    /* é»˜è®¤è¾“å‡ºï¼šé¢‘ç‚¹ 0ï¼ˆæ— æ•ˆï¼‰ã€åœ°å€ UNKNOWNï¼ˆæœªå­¦åˆ°ï¼‰ã€æœ¬æœºåœ°å€ INVALID */
     *uplink_f0_hz     = 0;
     *uplink_f1_hz     = 0;
     *downlink_f0_hz   = 0;
@@ -240,29 +240,29 @@ int32_t bsw_freq_storage_load_all(uint16_t *uplink_f0_hz,
     *downstream_addr  = BSW_NODE_ADDR_UNKNOWN;
     *local_addr       = BSW_NODE_ID_INVALID;
 
-    /* Ö±½Ó´Ó Flash ¶ÁÈ¡£¨²»ĞèÒª½âËø£© */
+    /* ç›´æ¥ä» Flash è¯»å–ï¼ˆä¸éœ€è¦è§£é”ï¼‰ */
     const freq_config_t *p_config = (const freq_config_t *)FREQ_STORAGE_ADDR;
 
-    /* Ğ£ÑéÄ§Êõ×Ö */
+    /* æ ¡éªŒé­”æœ¯å­— */
     if (p_config->magic != FREQ_MAGIC) {
-        return -1;  /* Î´³õÊ¼»¯»òÊı¾İËğ»µ£¨Êä³öÒÑÎª 0£© */
+        return -1;  /* æœªåˆå§‹åŒ–æˆ–æ•°æ®æŸåï¼ˆè¾“å‡ºå·²ä¸º 0ï¼‰ */
     }
 
-    /* ¶ÁÈ¡Æµµã */
+    /* è¯»å–é¢‘ç‚¹ */
     uint16_t uf0 = p_config->uplink_f0_hz;
     uint16_t uf1 = p_config->uplink_f1_hz;
     uint16_t df0 = p_config->downlink_f0_hz;
     uint16_t df1 = p_config->downlink_f1_hz;
 
-    /* ºÏÀíĞÔĞ£Ñé£º·ÀÖ¹¶Á³öÀ¬»øÊı¾İ£¨Flash Î´³õÊ¼»¯Ê±¿ÉÄÜÊÇ 0xFFFF£©
+    /* åˆç†æ€§æ ¡éªŒï¼šé˜²æ­¢è¯»å‡ºåƒåœ¾æ•°æ®ï¼ˆFlash æœªåˆå§‹åŒ–æ—¶å¯èƒ½æ˜¯ 0xFFFFï¼‰
      * 
-     * ¼ì²éÏî£º
-     *   1. ·ÇÁã£¨0 Îª APP ²ãÔ¼¶¨µÄ"ÆµµãÎ´Ëø¶¨"±ê¼Ç£©
-     *   2. ·Ç 0xFFFF£¨Flash ²Á³ıºóÄ¬ÈÏÖµ£©
-     *   3. ·¶Î§ºÏÀí£¨100 ~ 2000 Hz£¬¸²¸ÇËùÓĞ¿ÉÄÜµÄÉ¨Æµ·¶Î§£©
+     * æ£€æŸ¥é¡¹ï¼š
+     *   1. éé›¶ï¼ˆ0 ä¸º APP å±‚çº¦å®šçš„"é¢‘ç‚¹æœªé”å®š"æ ‡è®°ï¼‰
+     *   2. é 0xFFFFï¼ˆFlash æ“¦é™¤åé»˜è®¤å€¼ï¼‰
+     *   3. èŒƒå›´åˆç†ï¼ˆ100 ~ 2000 Hzï¼Œè¦†ç›–æ‰€æœ‰å¯èƒ½çš„æ‰«é¢‘èŒƒå›´ï¼‰
      * 
-     * ×¢Òâ£ºÕâÀïÖ»×ö»ù´¡ºÏÀíĞÔ¼ì²é£¬²»Ğ£ÑéÊÇ·ñÔÚÆµµã±íÄÚ
-     *      £¨Æµµã±íĞ£ÑéÓÉ APP ²ã¸ºÔğ£¬±ÜÃâ BSW ²ãñîºÏÒµÎñÂß¼­£©
+     * æ³¨æ„ï¼šè¿™é‡ŒåªåšåŸºç¡€åˆç†æ€§æ£€æŸ¥ï¼Œä¸æ ¡éªŒæ˜¯å¦åœ¨é¢‘ç‚¹è¡¨å†…
+     *      ï¼ˆé¢‘ç‚¹è¡¨æ ¡éªŒç”± APP å±‚è´Ÿè´£ï¼Œé¿å… BSW å±‚è€¦åˆä¸šåŠ¡é€»è¾‘ï¼‰
      */
     #define FREQ_MIN_REASONABLE  100u
     #define FREQ_MAX_REASONABLE  2000u
@@ -276,7 +276,7 @@ int32_t bsw_freq_storage_load_all(uint16_t *uplink_f0_hz,
     bool df1_valid = (df1 != 0 && df1 != 0xFFFF 
                       && df1 >= FREQ_MIN_REASONABLE && df1 <= FREQ_MAX_REASONABLE);
 
-    /* Ö»ÓĞÆµµã¶ÔÁ½¸ö¶¼ÓĞĞ§Ê±²ÅÊä³ö£¬·ñÔò±£³ÖÊä³öÎª 0 */
+    /* åªæœ‰é¢‘ç‚¹å¯¹ä¸¤ä¸ªéƒ½æœ‰æ•ˆæ—¶æ‰è¾“å‡ºï¼Œå¦åˆ™ä¿æŒè¾“å‡ºä¸º 0 */
     if (uf0_valid && uf1_valid) {
         *uplink_f0_hz = uf0;
         *uplink_f1_hz = uf1;
@@ -287,13 +287,13 @@ int32_t bsw_freq_storage_load_all(uint16_t *uplink_f0_hz,
         *downlink_f1_hz = df1;
     }
 
-    /* ¶Á»ØÁÚ¾ÓµØÖ·£¨¾É°æÊı¾İ / Ô½½çÖµ×Ô¶¯ÍË»¯Îª UNKNOWN£© */
+    /* è¯»å›é‚»å±…åœ°å€ï¼ˆæ—§ç‰ˆæ•°æ® / è¶Šç•Œå€¼è‡ªåŠ¨é€€åŒ–ä¸º UNKNOWNï¼‰ */
     *upstream_addr   = _validated_addr(p_config->config_version,
                                        p_config->upstream_addr);
     *downstream_addr = _validated_addr(p_config->config_version,
                                        p_config->downstream_addr);
 
-    /* ¶Á»Ø±¾»úµØÖ·£¨¾É°æÊı¾İ / Ô½½çÖµ×Ô¶¯ÍË»¯Îª INVALID£© */
+    /* è¯»å›æœ¬æœºåœ°å€ï¼ˆæ—§ç‰ˆæ•°æ® / è¶Šç•Œå€¼è‡ªåŠ¨é€€åŒ–ä¸º INVALIDï¼‰ */
     *local_addr = _validated_local_addr(p_config->config_version,
                                         p_config->local_addr);
 
@@ -321,13 +321,13 @@ int32_t bsw_freq_storage_save_local_addr(uint8_t local_addr)
         return -1;
     }
 
-    /* ±¾»úµØÖ·Ö»ÔÊĞí 1~14£º0 Îª¾®ÉÏÖ÷»ú£¬0xF Îª¹ã²¥£¬¾ù²»¿É¸´ÓÃ */
+    /* æœ¬æœºåœ°å€åªå…è®¸ 1~14ï¼š0 ä¸ºäº•ä¸Šä¸»æœºï¼Œ0xF ä¸ºå¹¿æ’­ï¼Œå‡ä¸å¯å¤ç”¨ */
     if (local_addr == BSW_NODE_ADDR_GROUND
         || local_addr >= BSW_NODE_ADDR_BROADCAST) {
         return -1;
     }
 
-    /* ¶Á»Øµ±Ç°Æµµã + ÁÚ¾ÓµØÖ·£¨Flash Î´³õÊ¼»¯ / À¬»øÊı¾İ×Ô¶¯ÍË»¯ÎªÄ¬ÈÏÖµ£© */
+    /* è¯»å›å½“å‰é¢‘ç‚¹ + é‚»å±…åœ°å€ï¼ˆFlash æœªåˆå§‹åŒ– / åƒåœ¾æ•°æ®è‡ªåŠ¨é€€åŒ–ä¸ºé»˜è®¤å€¼ï¼‰ */
     uint16_t uf0 = 0, uf1 = 0, df0 = 0, df1 = 0;
     uint8_t up = BSW_NODE_ADDR_UNKNOWN;
     uint8_t dn = BSW_NODE_ADDR_UNKNOWN;
@@ -335,7 +335,7 @@ int32_t bsw_freq_storage_save_local_addr(uint8_t local_addr)
     (void)bsw_freq_storage_load_all(&uf0, &uf1, &df0, &df1,
                                     &up, &dn, &ignored_local);
 
-    /* Æµµã / ÁÚ¾Ó±£³Ö¶Á»ØÖµ²»±ä£¬½ö¸üĞÂ±¾»úµØÖ·ºóÕûÒ³Ğ´»Ø */
+    /* é¢‘ç‚¹ / é‚»å±…ä¿æŒè¯»å›å€¼ä¸å˜ï¼Œä»…æ›´æ–°æœ¬æœºåœ°å€åæ•´é¡µå†™å› */
     return bsw_freq_storage_save_all(uf0, uf1, df0, df1, up, dn, local_addr);
 }
 
@@ -345,7 +345,7 @@ int32_t bsw_freq_storage_load_local_addr(uint8_t *local_addr)
         return -1;
     }
 
-    /* Ö±½Ó´Ó Flash ¶ÁÈ¡£¨²»ĞèÒª½âËø£© */
+    /* ç›´æ¥ä» Flash è¯»å–ï¼ˆä¸éœ€è¦è§£é”ï¼‰ */
     const freq_config_t *p_config = (const freq_config_t *)FREQ_STORAGE_ADDR;
 
     if (p_config->magic != FREQ_MAGIC) {

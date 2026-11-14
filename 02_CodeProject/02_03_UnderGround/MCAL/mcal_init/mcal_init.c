@@ -1,9 +1,9 @@
 /**
  * @file    mcal_init.c
- * @brief   MCAL ²ã³õÊ¼»¯¾ÛºÏÊµÏÖ
+ * @brief   MCAL å±‚åˆå§‹åŒ–èšåˆå®žçŽ°
  *
- * ½«Ô­ app_main_init() ÖÐµÄ MCAL ÍâÉè³õÊ¼»¯ÊÕÁ²µ½±¾²ã£¬
- * Ïû³ý APP ²ã¶Ô MCAL µÄ¿ç²ã±àÅÅ¡£Ë³ÐòÓë²ÎÊý±ØÐë±£³ÖÔ­Ñù¡£
+ * å°†åŽŸ app_main_init() ä¸­çš„ MCAL å¤–è®¾åˆå§‹åŒ–æ”¶æ•›åˆ°æœ¬å±‚ï¼Œ
+ * æ¶ˆé™¤ APP å±‚å¯¹ MCAL çš„è·¨å±‚ç¼–æŽ’ã€‚é¡ºåºä¸Žå‚æ•°å¿…é¡»ä¿æŒåŽŸæ ·ã€‚
  */
 
 #include "mcal_init.h"
@@ -19,15 +19,15 @@
 
 void mcal_init_all(void)
 {
-    mcal_clock_init();                       /* 1. ÏµÍ³Ê±ÖÓÏÈÆðÀ´ */
-    mcal_gpio_init();                        /* 2. GPIO£¨ÎÞÒÀÀµ£© */
-    mcal_uart_init(UART_ID_DEBUG, 115200);   /* 3. µ÷ÊÔ´®¿ÚÏÈ¾ÍÐ÷£¬·½±ãºóÐøÈÕÖ¾ */
+    mcal_clock_init();                       /* 1. ç³»ç»Ÿæ—¶é’Ÿå…ˆèµ·æ¥ */
+    mcal_gpio_init();                        /* 2. GPIOï¼ˆæ— ä¾èµ–ï¼‰ */
+    mcal_uart_init(UART_ID_DEBUG, 115200);   /* 3. è°ƒè¯•ä¸²å£å…ˆå°±ç»ªï¼Œæ–¹ä¾¿åŽç»­æ—¥å¿— */
 
-    mcal_dma_init();                         /* 4. DMA£¨ADC ÐèÒª£© */
-    mcal_timer_init();                       /* 5. TIM1/2/6£¨ADC ´¥·¢ÐèÒª TIM6£© */
-    mcal_adc_init();                         /* 6. ADC1+ADC2£¨ÒÀÀµ DMA + TIM6£© */
+    mcal_dma_init();                         /* 4. DMAï¼ˆADC éœ€è¦ï¼‰ */
+    mcal_timer_init();                       /* 5. TIM1/2/6ï¼ˆADC è§¦å‘éœ€è¦ TIM6ï¼‰ */
+    mcal_adc_init();                         /* 6. ADC1+ADC2ï¼ˆä¾èµ– DMA + TIM6ï¼‰ */
 
-    mcal_spi_init(SPI_ID_1);                 /* 7. SPI1£¨AD9833£© */
-    mcal_i2c_init(I2C_ID_1);                 /* 8. I2C1£¨BMP280£© */
+    mcal_spi_init(SPI_ID_1);                 /* 7. SPI1ï¼ˆAD9833ï¼‰ */
+    mcal_i2c_init(I2C_ID_1);                 /* 8. I2C1ï¼ˆBMP280ï¼‰ */
 }
 
