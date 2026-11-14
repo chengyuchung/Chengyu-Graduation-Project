@@ -1,18 +1,18 @@
 /**
  * @file    bsw_proto.c
- * @brief   BFSK Á´Â·Í³Ò»Ğ­ÒéÖ¡ - BSW ²ãÊµÏÖ
+ * @brief   BFSK é“¾è·¯ç»Ÿä¸€åè®®å¸§ - BSW å±‚å®ç°
  *
- * ÒÀ¾İ 01_docs/02_design/Í³Ò»Ö¡Ğ­Òé.md¡£
+ * ä¾æ® 01_docs/02_design/ç»Ÿä¸€å¸§åè®®.mdã€‚
  *
- * ÊµÏÖÒªµã£º
- *   - CRC-16/CCITT-FALSE£ºpoly=0x1021, init=0xFFFF, refin/refout=false, xorout=0x0000
- *     °´Î»¼ÆËã£¬0 ROM ¿ªÏú¡£
- *   - ×ªÒå£º½ö¶Ô PAYLOAD ºÍ CRC16 ×Ö¶Î×ö 0xFE / 01/02/03 Ìæ»»£»
- *     HEAD/ADDR/TYPE_INFO/SEQ/LEN/TAIL Ö±½ÓÔ­ÑùĞ´Èë¡£
- *   - pack Ë³Ğò£ºHEAD ¡ú ADDR ¡ú TYPE_INFO ¡ú LEN ¡ú ×ªÒå PAYLOAD
- *                ¡ú ×ªÒå CRC16(µÍ×Ö½ÚÏÈ) ¡ú TAIL
- *   - unpack£ºĞ£Ñé HEAD ¡ú ¶Á¹Ì¶¨ 3 ×Ö½Ú ¡ú ½â×ªÒå PAYLOAD+CRC16£¨°´ LEN ÇĞ·Ö£©
- *             ¡ú ¼ÆËã CRC16 Ğ£Ñé ¡ú Ğ£Ñé TAIL
+ * å®ç°è¦ç‚¹ï¼š
+ *   - CRC-16/CCITT-FALSEï¼špoly=0x1021, init=0xFFFF, refin/refout=false, xorout=0x0000
+ *     æŒ‰ä½è®¡ç®—ï¼Œ0 ROM å¼€é”€ã€‚
+ *   - è½¬ä¹‰ï¼šä»…å¯¹ PAYLOAD å’Œ CRC16 å­—æ®µåš 0xFE / 01/02/03 æ›¿æ¢ï¼›
+ *     HEAD/ADDR/TYPE_INFO/SEQ/LEN/TAIL ç›´æ¥åŸæ ·å†™å…¥ã€‚
+ *   - pack é¡ºåºï¼šHEAD â†’ ADDR â†’ TYPE_INFO â†’ LEN â†’ è½¬ä¹‰ PAYLOAD
+ *                â†’ è½¬ä¹‰ CRC16(ä½å­—èŠ‚å…ˆ) â†’ TAIL
+ *   - unpackï¼šæ ¡éªŒ HEAD â†’ è¯»å›ºå®š 3 å­—èŠ‚ â†’ è§£è½¬ä¹‰ PAYLOAD+CRC16ï¼ˆæŒ‰ LEN åˆ‡åˆ†ï¼‰
+ *             â†’ è®¡ç®— CRC16 æ ¡éªŒ â†’ æ ¡éªŒ TAIL
  *
  * @dependency  bsw_proto.h, bsw_node_id.h
  */
@@ -20,19 +20,19 @@
 #include "bsw_proto.h"
 #include "bsw_node_id.h"
 
-#include <string.h>     /* µ±Ç°Î´Ê¹ÓÃ£¬Ô¤Áô */
+#include <string.h>     /* å½“å‰æœªä½¿ç”¨ï¼Œé¢„ç•™ */
 
-/* ========== ESC ×ªÒå±ê¼Ç×Ö½Ú£¨½ö pack/unpack ÄÚ²¿ÓÃ£©========== */
+/* ========== ESC è½¬ä¹‰æ ‡è®°å­—èŠ‚ï¼ˆä»… pack/unpack å†…éƒ¨ç”¨ï¼‰========== */
 /*
- *  0x01 ¡ú 0xFF
- *  0x02 ¡ú 0x00
- *  0x03 ¡ú 0xFE
+ *  0x01 â†’ 0xFF
+ *  0x02 â†’ 0x00
+ *  0x03 â†’ 0xFE
  */
 #define PROTO_ESC_MARK_HEAD  0x01u
 #define PROTO_ESC_MARK_TAIL  0x02u
 #define PROTO_ESC_MARK_ESC   0x03u
 
-/* ========== CRC-16/CCITT-FALSE£¨°´Î»¼ÆËã°æ£©========== */
+/* ========== CRC-16/CCITT-FALSEï¼ˆæŒ‰ä½è®¡ç®—ç‰ˆï¼‰========== */
 
 uint16_t proto_crc_calc(const uint8_t *data, uint32_t len)
 {
@@ -54,7 +54,7 @@ uint16_t proto_crc_calc(const uint8_t *data, uint32_t len)
     return crc;
 }
 
-/* ========== µØÖ· / TYPE_INFO ±àÂë ========== */
+/* ========== åœ°å€ / TYPE_INFO ç¼–ç  ========== */
 
 uint8_t proto_addr_pack(const proto_addr_t *a)
 {
@@ -92,13 +92,13 @@ void proto_type_info_unpack(uint8_t packed, proto_type_info_t *t)
     t->msg_num = (uint8_t)(packed & PROTO_ADDR_NIBBLE_MASK);
 }
 
-/* ========== ×ªÒå£¨ÄÚ²¿£©========== */
+/* ========== è½¬ä¹‰ï¼ˆå†…éƒ¨ï¼‰========== */
 
 /**
- * @brief   µ¥×Ö½Ú×ªÒå
- * @param[in]  in    Ô­Ê¼×Ö½Ú
- * @param[out] out   Êä³ö£¨×î¶à 2 ×Ö½Ú£©
- * @return Ğ´Èë×Ö½ÚÊı£¨1 »ò 2£©
+ * @brief   å•å­—èŠ‚è½¬ä¹‰
+ * @param[in]  in    åŸå§‹å­—èŠ‚
+ * @param[out] out   è¾“å‡ºï¼ˆæœ€å¤š 2 å­—èŠ‚ï¼‰
+ * @return å†™å…¥å­—èŠ‚æ•°ï¼ˆ1 æˆ– 2ï¼‰
  */
 static uint32_t proto_escape_byte(uint8_t in, uint8_t *out)
 {
@@ -122,7 +122,7 @@ static uint32_t proto_escape_byte(uint8_t in, uint8_t *out)
 }
 
 /**
- * @brief   µ¥×Ö½ÚÈ¥×ªÒå£¨ĞèÒÑÖªµ±Ç°×Ö½ÚÊÇ ESC Ö®ºóµÄÒıµ¼×Ö½Ú£©
+ * @brief   å•å­—èŠ‚å»è½¬ä¹‰ï¼ˆéœ€å·²çŸ¥å½“å‰å­—èŠ‚æ˜¯ ESC ä¹‹åçš„å¼•å¯¼å­—èŠ‚ï¼‰
  * @retval PROTO_ERR_OK / PROTO_ERR_BAD_ESCAPE
  */
 static proto_err_t proto_unescape_byte(uint8_t marker, uint8_t *out)
@@ -135,7 +135,7 @@ static proto_err_t proto_unescape_byte(uint8_t marker, uint8_t *out)
     }
 }
 
-/* ========== Ö¡ pack ========== */
+/* ========== å¸§ pack ========== */
 
 proto_err_t proto_frame_pack(uint8_t *buf, uint32_t buf_size,
                              const proto_frame_t *frame,
@@ -152,7 +152,7 @@ proto_err_t proto_frame_pack(uint8_t *buf, uint32_t buf_size,
         return PROTO_ERR_PAYLOAD_TOO_LONG;
     }
 
-    /* ¼ÆËã CRC16£¨»ùÓÚ"Ô­Ê¼Î´×ªÒå"×Ö½Ú£¬ADDR ÆğËã£¬º¬ SEQ/LEN/PAYLOAD£©*/
+    /* è®¡ç®— CRC16ï¼ˆåŸºäº"åŸå§‹æœªè½¬ä¹‰"å­—èŠ‚ï¼ŒADDR èµ·ç®—ï¼Œå« SEQ/LEN/PAYLOADï¼‰*/
     uint8_t crc_buf[PROTO_FRAME_MAX];
     uint32_t crc_len = 0u;
     crc_buf[crc_len++] = proto_addr_pack(&frame->addr);
@@ -163,7 +163,7 @@ proto_err_t proto_frame_pack(uint8_t *buf, uint32_t buf_size,
     }
     uint16_t crc = proto_crc_calc(crc_buf, crc_len);
 
-    /* Ğ´ÈëÏßÀÂ×Ö½ÚÁ÷ */
+    /* å†™å…¥çº¿ç¼†å­—èŠ‚æµ */
     uint32_t idx = 0u;
 
     /* HEAD */
@@ -178,17 +178,17 @@ proto_err_t proto_frame_pack(uint8_t *buf, uint32_t buf_size,
     if (idx >= buf_size) { return PROTO_ERR_BUF_TOO_SMALL; }
     buf[idx++] = proto_type_info_pack(&frame->type_info);
 
-    /* LEN£¨Ô­Ê¼ PAYLOAD ×Ö½ÚÊı£¬²»º¬×ªÒå£©*/
+    /* LENï¼ˆåŸå§‹ PAYLOAD å­—èŠ‚æ•°ï¼Œä¸å«è½¬ä¹‰ï¼‰*/
     if (idx >= buf_size) { return PROTO_ERR_BUF_TOO_SMALL; }
     buf[idx++] = frame->payload_len;
 
-    /* PAYLOAD£¨×ªÒåºó£©*/
+    /* PAYLOADï¼ˆè½¬ä¹‰åï¼‰*/
     for (uint8_t i = 0; i < frame->payload_len; ++i) {
         if (idx + PROTO_CRC16_SIZE > buf_size) { return PROTO_ERR_BUF_TOO_SMALL; }
         idx += proto_escape_byte(frame->payload[i], &buf[idx]);
     }
 
-    /* CRC16£¨µÍ×Ö½ÚÏÈ£¬×ªÒåºó£©*/
+    /* CRC16ï¼ˆä½å­—èŠ‚å…ˆï¼Œè½¬ä¹‰åï¼‰*/
     uint8_t crc_l = (uint8_t)(crc & 0xFFu);
     uint8_t crc_h = (uint8_t)((crc >> 8) & 0xFFu);
     if (idx + PROTO_CRC16_SIZE > buf_size) { return PROTO_ERR_BUF_TOO_SMALL; }
@@ -204,7 +204,7 @@ proto_err_t proto_frame_pack(uint8_t *buf, uint32_t buf_size,
     return PROTO_ERR_OK;
 }
 
-/* ========== Ö¡ unpack ========== */
+/* ========== å¸§ unpack ========== */
 
 proto_err_t proto_frame_unpack(const uint8_t *buf, uint32_t buf_len,
                                proto_frame_t *frame)
@@ -216,9 +216,9 @@ proto_err_t proto_frame_unpack(const uint8_t *buf, uint32_t buf_len,
         return PROTO_ERR_TOO_SHORT;
     }
 
-    /* ÇåÁã frame£¬±ÜÃâ²ĞÁôÊı¾İ */
+    /* æ¸…é›¶ frameï¼Œé¿å…æ®‹ç•™æ•°æ® */
     frame->payload_len = 0u;
-    frame->payload[0]  = 0u;   /* Âú×ã¾²Ì¬·ÖÎöÆ÷ */
+    frame->payload[0]  = 0u;   /* æ»¡è¶³é™æ€åˆ†æå™¨ */
 
     uint32_t idx = 0u;
 
@@ -228,7 +228,7 @@ proto_err_t proto_frame_unpack(const uint8_t *buf, uint32_t buf_len,
     }
     idx++;
 
-    /* ADDR / TYPE_INFO / LEN£¨Õâ 3 ×Ö½Ú²»×ªÒå£¬Á¬Ğø¶Á 3 ×Ö½Ú£©*/
+    /* ADDR / TYPE_INFO / LENï¼ˆè¿™ 3 å­—èŠ‚ä¸è½¬ä¹‰ï¼Œè¿ç»­è¯» 3 å­—èŠ‚ï¼‰*/
     if (idx + 3u > buf_len) {
         return PROTO_ERR_LEN_MISMATCH;
     }
@@ -240,7 +240,7 @@ proto_err_t proto_frame_unpack(const uint8_t *buf, uint32_t buf_len,
     proto_type_info_unpack(type_info_b, &frame->type_info);
     uint8_t need_len   = len_b;
 
-    /* TYPE ºÏ·¨ĞÔĞ£Ñé */
+    /* TYPE åˆæ³•æ€§æ ¡éªŒ */
     if (!PROTO_TYPE_IS_VALID(frame->type_info.type)) {
         return PROTO_ERR_UNKNOWN_TYPE;
     }
@@ -248,17 +248,17 @@ proto_err_t proto_frame_unpack(const uint8_t *buf, uint32_t buf_len,
         return PROTO_ERR_UNKNOWN_MSG;
     }
 
-    /* É¨Ãèµ½ TAIL£¬È·¶¨ PAYLOAD+CRC16 ×Ö¶Î·¶Î§ */
+    /* æ‰«æåˆ° TAILï¼Œç¡®å®š PAYLOAD+CRC16 å­—æ®µèŒƒå›´ */
     uint32_t scan = idx;
     while (scan < buf_len && buf[scan] != PROTO_TAIL) {
         scan++;
     }
     if (scan >= buf_len) {
-        return PROTO_ERR_BAD_TAIL;   /* ÕÒ²»µ½ TAIL */
+        return PROTO_ERR_BAD_TAIL;   /* æ‰¾ä¸åˆ° TAIL */
     }
-    uint32_t esc_field_end = scan;   /* [idx, esc_field_end) = PAYLOAD+CRC16 ×ªÒåºóÇø¼ä */
+    uint32_t esc_field_end = scan;   /* [idx, esc_field_end) = PAYLOAD+CRC16 è½¬ä¹‰ååŒºé—´ */
 
-    /* ½â×ªÒå PAYLOAD£¨ÏÈÌî need_len ×Ö½Ú£©ºÍ CRC16£¨ÔÙ¶Á 2 ×Ö½Ú£©*/
+    /* è§£è½¬ä¹‰ PAYLOADï¼ˆå…ˆå¡« need_len å­—èŠ‚ï¼‰å’Œ CRC16ï¼ˆå†è¯» 2 å­—èŠ‚ï¼‰*/
     uint32_t payload_filled = 0u;
     uint8_t  crc_decoded[2]  = { 0u, 0u };
     uint32_t crc_filled      = 0u;
@@ -296,11 +296,11 @@ proto_err_t proto_frame_unpack(const uint8_t *buf, uint32_t buf_len,
     }
     frame->payload_len = (uint8_t)payload_filled;
 
-    /* Ğ£Ñé CRC16£¨Ğ¡¶Ë£ºµÍ×Ö½ÚÏÈ£©*/
+    /* æ ¡éªŒ CRC16ï¼ˆå°ç«¯ï¼šä½å­—èŠ‚å…ˆï¼‰*/
     uint16_t received_crc = (uint16_t)((uint16_t)crc_decoded[0]
                                       | ((uint16_t)crc_decoded[1] << 8));
 
-    /* ÖØĞÂ¹¹Ôì CRC ¸²¸ÇµÄ"Ô­Ê¼×Ö½Ú"ĞòÁĞ£ºADDR + TYPE_INFO + SEQ + LEN + PAYLOAD */
+    /* é‡æ–°æ„é€  CRC è¦†ç›–çš„"åŸå§‹å­—èŠ‚"åºåˆ—ï¼šADDR + TYPE_INFO + SEQ + LEN + PAYLOAD */
     uint8_t crc_buf[PROTO_FRAME_MAX];
     uint32_t crc_len = 0u;
     crc_buf[crc_len++] = addr_b;
@@ -315,7 +315,7 @@ proto_err_t proto_frame_unpack(const uint8_t *buf, uint32_t buf_len,
         return PROTO_ERR_BAD_CRC;
     }
 
-    /* TAIL Ğ£Ñé£¨scan ÒÑ¾­ÔÚÇ°ÃæÈ·ÈÏÊÇ TAIL ÁË£¬ÕâÀïÔÙ´ÎÏÔÊ½£©*/
+    /* TAIL æ ¡éªŒï¼ˆscan å·²ç»åœ¨å‰é¢ç¡®è®¤æ˜¯ TAIL äº†ï¼Œè¿™é‡Œå†æ¬¡æ˜¾å¼ï¼‰*/
     if (buf[scan] != PROTO_TAIL) {
         return PROTO_ERR_BAD_TAIL;
     }
@@ -323,7 +323,7 @@ proto_err_t proto_frame_unpack(const uint8_t *buf, uint32_t buf_len,
     return PROTO_ERR_OK;
 }
 
-/* ========== Ö¡ validate£¨ÇáÁ¿£©========== */
+/* ========== å¸§ validateï¼ˆè½»é‡ï¼‰========== */
 
 proto_err_t proto_frame_validate(const uint8_t *buf, uint32_t buf_len)
 {
@@ -340,75 +340,75 @@ proto_err_t proto_frame_validate(const uint8_t *buf, uint32_t buf_len)
         return PROTO_ERR_BAD_TAIL;
     }
 
-    /* TYPE_INFO ´óÀàºÏ·¨ĞÔ£¨buf[2]£©*/
+    /* TYPE_INFO å¤§ç±»åˆæ³•æ€§ï¼ˆbuf[2]ï¼‰*/
     uint8_t type_nibble = (uint8_t)((buf[2] >> 4) & PROTO_ADDR_NIBBLE_MASK);
     if (!PROTO_TYPE_IS_VALID((proto_type_t)type_nibble)) {
         return PROTO_ERR_UNKNOWN_TYPE;
     }
 
-    /* LEN ·¶Î§£¨buf[3]£©*/
+    /* LEN èŒƒå›´ï¼ˆbuf[3]ï¼‰*/
     uint8_t len = buf[3];
     if (len > PROTO_PAYLOAD_MAX) {
         return PROTO_ERR_PAYLOAD_TOO_LONG;
     }
 
-    /* ×¢Òâ£ºÍêÕû CRC Ğ£Ñé½»¸ø proto_frame_unpack */
+    /* æ³¨æ„ï¼šå®Œæ•´ CRC æ ¡éªŒäº¤ç»™ proto_frame_unpack */
     return PROTO_ERR_OK;
 }
 
-/* ========== ½ÓÊÕ²à×´Ì¬»ú£¨Bit Á÷ ¡ú Ö¡¶ÔÏó£©========== */
+/* ========== æ¥æ”¶ä¾§çŠ¶æ€æœºï¼ˆBit æµ â†’ å¸§å¯¹è±¡ï¼‰========== */
 
 /**
- * @brief   Î»¼¶Ö¡Í¬²½×Ó½×¶Î£¨ÄÚ²¿ÓÃ£¬²»¶ÔÍâ±©Â¶£©
+ * @brief   ä½çº§å¸§åŒæ­¥å­é˜¶æ®µï¼ˆå†…éƒ¨ç”¨ï¼Œä¸å¯¹å¤–æš´éœ²ï¼‰
  *
  * @details
- *   Òì²½ BFSK Ã»ÓĞ×Ö½Ú¶ÔÆëĞÅºÅ£¬demod ´ÓÈÎÒâ bit ¿ªÊ¼Êä³ö£¬Òò´Ë²»ÄÜÏÈ°Ñ bit Ó²
- *   ´Õ³É×Ö½ÚÔÙËÑ 0xFF£¨´íÎ»Ê±ÓÀÔ¶ËÑ²»µ½£©¡£±ØĞëÖğ bit ËÑË÷ 8 ¸öÁ¬Ğø 1£¬Ëø¶¨
- *   Ö¡Í·µÄÄÇÒ»¿Ì×Ö½Ú±ß½ç²ÅÈ·¶¨£¬´ËºóÃ¿¸ö×Ö¶Î°´ MSB first Öğ bit ÀÛ»ı¡£
+ *   å¼‚æ­¥ BFSK æ²¡æœ‰å­—èŠ‚å¯¹é½ä¿¡å·ï¼Œdemod ä»ä»»æ„ bit å¼€å§‹è¾“å‡ºï¼Œå› æ­¤ä¸èƒ½å…ˆæŠŠ bit ç¡¬
+ *   å‡‘æˆå­—èŠ‚å†æœ 0xFFï¼ˆé”™ä½æ—¶æ°¸è¿œæœä¸åˆ°ï¼‰ã€‚å¿…é¡»é€ bit æœç´¢ 8 ä¸ªè¿ç»­ 1ï¼Œé”å®š
+ *   å¸§å¤´çš„é‚£ä¸€åˆ»å­—èŠ‚è¾¹ç•Œæ‰ç¡®å®šï¼Œæ­¤åæ¯ä¸ªå­—æ®µæŒ‰ MSB first é€ bit ç´¯ç§¯ã€‚
  */
 typedef enum {
-    RX_PHASE_SEEK_HEAD = 0,   /* Öğ bit ËÑ 0xFF£¨Á¬Ğø 8 ¸ö 1£©*/
-    RX_PHASE_ADDR,            /* 1 ×Ö½Ú ADDR£º¸ß 4 Î» DST ÔçÆÚ¹ıÂË */
-    RX_PHASE_TYPE_INFO,       /* 1 ×Ö½Ú TYPE_INFO£ºTYPE/MSG_NUM ÔçÆÚ¹ıÂË */
-    RX_PHASE_LEN,             /* 1 ×Ö½Ú LEN£ºÔØºÉ³¤¶ÈÉÏÏŞ¹ıÂË */
-    RX_PHASE_PAYLOAD,         /* need_len ×Ö½Ú PAYLOAD£¨×ªÒåÕ¹¿ª£©*/
-    RX_PHASE_CRC,             /* 2 ×Ö½Ú CRC16£¨×ªÒåÕ¹¿ª£¬µÍ×Ö½ÚÏÈ£©*/
-    RX_PHASE_TAIL,            /* 1 ×Ö½Ú TAIL£¨Âã 0x00£©*/
+    RX_PHASE_SEEK_HEAD = 0,   /* é€ bit æœ 0xFFï¼ˆè¿ç»­ 8 ä¸ª 1ï¼‰*/
+    RX_PHASE_ADDR,            /* 1 å­—èŠ‚ ADDRï¼šé«˜ 4 ä½ DST æ—©æœŸè¿‡æ»¤ */
+    RX_PHASE_TYPE_INFO,       /* 1 å­—èŠ‚ TYPE_INFOï¼šTYPE/MSG_NUM æ—©æœŸè¿‡æ»¤ */
+    RX_PHASE_LEN,             /* 1 å­—èŠ‚ LENï¼šè½½è·é•¿åº¦ä¸Šé™è¿‡æ»¤ */
+    RX_PHASE_PAYLOAD,         /* need_len å­—èŠ‚ PAYLOADï¼ˆè½¬ä¹‰å±•å¼€ï¼‰*/
+    RX_PHASE_CRC,             /* 2 å­—èŠ‚ CRC16ï¼ˆè½¬ä¹‰å±•å¼€ï¼Œä½å­—èŠ‚å…ˆï¼‰*/
+    RX_PHASE_TAIL,            /* 1 å­—èŠ‚ TAILï¼ˆè£¸ 0x00ï¼‰*/
 } rx_phase_t;
 
 /**
- * @brief   ½ÓÊÕÉÏÏÂÎÄ£¨ÄÚ²¿¾²Ì¬£©
+ * @brief   æ¥æ”¶ä¸Šä¸‹æ–‡ï¼ˆå†…éƒ¨é™æ€ï¼‰
  */
 typedef struct {
-    proto_rx_state_t state;       /* ¶ÔÍâ×´Ì¬ */
-    rx_phase_t       phase;       /* Î»¼¶×Ó½×¶Î */
+    proto_rx_state_t state;       /* å¯¹å¤–çŠ¶æ€ */
+    rx_phase_t       phase;       /* ä½çº§å­é˜¶æ®µ */
 
-    /* Î»/×Ö½ÚÀÛ»ıÆ÷£¨MSB first£ºÏÈÊÕµ½µÄ bit ÊÇ¸ßÎ»£©*/
-    uint8_t  bit_accum;           /* µ±Ç°×Ö¶ÎµÄÒÆÎ»ÀÛ»ıÆ÷ */
-    uint8_t  bit_cnt;             /* ÒÑÀÛ»ı bit Êı£¨0~7£©*/
-    uint8_t  head_ones;           /* SEEK_HEAD ½×¶ÎÁ¬Ğø 1 µÄ¼ÆÊı */
+    /* ä½/å­—èŠ‚ç´¯ç§¯å™¨ï¼ˆMSB firstï¼šå…ˆæ”¶åˆ°çš„ bit æ˜¯é«˜ä½ï¼‰*/
+    uint8_t  bit_accum;           /* å½“å‰å­—æ®µçš„ç§»ä½ç´¯ç§¯å™¨ */
+    uint8_t  bit_cnt;             /* å·²ç´¯ç§¯ bit æ•°ï¼ˆ0~7ï¼‰*/
+    uint8_t  head_ones;           /* SEEK_HEAD é˜¶æ®µè¿ç»­ 1 çš„è®¡æ•° */
 
-    /* ×Ö¶Î´¦Àí×´Ì¬ */
-    uint8_t  need_len;            /* LEN ÉùÃ÷µÄÔ­Ê¼ PAYLOAD ×Ö½ÚÊı */
-    uint8_t  payload_filled;      /* ÒÑ½â³öµÄ PAYLOAD ×Ö½ÚÊı */
-    uint8_t  crc_filled;          /* ÒÑ½â³öµÄ CRC ×Ö½ÚÊı */
-    uint8_t  crc_decoded[2];      /* ÊÕµ½µÄ CRC16£¨µÍ×Ö½ÚÏÈ£©*/
-    uint8_t  esc_pending;         /* ×ªÒå£ºÉÏÒ»×Ö½ÚÊÇ ESC£¬µÈ´ı marker */
+    /* å­—æ®µå¤„ç†çŠ¶æ€ */
+    uint8_t  need_len;            /* LEN å£°æ˜çš„åŸå§‹ PAYLOAD å­—èŠ‚æ•° */
+    uint8_t  payload_filled;      /* å·²è§£å‡ºçš„ PAYLOAD å­—èŠ‚æ•° */
+    uint8_t  crc_filled;          /* å·²è§£å‡ºçš„ CRC å­—èŠ‚æ•° */
+    uint8_t  crc_decoded[2];      /* æ”¶åˆ°çš„ CRC16ï¼ˆä½å­—èŠ‚å…ˆï¼‰*/
+    uint8_t  esc_pending;         /* è½¬ä¹‰ï¼šä¸Šä¸€å­—èŠ‚æ˜¯ ESCï¼Œç­‰å¾… marker */
 
-    /* Ô­Ê¼Í·²¿×Ö½Ú£¨CRC ¸²¸Ç ADDR + TYPE_INFO + LEN + PAYLOAD£©*/
+    /* åŸå§‹å¤´éƒ¨å­—èŠ‚ï¼ˆCRC è¦†ç›– ADDR + TYPE_INFO + LEN + PAYLOADï¼‰*/
     uint8_t  addr_byte;
     uint8_t  type_byte;
     uint8_t  len_byte;
 
-    proto_frame_t frame;          /* ½âÎö½á¹û */
-    proto_err_t last_error;       /* ×îºóÒ»´Î´íÎóÂë */
-    uint8_t local_addr;           /* ±¾»úµØÖ·£¨ÓÃÓÚÔçÆÚ¹ıÂË£©*/
+    proto_frame_t frame;          /* è§£æç»“æœ */
+    proto_err_t last_error;       /* æœ€åä¸€æ¬¡é”™è¯¯ç  */
+    uint8_t local_addr;           /* æœ¬æœºåœ°å€ï¼ˆç”¨äºæ—©æœŸè¿‡æ»¤ï¼‰*/
 } proto_rx_ctx_t;
 
 static proto_rx_ctx_t s_rx_ctx[PROTO_RX_CHANNEL_COUNT];
 
 /**
- * @brief   ¸´Î»"µ±Ç°×Ö¶Î"µÄ bit ÀÛ»ıÆ÷£¨¿ç×Ö¶Î/¿ç×Ö½Ú¹²ÓÃ£¬²»¶¯Ö¡¼¶½ø¶È£©
+ * @brief   å¤ä½"å½“å‰å­—æ®µ"çš„ bit ç´¯ç§¯å™¨ï¼ˆè·¨å­—æ®µ/è·¨å­—èŠ‚å…±ç”¨ï¼Œä¸åŠ¨å¸§çº§è¿›åº¦ï¼‰
  */
 static void _rx_clear_accum(proto_rx_ctx_t *p)
 {
@@ -418,8 +418,8 @@ static void _rx_clear_accum(proto_rx_ctx_t *p)
 }
 
 /**
- * @brief   ¸´Î»"Ö¡Ìå"¼¶½ø¶È£¨ÆúÖ¡/ĞÂÖ¡¹²ÓÃ£¬²»¶¯ local_addr/last_error£©
- * @note    ×ªÒå»º³å¡¢ÔØºÉ/CRC ¼ÆÊı¡¢½âÂë×Ö½ÚÈ«²¿ÇåÁã£¬»Øµ½Ö¡Í·ºóµÄ¸É¾»ÆğÊ¼×´Ì¬¡£
+ * @brief   å¤ä½"å¸§ä½“"çº§è¿›åº¦ï¼ˆå¼ƒå¸§/æ–°å¸§å…±ç”¨ï¼Œä¸åŠ¨ local_addr/last_errorï¼‰
+ * @note    è½¬ä¹‰ç¼“å†²ã€è½½è·/CRC è®¡æ•°ã€è§£ç å­—èŠ‚å…¨éƒ¨æ¸…é›¶ï¼Œå›åˆ°å¸§å¤´åçš„å¹²å‡€èµ·å§‹çŠ¶æ€ã€‚
  */
 static void _rx_clear_frame(proto_rx_ctx_t *p)
 {
@@ -432,12 +432,12 @@ static void _rx_clear_frame(proto_rx_ctx_t *p)
 }
 
 /**
- * @brief   ¾²Ä¬Æúµ±Ç°ÕıÔÚ½ÓÊÕµÄÖ¡£¬»Øµ½ SEEK_HEAD ÖØĞÂËÑÍ·£¨×´Ì¬±£³Ö SYNCING£©
- * @param   p   ½ÓÊÕÉÏÏÂÎÄ
- * @param   err ¼ÇÂ¼Ô­Òòµ½ last_error£¨PROTO_ERR_OK ±íÊ¾ÎŞ´íÆúÖ¡£¬Èç·Ç±¾»úµØÖ·£©
- * @note    ÓÃÓÚÖ¡Í·ËÑË÷ÖĞµÄÔëÉù´ò¶Ï£¬ÒÔ¼°Í·²¿×Ö¶ÎÔçÆÚ¹ıÂË / ×ªÒåÒì³£ / ÔØºÉ³¬³¤£º
- *          ÕâĞ©¶¼ÊÇ×ÜÏßÔëÉù»òËûÈËÖ¡£¬ÊôÕı³£ÊÂ¼ş£¬²»Ó¦ÖÃ PROTO_RX_ERROR ´¥·¢ÉÏ²ã
- *          ÖØ´«/NACK¡£
+ * @brief   é™é»˜å¼ƒå½“å‰æ­£åœ¨æ¥æ”¶çš„å¸§ï¼Œå›åˆ° SEEK_HEAD é‡æ–°æœå¤´ï¼ˆçŠ¶æ€ä¿æŒ SYNCINGï¼‰
+ * @param   p   æ¥æ”¶ä¸Šä¸‹æ–‡
+ * @param   err è®°å½•åŸå› åˆ° last_errorï¼ˆPROTO_ERR_OK è¡¨ç¤ºæ— é”™å¼ƒå¸§ï¼Œå¦‚éæœ¬æœºåœ°å€ï¼‰
+ * @note    ç”¨äºå¸§å¤´æœç´¢ä¸­çš„å™ªå£°æ‰“æ–­ï¼Œä»¥åŠå¤´éƒ¨å­—æ®µæ—©æœŸè¿‡æ»¤ / è½¬ä¹‰å¼‚å¸¸ / è½½è·è¶…é•¿ï¼š
+ *          è¿™äº›éƒ½æ˜¯æ€»çº¿å™ªå£°æˆ–ä»–äººå¸§ï¼Œå±æ­£å¸¸äº‹ä»¶ï¼Œä¸åº”ç½® PROTO_RX_ERROR
+ *          ï¼ˆfire-and-forget é“¾è·¯å±‚æ— é‡ä¼ /NACKï¼ŒERROR ä»…ä¾›ä¸Šå±‚ç»Ÿè®¡æ„ŸçŸ¥ï¼‰ã€‚
  */
 static void _rx_seek_head(proto_rx_ctx_t *p, proto_err_t err)
 {
@@ -449,10 +449,10 @@ static void _rx_seek_head(proto_rx_ctx_t *p, proto_err_t err)
 }
 
 /**
- * @brief   ÕûÖ¡ÒÑÊÕÆëµ«Ğ£ÑéÊ§°Ü£¨CRC£©¡ú ÖÃ PROTO_RX_ERROR ½áÊø±¾´Î½ÓÊÕ
- * @param   p   ½ÓÊÕÉÏÏÂÎÄ
- * @param   err ´íÎóÂë£¨Ó¦Îª PROTO_ERR_BAD_CRC£©
- * @note    ÕâÊÇÕæÕıµÄ"Ö¡¼¶Ê§°Ü"£¬ĞèÉÏ²ã¸ĞÖª£¨ÖØ´«/NACK£©£¬¹Ê½øÈë ERROR ÖÕÌ¬¡£
+ * @brief   æ•´å¸§å·²æ”¶é½ä½†æ ¡éªŒå¤±è´¥ï¼ˆCRCï¼‰â†’ ç½® PROTO_RX_ERROR ç»“æŸæœ¬æ¬¡æ¥æ”¶
+ * @param   p   æ¥æ”¶ä¸Šä¸‹æ–‡
+ * @param   err é”™è¯¯ç ï¼ˆåº”ä¸º PROTO_ERR_BAD_CRCï¼‰
+ * @note    è¿™æ˜¯çœŸæ­£çš„"å¸§çº§å¤±è´¥"ï¼Œéœ€ä¸Šå±‚æ„ŸçŸ¥ï¼ˆç»Ÿè®¡/æ—¥å¿—ï¼‰ï¼Œæ•…è¿›å…¥ ERROR ç»ˆæ€ã€‚
  */
 static void _rx_fail_frame(proto_rx_ctx_t *p, proto_err_t err)
 {
@@ -464,9 +464,9 @@ static void _rx_fail_frame(proto_rx_ctx_t *p, proto_err_t err)
 }
 
 /**
- * @brief   MSB first ÒÆÎ»ÀÛ»ı 1 ¸ö bit µ½µ±Ç°×Ö¶ÎÀÛ»ıÆ÷
- * @note    µ÷ÖÆÆ÷°´ MSB first ·¢ËÍ£¨ÏÈÊÕ¸ßÎ»£©£¬bit_accum ×óÒÆºó»òÈëĞÂ bit£»
- *          Âú 8 bit£¨bit_cnt == 8£©ÓÉµ÷ÓÃ·½¶ÁÈ¡ bit_accum ºó¸´Î»ÀÛ»ıÆ÷¡£
+ * @brief   MSB first ç§»ä½ç´¯ç§¯ 1 ä¸ª bit åˆ°å½“å‰å­—æ®µç´¯ç§¯å™¨
+ * @note    è°ƒåˆ¶å™¨æŒ‰ MSB first å‘é€ï¼ˆå…ˆæ”¶é«˜ä½ï¼‰ï¼Œbit_accum å·¦ç§»åæˆ–å…¥æ–° bitï¼›
+ *          æ»¡ 8 bitï¼ˆbit_cnt == 8ï¼‰ç”±è°ƒç”¨æ–¹è¯»å– bit_accum åå¤ä½ç´¯ç§¯å™¨ã€‚
  */
 static void _rx_accum_bit(proto_rx_ctx_t *p, uint8_t bit)
 {
@@ -475,8 +475,8 @@ static void _rx_accum_bit(proto_rx_ctx_t *p, uint8_t bit)
 }
 
 /**
- * @brief   °ÑÈ¥×ªÒåºóµÄÔ­Ê¼×Ö½Ú¹éÈë PAYLOAD »ò CRC£¨°´ LEN ¾«È·ÍÆ½ø£©
- * @param   decoded  Ô­Ê¼Î´×ªÒå×Ö½Ú
+ * @brief   æŠŠå»è½¬ä¹‰åçš„åŸå§‹å­—èŠ‚å½’å…¥ PAYLOAD æˆ– CRCï¼ˆæŒ‰ LEN ç²¾ç¡®æ¨è¿›ï¼‰
+ * @param   decoded  åŸå§‹æœªè½¬ä¹‰å­—èŠ‚
  */
 static void _rx_put_decoded_byte(proto_rx_ctx_t *p, uint8_t decoded)
 {
@@ -488,19 +488,19 @@ static void _rx_put_decoded_byte(proto_rx_ctx_t *p, uint8_t decoded)
         p->crc_decoded[p->crc_filled++] = decoded;
         return;
     }
-    /* ³¬³ö LEN + CRC16 Ô¤ÆÚ³¤¶È£ºÔëÉù/Î»´íµ¼ÖÂ ¡ú ÆúÖ¡ */
+    /* è¶…å‡º LEN + CRC16 é¢„æœŸé•¿åº¦ï¼šå™ªå£°/ä½é”™å¯¼è‡´ â†’ å¼ƒå¸§ */
     _rx_seek_head(p, PROTO_ERR_PAYLOAD_TOO_LONG);
 }
 
 /**
- * @brief   ¶Ô PAYLOAD/CRC ×Ö¶ÎÖĞµÄ"ÏßÀÂ×Ö½Ú"×öÈ¥×ªÒå²¢ÍÆ½ø×Ö¶Î½×¶Î
- * @param   byte  ¸Õ´ÕÆëµÄÏßÀÂ×Ö½Ú£¨¿ÉÄÜÎª ESC »ò ESC ºóµÄ marker£©
- * @note    Ö»ÓĞ PAYLOAD/CRC16 ×ªÒå£»HEAD/ADDR/TYPE_INFO/LEN/TAIL Ô­Ñù£¬²»¾­±¾º¯Êı¡£
+ * @brief   å¯¹ PAYLOAD/CRC å­—æ®µä¸­çš„"çº¿ç¼†å­—èŠ‚"åšå»è½¬ä¹‰å¹¶æ¨è¿›å­—æ®µé˜¶æ®µ
+ * @param   byte  åˆšå‡‘é½çš„çº¿ç¼†å­—èŠ‚ï¼ˆå¯èƒ½ä¸º ESC æˆ– ESC åçš„ markerï¼‰
+ * @note    åªæœ‰ PAYLOAD/CRC16 è½¬ä¹‰ï¼›HEAD/ADDR/TYPE_INFO/LEN/TAIL åŸæ ·ï¼Œä¸ç»æœ¬å‡½æ•°ã€‚
  */
 static void _rx_feed_escaped_byte(proto_rx_ctx_t *p, uint8_t byte)
 {
     if (p->esc_pending != 0u) {
-        /* ÉÏÒ»×Ö½ÚÊÇ ESC£¬±¾×Ö½ÚÊÇ marker ¡ú È¥×ªÒå */
+        /* ä¸Šä¸€å­—èŠ‚æ˜¯ ESCï¼Œæœ¬å­—èŠ‚æ˜¯ marker â†’ å»è½¬ä¹‰ */
         uint8_t decoded = 0u;
         proto_err_t e   = proto_unescape_byte(byte, &decoded);
         p->esc_pending = 0u;
@@ -511,12 +511,12 @@ static void _rx_feed_escaped_byte(proto_rx_ctx_t *p, uint8_t byte)
         _rx_put_decoded_byte(p, decoded);
     } else if (byte == PROTO_ESC) {
         p->esc_pending = 1u;
-        return;  /* µÈ´ı marker£¬±¾×Ö½Ú²»²ú³ö¡¢²»ÍÆ½ø½×¶Î */
+        return;  /* ç­‰å¾… markerï¼Œæœ¬å­—èŠ‚ä¸äº§å‡ºã€ä¸æ¨è¿›é˜¶æ®µ */
     } else {
         _rx_put_decoded_byte(p, byte);
     }
 
-    /* ÍÆ½ø×Ö¶Î½×¶Î£ºPAYLOAD ÌîÂú need_len ¡ú CRC£»CRC 2 ×Ö½ÚÌîÂú ¡ú TAIL */
+    /* æ¨è¿›å­—æ®µé˜¶æ®µï¼šPAYLOAD å¡«æ»¡ need_len â†’ CRCï¼›CRC 2 å­—èŠ‚å¡«æ»¡ â†’ TAIL */
     if ((p->phase == RX_PHASE_PAYLOAD)
         && (p->payload_filled >= p->need_len)) {
         p->phase = RX_PHASE_CRC;
@@ -528,7 +528,7 @@ static void _rx_feed_escaped_byte(proto_rx_ctx_t *p, uint8_t byte)
 }
 
 /**
- * @brief   PAYLOAD/CRC ×Ö¶Î£ºMSB first ÀÛ»ı bit£¬´ÕÂú×Ö½ÚºóÈ¥×ªÒå
+ * @brief   PAYLOAD/CRC å­—æ®µï¼šMSB first ç´¯ç§¯ bitï¼Œå‡‘æ»¡å­—èŠ‚åå»è½¬ä¹‰
  */
 static void _rx_feed_escaped_bit(proto_rx_ctx_t *p, uint8_t bit)
 {
@@ -541,11 +541,11 @@ static void _rx_feed_escaped_bit(proto_rx_ctx_t *p, uint8_t bit)
 }
 
 /**
- * @brief   ÊÕÆëÕûÖ¡ºóĞ£Ñé CRC16£ºÍ¨¹ı×ª DONE£¬Ê§°Ü×ª ERROR
+ * @brief   æ”¶é½æ•´å¸§åæ ¡éªŒ CRC16ï¼šé€šè¿‡è½¬ DONEï¼Œå¤±è´¥è½¬ ERROR
  */
 static void _rx_finish_and_check_crc(proto_rx_ctx_t *p)
 {
-    /* CRC ¸²¸Ç ADDR + TYPE_INFO + LEN + PAYLOAD£¨Ô­Ê¼Î´×ªÒå×Ö½Ú£©*/
+    /* CRC è¦†ç›– ADDR + TYPE_INFO + LEN + PAYLOADï¼ˆåŸå§‹æœªè½¬ä¹‰å­—èŠ‚ï¼‰*/
     uint8_t crc_buf[PROTO_FRAME_MAX];
     uint32_t crc_len = 0u;
     crc_buf[crc_len++] = p->addr_byte;
@@ -575,11 +575,11 @@ proto_err_t proto_rx_init(uint8_t channel, uint8_t local_addr)
 {
     proto_rx_ctx_t *p = &s_rx_ctx[channel];
 
-    /* ÎªÊ²Ã´²»¶Ô local_addr ×ö & PROTO_ADDR_NIBBLE_MASK ½Ø¶Ï£º
-     * µØÖ·Î´ÉÕĞ´Ê± bsw_node_id_get() ·µ»Ø BSW_NODE_ADDR_UNKNOWN(0xFF)£¬½Ø¶Ïºó
-     * ÕıºÃµÈÓÚ¹ã²¥µØÖ· 0xF£¬»áÈÃ±¾»ú°ÑËùÓĞ¹ã²¥Ö¡µ±³É¡°·¢¸øÎÒµÄµ¥²¥¡±ÊÕÏÂ£¬Í¬Ê±
-     * ÊÕ²»µ½ÈÎºÎÕæÕıµÄµ¥²¥Ö¡¡£±£ÁôÔ­Öµ£º0xFF ÓëÈÎºÎºÏ·¨µØÖ·¶¼²»ÏàµÈ£¬µÈ¼ÛÓÚ
-     * ¡°Ò»Ö¡¶¼²»ÊÕ¡±£¬¹ÊÕÏ¿É¼û¡£*/
+    /* ä¸ºä»€ä¹ˆä¸å¯¹ local_addr åš & PROTO_ADDR_NIBBLE_MASK æˆªæ–­ï¼š
+     * åœ°å€æœªçƒ§å†™æ—¶ bsw_node_id_get() è¿”å› BSW_NODE_ADDR_UNKNOWN(0xFF)ï¼Œæˆªæ–­å
+     * æ­£å¥½ç­‰äºå¹¿æ’­åœ°å€ 0xFï¼Œä¼šè®©æœ¬æœºæŠŠæ‰€æœ‰å¹¿æ’­å¸§å½“æˆâ€œå‘ç»™æˆ‘çš„å•æ’­â€æ”¶ä¸‹ï¼ŒåŒæ—¶
+     * æ”¶ä¸åˆ°ä»»ä½•çœŸæ­£çš„å•æ’­å¸§ã€‚ä¿ç•™åŸå€¼ï¼š0xFF ä¸ä»»ä½•åˆæ³•åœ°å€éƒ½ä¸ç›¸ç­‰ï¼Œç­‰ä»·äº
+     * â€œä¸€å¸§éƒ½ä¸æ”¶â€ï¼Œæ•…éšœå¯è§ã€‚*/
     memset(p, 0, sizeof(*p));
     p->state      = PROTO_RX_IDLE;
     p->phase      = RX_PHASE_SEEK_HEAD;
@@ -597,14 +597,14 @@ proto_err_t proto_rx_take_failed_src(uint8_t channel, uint8_t *p_src)
     }
 
     if (p->state != PROTO_RX_ERROR) {
-        return PROTO_ERR_LEN_MISMATCH;  /* ×´Ì¬²»¶Ô */
+        return PROTO_ERR_LEN_MISMATCH;  /* çŠ¶æ€ä¸å¯¹ */
     }
 
-    /* addr_byte ÔÚ CRC Ê§°ÜºóÎ´±»Çå³ı£¬È¡µÍ 4 Î» SRC£¨¾¡Á¦¶øÎª£º
-     * Ö¡±¾Éí CRC Ê§°Ü£¬SRC ×Ö¶ÎÒ²¿ÉÄÜ±»ÔëÉù´ò»µ£© */
+    /* addr_byte åœ¨ CRC å¤±è´¥åæœªè¢«æ¸…é™¤ï¼Œå–ä½ 4 ä½ SRCï¼ˆå°½åŠ›è€Œä¸ºï¼š
+     * å¸§æœ¬èº« CRC å¤±è´¥ï¼ŒSRC å­—æ®µä¹Ÿå¯èƒ½è¢«å™ªå£°æ‰“åï¼‰ */
     *p_src = (uint8_t)(p->addr_byte & PROTO_ADDR_NIBBLE_MASK);
 
-    /* ¸´Î»×´Ì¬£¬×¼±¸½ÓÊÕÏÂÒ»Ö¡ */
+    /* å¤ä½çŠ¶æ€ï¼Œå‡†å¤‡æ¥æ”¶ä¸‹ä¸€å¸§ */
     p->state = PROTO_RX_IDLE;
     p->phase = RX_PHASE_SEEK_HEAD;
     _rx_clear_accum(p);
@@ -627,9 +627,9 @@ void proto_rx_feed_bit(uint8_t channel, uint8_t bit)
 {
     proto_rx_ctx_t *p = &s_rx_ctx[channel];
 
-    bit &= 1u;  /* ¹éÒ»»¯£ºÖ»È¡×îµÍÎ» */
+    bit &= 1u;  /* å½’ä¸€åŒ–ï¼šåªå–æœ€ä½ä½ */
 
-    /* DONE£ºÖ¡ÒÑÊÕÆë´ıÈ¡£»ERROR£ºÉÏÒ»Ö¡Ğ£ÑéÊ§°Ü¡£¶şÕß¶¼ĞèÉÏ²ã´¦ÀíºóÖØĞÂ init¡£ */
+    /* DONEï¼šå¸§å·²æ”¶é½å¾…å–ï¼›ERRORï¼šä¸Šä¸€å¸§æ ¡éªŒå¤±è´¥ã€‚äºŒè€…éƒ½éœ€ä¸Šå±‚å¤„ç†åé‡æ–° initã€‚ */
     if ((p->state == PROTO_RX_DONE) || (p->state == PROTO_RX_ERROR)) {
         return;
     }
@@ -639,10 +639,10 @@ void proto_rx_feed_bit(uint8_t channel, uint8_t bit)
 
     switch (p->phase) {
     case RX_PHASE_SEEK_HEAD:
-        /* Öğ bit ËÑ 8 ¸öÁ¬Ğø 1£¨Ö¡Í· 0xFF£©£¬Óöµ½ 0 ´ò¶ÏÁ¬Ğø¼ÆÊı */
+        /* é€ bit æœ 8 ä¸ªè¿ç»­ 1ï¼ˆå¸§å¤´ 0xFFï¼‰ï¼Œé‡åˆ° 0 æ‰“æ–­è¿ç»­è®¡æ•° */
         if (bit != 0u) {
             if (++p->head_ones >= 8u) {
-                /* Ö¡Í·Ëø¶¨£¬×Ö½Ú±ß½çÈ·¶¨£»ÆğÊ¼ĞÂÖ¡£¬½øÈë ADDR ×Ö¶Î */
+                /* å¸§å¤´é”å®šï¼Œå­—èŠ‚è¾¹ç•Œç¡®å®šï¼›èµ·å§‹æ–°å¸§ï¼Œè¿›å…¥ ADDR å­—æ®µ */
                 _rx_clear_accum(p);
                 _rx_clear_frame(p);
                 p->phase = RX_PHASE_ADDR;
@@ -660,7 +660,7 @@ void proto_rx_feed_bit(uint8_t channel, uint8_t bit)
             bool accept = (dst == p->local_addr)
                        || (dst == BSW_NODE_ADDR_BROADCAST);
             if (!accept) {
-                _rx_seek_head(p, PROTO_ERR_OK);  /* ËûÈËÖ¡£¬¾²Ä¬ÆúÖ¡¼ÌĞøËÑÍ· */
+                _rx_seek_head(p, PROTO_ERR_OK);  /* ä»–äººå¸§ï¼Œé™é»˜å¼ƒå¸§ç»§ç»­æœå¤´ */
                 break;
             }
             p->addr_byte = byte;
@@ -718,7 +718,7 @@ void proto_rx_feed_bit(uint8_t channel, uint8_t bit)
         break;
 
     default:
-        /* ·ÀÓù£ºphase ÓÉ±¾×´Ì¬»ú¶ÀÕ¼¹ÜÀí£¬²»Ó¦×ßµ½£»¶µµ×ÖØĞÂËÑÍ· */
+        /* é˜²å¾¡ï¼šphase ç”±æœ¬çŠ¶æ€æœºç‹¬å ç®¡ç†ï¼Œä¸åº”èµ°åˆ°ï¼›å…œåº•é‡æ–°æœå¤´ */
         _rx_seek_head(p, PROTO_ERR_OK);
         break;
     }
@@ -744,13 +744,13 @@ proto_err_t proto_rx_take_frame(uint8_t channel, proto_frame_t *out)
     }
     
     if (p->state != PROTO_RX_DONE) {
-        return PROTO_ERR_LEN_MISMATCH;  /* ×´Ì¬²»¶Ô */
+        return PROTO_ERR_LEN_MISMATCH;  /* çŠ¶æ€ä¸å¯¹ */
     }
 
-    /* ¿½±´Ö¡ */
+    /* æ‹·è´å¸§ */
     *out = p->frame;
 
-    /* ¸´Î»×´Ì¬»ú£¬×¼±¸½ÓÊÕÏÂÒ»Ö¡ */
+    /* å¤ä½çŠ¶æ€æœºï¼Œå‡†å¤‡æ¥æ”¶ä¸‹ä¸€å¸§ */
     p->state = PROTO_RX_IDLE;
     p->phase = RX_PHASE_SEEK_HEAD;
     _rx_clear_accum(p);

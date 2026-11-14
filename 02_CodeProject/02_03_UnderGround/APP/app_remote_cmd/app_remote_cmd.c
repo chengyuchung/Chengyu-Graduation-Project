@@ -1,6 +1,6 @@
 /**
  * @file    app_remote_cmd.c
- * @brief   ¾®ÉÏ½Úµã´®¿ÚÃüÁî¿ØÖÆÌ¨ÊµÏÖ
+ * @brief   äº•ä¸ŠèŠ‚ç‚¹ä¸²å£å‘½ä»¤æ§åˆ¶å°å®ç°
  */
 
 #include "app_remote_cmd.h"
@@ -11,60 +11,66 @@
 #include "bsw_node_id.h"
 #include "bsw_version.h"
 #include "bsw_freq_storage.h"
-#include "bsw_adc_ringbuf.h"   /* ÔëÉùµ×µ÷ÊÔ£º×ÜÏßÄÜÁ¿²âÁ¿ */
-#include "bsw_bfsk_mod.h"      /* ÔëÉùµ×µ÷ÊÔ£º²ÉÑùÓë·¢ËÍ»¥³âÅĞ¶Ï */
+#include "bsw_adc_ringbuf.h"   /* å™ªå£°åº•è°ƒè¯•ï¼šæ€»çº¿èƒ½é‡æµ‹é‡ */
+#include "bsw_bfsk_mod.h"      /* å™ªå£°åº•è°ƒè¯•ï¼šé‡‡æ ·ä¸å‘é€äº’æ–¥åˆ¤æ–­ */
 #include "app_node_fsm.h"
 #include "app_link.h"
 
 /* ============================================================================ */
-/* ÄÚ²¿×´Ì¬                                                                       */
+/* å†…éƒ¨çŠ¶æ€                                                                       */
 /* ============================================================================ */
 
-/** ÃüÁîĞĞ³¤»º³å£¨º¬Ä©Î² NUL£© */
+/** å‘½ä»¤è¡Œé•¿ç¼“å†²ï¼ˆå«æœ«å°¾ NULï¼‰ */
 #define APP_REMOTE_CMD_LINE_MAX  (32u)
 
 static char    s_line_buf[APP_REMOTE_CMD_LINE_MAX];
 static uint8_t s_line_len = 0;
 
+/**
+ * å·²çŸ¥æœ€æ·±å­˜æ´»èŠ‚ç‚¹åœ°å€ï¼ˆæ¥è‡ª RESPOND çš„ç«¯åˆ°ç«¯æ¥æº / ALARM çš„ä¸ŠæŠ¥èŠ‚ç‚¹ï¼‰ã€‚
+ * å¿ƒè·³å·¡æ£€ç¼ºçœç›®æ ‡ï¼šäº•ä¸Šæ— æ³•é¢„çŸ¥é“¾æ·±ï¼Œç”¨"è§è¿‡çš„æœ€æ·±èŠ‚ç‚¹"ä½œä¸ºå·¡æ£€ç›®æ ‡ã€‚
+ */
+static uint8_t s_max_seen_addr = 0;
+
 /* ============================================================================ */
-/* ÔëÉùµ×µ÷ÊÔ¼à²â£¨ÃüÁî n ¿ª¹Ø£©                                                  */
+/* å™ªå£°åº•è°ƒè¯•ç›‘æµ‹ï¼ˆå‘½ä»¤ n å¼€å…³ï¼‰                                                  */
 /* ============================================================================
- * ÓÃÍ¾£ºÏÖ³¡Êµ²â×ÜÏß¿ÕÏĞÔëÉùµÄ rms_sq£¬Ğ£×¼Á½¸ö¹Ø¼ü²ÎÊı£º
- *   - BSW_ADC_RINGBUF_SIGNAL_THRESHOLD£¨50000£¬Ã¦/¾²ÅĞ¾öÃÅÏŞ£©
- *   - ÔëÉù»ùÏß£¨µäĞÍ < 10000£©
+ * ç”¨é€”ï¼šç°åœºå®æµ‹æ€»çº¿ç©ºé—²å™ªå£°çš„ rms_sqï¼Œæ ¡å‡†ä¸¤ä¸ªå…³é”®å‚æ•°ï¼š
+ *   - BSW_ADC_RINGBUF_SIGNAL_THRESHOLDï¼ˆ50000ï¼Œå¿™/é™åˆ¤å†³é—¨é™ï¼‰
+ *   - å™ªå£°åŸºçº¿ï¼ˆå…¸å‹ < 10000ï¼‰
  *
- * »úÖÆ£ºÃ¿ 1000ms ÔÚ"LINKED Ì¬ + µ÷ÖÆÆ÷ IDLE"´°¿Ú¿ª ADC ²É 40ms+ ×ÜÏßÄÜÁ¿£¬
- *       ´òÓ¡ rms_sq ºó¹Ø ADC¡£²ÉÑùÆÚ¼äÈôµ÷ÖÆÆ÷Æğ·¢£¨½ø LISTEN£©£¬ADC ¹éÊô
- *       ÈÃ¸øµ÷ÖÆÆ÷£¬±¾ÂÖ·ÅÆú´òÓ¡£¬²»ÓëÈÎºÎÊÕ·¢ÒµÎñ³åÍ»¡£
- *       ½ö¾®ÉÏ½Úµã¿ª·Å´ËÃüÁî£¨´®¿Ú¿ØÖÆÌ¨Ö»½Ó¾®ÉÏ£©¡£
+ * æœºåˆ¶ï¼šæ¯ 1000ms åœ¨"LINKED æ€ + è°ƒåˆ¶å™¨ IDLE"çª—å£å¼€ ADC é‡‡ 40ms+ æ€»çº¿èƒ½é‡ï¼Œ
+ *       æ‰“å° rms_sq åå…³ ADCã€‚é‡‡æ ·æœŸé—´è‹¥è°ƒåˆ¶å™¨èµ·å‘ï¼ˆè¿› LISTENï¼‰ï¼ŒADC å½’å±
+ *       è®©ç»™è°ƒåˆ¶å™¨ï¼Œæœ¬è½®æ”¾å¼ƒæ‰“å°ï¼Œä¸ä¸ä»»ä½•æ”¶å‘ä¸šåŠ¡å†²çªã€‚
+ *       ä»…äº•ä¸ŠèŠ‚ç‚¹å¼€æ”¾æ­¤å‘½ä»¤ï¼ˆä¸²å£æ§åˆ¶å°åªæ¥äº•ä¸Šï¼‰ã€‚
  */
 
-#define NOISE_MON_INTERVAL_MS   (1000U)   /* ´òÓ¡¼ä¸ô */
-#define NOISE_MON_SAMPLE_MS     (50U)     /* ²ÉÑùµÈ´ı£¨> 40ms ´°¿ÚÌîÂú£© */
+#define NOISE_MON_INTERVAL_MS   (1000U)   /* æ‰“å°é—´éš” */
+#define NOISE_MON_SAMPLE_MS     (50U)     /* é‡‡æ ·ç­‰å¾…ï¼ˆ> 40ms çª—å£å¡«æ»¡ï¼‰ */
 
 typedef enum {
-    NOISE_MON_IDLE = 0,      /* µÈÏÂÒ»¸ö²ÉÑùµã */
-    NOISE_MON_SAMPLING,      /* ADC ÒÑ¿ª£¬µÈ´°¿ÚÌîÂú */
+    NOISE_MON_IDLE = 0,      /* ç­‰ä¸‹ä¸€ä¸ªé‡‡æ ·ç‚¹ */
+    NOISE_MON_SAMPLING,      /* ADC å·²å¼€ï¼Œç­‰çª—å£å¡«æ»¡ */
 } noise_mon_phase_t;
 
 static bool              s_noise_mon_on     = false;
 static noise_mon_phase_t s_noise_phase      = NOISE_MON_IDLE;
-static uint32_t          s_noise_next_tick  = 0;   /* ÏÂ´Î²ÉÑùÆğÊ¼Ê±¿Ì */
+static uint32_t          s_noise_next_tick  = 0;   /* ä¸‹æ¬¡é‡‡æ ·èµ·å§‹æ—¶åˆ» */
 static uint32_t          s_noise_sample_start = 0;
 
 /* ============================================================================ */
-/* ÄÚ²¿¸¨Öú                                                                       */
+/* å†…éƒ¨è¾…åŠ©                                                                       */
 /* ============================================================================ */
 
 /**
- * @brief ´¥·¢Ò»ÌõÏÂĞĞ²éÑ¯Ö¡£¨¾®ÉÏ ¡ú Ä¿±ê½Úµã£©
- * @param msg ²éÑ¯×ÓÀàĞÍ£¨proto_query_msg_t£©
- * @param target Ä¿±ê½ÚµãµØÖ· 0~14£»BSW_NODE_ADDR_UNKNOWN = Î´Ö¸¶¨£¨Ä¬ÈÏ¾®ÏÂµ×½Ú£©
- * @param now_tick µ±Ç°Ê±¿Ì£¨ms£©
+ * @brief è§¦å‘ä¸€æ¡ä¸‹è¡ŒæŸ¥è¯¢å¸§ï¼ˆäº•ä¸Š â†’ ç›®æ ‡èŠ‚ç‚¹ï¼‰
+ * @param msg æŸ¥è¯¢å­ç±»å‹ï¼ˆproto_query_msg_tï¼‰
+ * @param target ç›®æ ‡èŠ‚ç‚¹åœ°å€ 0~14ï¼›BSW_NODE_ADDR_UNKNOWN = æœªæŒ‡å®šï¼ˆé»˜è®¤äº•ä¸‹åº•èŠ‚ï¼‰
+ * @param now_tick å½“å‰æ—¶åˆ»ï¼ˆmsï¼‰
  *
  * @details
- * Ö¡Í· dst ÌîÏÂÒ»Ìø£¨ÖğÌø×ª·¢/ACK ÓÃ£©£¬ÔØºÉÊ××Ö½ÚÌîÕæÊµÄ¿±ê½Úµã
- * £¨¶Ëµ½¶Ë£¬ÖĞ¼ÌÖğÌø×ª·¢Ê±²»¸ÄĞ´£©¡£
+ * å¸§å¤´ dst å¡«ä¸‹ä¸€è·³ï¼ˆé€è·³è½¬å‘/ACK ç”¨ï¼‰ï¼Œè½½è·é¦–å­—èŠ‚å¡«çœŸå®ç›®æ ‡èŠ‚ç‚¹
+ * ï¼ˆç«¯åˆ°ç«¯ï¼Œä¸­ç»§é€è·³è½¬å‘æ—¶ä¸æ”¹å†™ï¼‰ã€‚
  */
 static void _send_query(proto_query_msg_t msg, uint8_t target, uint32_t now_tick)
 {
@@ -76,7 +82,7 @@ static void _send_query(proto_query_msg_t msg, uint8_t target, uint32_t now_tick
     }
     if (target == BSW_NODE_ADDR_UNKNOWN)
     {
-        target = dst;   /* Î´Ö¸¶¨Ä¿±ê£ºÄ¬ÈÏ¾®ÏÂµ×½Ú£¨¼æÈİ¾ÉÃüÁî¸ñÊ½£© */
+        target = dst;   /* æœªæŒ‡å®šç›®æ ‡ï¼šé»˜è®¤äº•ä¸‹åº•èŠ‚ï¼ˆå…¼å®¹æ—§å‘½ä»¤æ ¼å¼ï¼‰ */
     }
 
     proto_frame_t frame;
@@ -86,7 +92,7 @@ static void _send_query(proto_query_msg_t msg, uint8_t target, uint32_t now_tick
     frame.type_info.type  = PROTO_TYPE_QUERY;
     frame.type_info.msg_num = (uint8_t)msg;
     frame.payload_len     = PROTO_CMD_PAYLOAD_SIZE;  /* [target(1)] */
-    frame.payload[0]      = target;                  /* ÕæÊµÄ¿±ê½Úµã */
+    frame.payload[0]      = target;                  /* çœŸå®ç›®æ ‡èŠ‚ç‚¹ */
 
     if (!app_link_request_tx(&frame, now_tick))
     {
@@ -95,14 +101,14 @@ static void _send_query(proto_query_msg_t msg, uint8_t target, uint32_t now_tick
 }
 
 /**
- * @brief ´¥·¢Ò»ÌõÏÂĞĞ¿ØÖÆÖ¡£¨¾®ÉÏ ¡ú Ä¿±ê½Úµã£©
- * @param msg ¿ØÖÆ×ÓÀàĞÍ£¨proto_control_msg_t£©
- * @param target Ä¿±ê½ÚµãµØÖ· 0~14£»BSW_NODE_ADDR_UNKNOWN = Î´Ö¸¶¨£¨Ä¬ÈÏ¾®ÏÂµ×½Ú£©
- * @param now_tick µ±Ç°Ê±¿Ì£¨ms£©
+ * @brief è§¦å‘ä¸€æ¡ä¸‹è¡Œæ§åˆ¶å¸§ï¼ˆäº•ä¸Š â†’ ç›®æ ‡èŠ‚ç‚¹ï¼‰
+ * @param msg æ§åˆ¶å­ç±»å‹ï¼ˆproto_control_msg_tï¼‰
+ * @param target ç›®æ ‡èŠ‚ç‚¹åœ°å€ 0~14ï¼›BSW_NODE_ADDR_UNKNOWN = æœªæŒ‡å®šï¼ˆé»˜è®¤äº•ä¸‹åº•èŠ‚ï¼‰
+ * @param now_tick å½“å‰æ—¶åˆ»ï¼ˆmsï¼‰
  *
  * @details
- * Ö¡Í· dst ÌîÏÂÒ»Ìø£¨ÖğÌø×ª·¢/ACK ÓÃ£©£¬ÔØºÉÊ××Ö½ÚÌîÕæÊµÄ¿±ê½Úµã
- * £¨¶Ëµ½¶Ë£¬ÖĞ¼ÌÖğÌø×ª·¢Ê±²»¸ÄĞ´£©¡£
+ * å¸§å¤´ dst å¡«ä¸‹ä¸€è·³ï¼ˆé€è·³è½¬å‘/ACK ç”¨ï¼‰ï¼Œè½½è·é¦–å­—èŠ‚å¡«çœŸå®ç›®æ ‡èŠ‚ç‚¹
+ * ï¼ˆç«¯åˆ°ç«¯ï¼Œä¸­ç»§é€è·³è½¬å‘æ—¶ä¸æ”¹å†™ï¼‰ã€‚
  */
 static void _send_control(proto_control_msg_t msg, uint8_t target, uint32_t now_tick)
 {
@@ -114,7 +120,7 @@ static void _send_control(proto_control_msg_t msg, uint8_t target, uint32_t now_
     }
     if (target == BSW_NODE_ADDR_UNKNOWN)
     {
-        target = dst;   /* Î´Ö¸¶¨Ä¿±ê£ºÄ¬ÈÏ¾®ÏÂµ×½Ú£¨¼æÈİ¾ÉÃüÁî¸ñÊ½£© */
+        target = dst;   /* æœªæŒ‡å®šç›®æ ‡ï¼šé»˜è®¤äº•ä¸‹åº•èŠ‚ï¼ˆå…¼å®¹æ—§å‘½ä»¤æ ¼å¼ï¼‰ */
     }
 
     proto_frame_t frame;
@@ -124,7 +130,7 @@ static void _send_control(proto_control_msg_t msg, uint8_t target, uint32_t now_
     frame.type_info.type  = PROTO_TYPE_CONTROL;
     frame.type_info.msg_num = (uint8_t)msg;
     frame.payload_len     = PROTO_CMD_PAYLOAD_SIZE;  /* [target(1)] */
-    frame.payload[0]      = target;                  /* ÕæÊµÄ¿±ê½Úµã */
+    frame.payload[0]      = target;                  /* çœŸå®ç›®æ ‡èŠ‚ç‚¹ */
 
     if (!app_link_request_tx(&frame, now_tick))
     {
@@ -133,9 +139,9 @@ static void _send_control(proto_control_msg_t msg, uint8_t target, uint32_t now_
 }
 
 /**
- * @brief ½âÎö²éÑ¯ÃüÁîµÄ¿ÉÑ¡Ä¿±ê½Úµã²ÎÊı£¨"t 3" ÖĞµÄ 3£©
- * @param p ÃüÁîĞĞÌø¹ıÃüÁî×Ö·ûºóµÄÊ£Óà´®
- * @return Ä¿±ê½ÚµãµØÖ· 0~14£»ÎŞ²ÎÊı»ò½âÎöÊ§°Ü·µ»Ø BSW_NODE_ADDR_UNKNOWN
+ * @brief è§£ææŸ¥è¯¢å‘½ä»¤çš„å¯é€‰ç›®æ ‡èŠ‚ç‚¹å‚æ•°ï¼ˆ"t 3" ä¸­çš„ 3ï¼‰
+ * @param p å‘½ä»¤è¡Œè·³è¿‡å‘½ä»¤å­—ç¬¦åçš„å‰©ä½™ä¸²
+ * @return ç›®æ ‡èŠ‚ç‚¹åœ°å€ 0~14ï¼›æ— å‚æ•°æˆ–è§£æå¤±è´¥è¿”å› BSW_NODE_ADDR_UNKNOWN
  */
 static uint8_t _parse_target_arg(const char *p)
 {
@@ -145,7 +151,7 @@ static uint8_t _parse_target_arg(const char *p)
     }
     if (*p == '\0')
     {
-        return BSW_NODE_ADDR_UNKNOWN;   /* ÎŞÄ¿±ê²ÎÊı */
+        return BSW_NODE_ADDR_UNKNOWN;   /* æ— ç›®æ ‡å‚æ•° */
     }
 
     uint16_t val = 0;
@@ -172,15 +178,15 @@ static uint8_t _parse_target_arg(const char *p)
 }
 
 /**
- * @brief ½âÎö²¢Ö´ĞĞ±¾»úµØÖ·ÉèÖÃÃüÁî£¨id <Ê®½øÖÆ 0~14>£©
+ * @brief è§£æå¹¶æ‰§è¡Œæœ¬æœºåœ°å€è®¾ç½®å‘½ä»¤ï¼ˆid <åè¿›åˆ¶ 0~14>ï¼‰
  *
  * @details
- * ÃüÁî½öĞ´ Flash£¬²»¸Ä±äµ±Ç°ÔËĞĞÖĞµÄ s_node_id£º¸ÄµØÖ·»á´òÂÒÁ´Â·×´Ì¬»ú¡¢
- * Æµµã·½ÏòÓëÁÚ¾Ó¹ØÏµ£¬±ØĞëÖØÆôºóÍ³Ò»ÖØËã¡£¹Ê´òÓ¡"ÖØÆôÉúĞ§"ÌáÊ¾¡£
+ * å‘½ä»¤ä»…å†™ Flashï¼Œä¸æ”¹å˜å½“å‰è¿è¡Œä¸­çš„ s_node_idï¼šæ”¹åœ°å€ä¼šæ‰“ä¹±é“¾è·¯çŠ¶æ€æœºã€
+ * é¢‘ç‚¹æ–¹å‘ä¸é‚»å±…å…³ç³»ï¼Œå¿…é¡»é‡å¯åç»Ÿä¸€é‡ç®—ã€‚æ•…æ‰“å°"é‡å¯ç”Ÿæ•ˆ"æç¤ºã€‚
  */
 static void _parse_set_id(void)
 {
-    const char *p = s_line_buf + 2;   /* Ìø¹ı "id" */
+    const char *p = s_line_buf + 2;   /* è·³è¿‡ "id" */
 
     while (*p == ' ' || *p == '\t')
     {
@@ -224,7 +230,7 @@ static void _parse_set_id(void)
 }
 
 /**
- * @brief ÔëÉùµ×µ÷ÊÔ¼à²âÍÆ½øÒ»²½£¨Cmd ÈÎÎñÃ¿ 10ms µ÷ÓÃ£©
+ * @brief å™ªå£°åº•è°ƒè¯•ç›‘æµ‹æ¨è¿›ä¸€æ­¥ï¼ˆCmd ä»»åŠ¡æ¯ 10ms è°ƒç”¨ï¼‰
  */
 static void _noise_monitor_run(uint32_t now_tick)
 {
@@ -241,11 +247,11 @@ static void _noise_monitor_run(uint32_t now_tick)
         {
             return;
         }
-        /* ²ÉÑùÌõ¼ş£ºLINKED Ì¬ + µ÷ÖÆÆ÷¿ÕÏĞ£¨²»ÓëÊÕ·¢ÒµÎñ³åÍ»£© */
+        /* é‡‡æ ·æ¡ä»¶ï¼šLINKED æ€ + è°ƒåˆ¶å™¨ç©ºé—²ï¼ˆä¸ä¸æ”¶å‘ä¸šåŠ¡å†²çªï¼‰ */
         if ((app_node_fsm_get_state() != NODE_LINKED)
             || (bsw_bfsk_mod_get_state() != BSW_BFSK_MOD_IDLE))
         {
-            s_noise_next_tick = now_tick + 100U;   /* Ìõ¼ş²»Âú×ã£¬ÉÔºóÖØÊÔ */
+            s_noise_next_tick = now_tick + 100U;   /* æ¡ä»¶ä¸æ»¡è¶³ï¼Œç¨åé‡è¯• */
             return;
         }
         bsw_adc_ringbuf_enable();
@@ -263,8 +269,8 @@ static void _noise_monitor_run(uint32_t now_tick)
 
         if (bsw_bfsk_mod_get_state() != BSW_BFSK_MOD_IDLE)
         {
-            /* ÒµÎñ·¢ËÍÒÑÆô¶¯£ºLISTEN Ì¬ ADC ¹éµ÷ÖÆÆ÷ËùÓĞ£¨Æä½ø WARMUP
-             * Ê±»á×ÔĞĞ¹Ø±Õ£©£¬ÆäÓà½×¶ÎÒÑ¹Ø¡£´Ë´¦²»¶¯ ADC£¬·ÅÆú±¾ÂÖ´òÓ¡ */
+            /* ä¸šåŠ¡å‘é€å·²å¯åŠ¨ï¼šLISTEN æ€ ADC å½’è°ƒåˆ¶å™¨æ‰€æœ‰ï¼ˆå…¶è¿› WARMUP
+             * æ—¶ä¼šè‡ªè¡Œå…³é—­ï¼‰ï¼Œå…¶ä½™é˜¶æ®µå·²å…³ã€‚æ­¤å¤„ä¸åŠ¨ ADCï¼Œæ”¾å¼ƒæœ¬è½®æ‰“å° */
             s_noise_phase = NOISE_MON_IDLE;
             s_noise_next_tick = now_tick + NOISE_MON_INTERVAL_MS;
             return;
@@ -291,8 +297,8 @@ static void _noise_monitor_run(uint32_t now_tick)
 }
 
 /**
- * @brief ½âÎöÒ»ÌõÍêÕûÃüÁîĞĞ
- * @param now_tick µ±Ç°Ê±¿Ì£¨ms£©
+ * @brief è§£æä¸€æ¡å®Œæ•´å‘½ä»¤è¡Œ
+ * @param now_tick å½“å‰æ—¶åˆ»ï¼ˆmsï¼‰
  */
 static void _parse_line(uint32_t now_tick)
 {
@@ -302,13 +308,13 @@ static void _parse_line(uint32_t now_tick)
     {
     case 'i':
     case 'I':
-        /* ±¾»úµØÖ·ÉèÖÃ£ºËùÓĞ½Úµã£¨¾®ÉÏ/ÖĞ¼Ì/¾®ÏÂ£©ÏÖ³¡¾ù¿ÉÓÃ */
+        /* æœ¬æœºåœ°å€è®¾ç½®ï¼šæ‰€æœ‰èŠ‚ç‚¹ï¼ˆäº•ä¸Š/ä¸­ç»§/äº•ä¸‹ï¼‰ç°åœºå‡å¯ç”¨ */
         _parse_set_id();
         break;
 
     case 'v':
     case 'V':
-        /* °æ±¾ºÅÈ«½ÚµãÒ»ÖÂ£¬²»ÏÂ·¢²éÑ¯Ö¡£¬Ö±½Ó»ØÏÔ±¾»ú¹Ì¼ş°æ±¾ */
+        /* ç‰ˆæœ¬å·å…¨èŠ‚ç‚¹ä¸€è‡´ï¼Œä¸ä¸‹å‘æŸ¥è¯¢å¸§ï¼Œç›´æ¥å›æ˜¾æœ¬æœºå›ºä»¶ç‰ˆæœ¬ */
         {
             const bsw_version_info_t *p_ver = bsw_version_get_info();
             bsw_log("VERSION src=%u sw=%u hw=%u\r\n",
@@ -324,7 +330,7 @@ static void _parse_line(uint32_t now_tick)
     case 'B':
     case 'f':
     case 'F':
-        /* ²éÑ¯ÃüÁî½ö¾®ÉÏ½Úµã¿ÉÓÃ */
+        /* æŸ¥è¯¢å‘½ä»¤ä»…äº•ä¸ŠèŠ‚ç‚¹å¯ç”¨ */
         if (app_node_fsm_get_role() != NODE_ROLE_SURFACE)
         {
             bsw_log("ERR query cmd only for surface node\r\n");
@@ -346,7 +352,7 @@ static void _parse_line(uint32_t now_tick)
 
     case 's':
     case 'S':
-        /* É¨ÆµÃüÁî½ö¾®ÉÏ½Úµã¿ÉÓÃ£ºÖ¸¶¨Ä¿±ê½Úµã½øÈëÉ¨Æµ£¨ÖĞĞÄ»¯É¨ÆµÎ¨Ò»Èë¿Ú£© */
+        /* æ‰«é¢‘å‘½ä»¤ä»…äº•ä¸ŠèŠ‚ç‚¹å¯ç”¨ï¼šæŒ‡å®šç›®æ ‡èŠ‚ç‚¹è¿›å…¥æ‰«é¢‘ï¼ˆä¸­å¿ƒåŒ–æ‰«é¢‘å”¯ä¸€å…¥å£ï¼‰ */
         if (app_node_fsm_get_role() != NODE_ROLE_SURFACE)
         {
             bsw_log("ERR scan cmd only for surface node\r\n");
@@ -357,7 +363,7 @@ static void _parse_line(uint32_t now_tick)
 
     case 'n':
     case 'N':
-        /* ÔëÉùµ×µ÷ÊÔ¼à²â¿ª¹Ø£º½ö¾®ÉÏ½Úµã¿ÉÓÃ£¨Ö»ÓĞ¾®ÉÏ½Ó´®¿Ú¿ØÖÆÌ¨£© */
+        /* å™ªå£°åº•è°ƒè¯•ç›‘æµ‹å¼€å…³ï¼šä»…äº•ä¸ŠèŠ‚ç‚¹å¯ç”¨ï¼ˆåªæœ‰äº•ä¸Šæ¥ä¸²å£æ§åˆ¶å°ï¼‰ */
         if (app_node_fsm_get_role() != NODE_ROLE_SURFACE)
         {
             bsw_log("ERR noise cmd only for surface node\r\n");
@@ -367,12 +373,12 @@ static void _parse_line(uint32_t now_tick)
         if (s_noise_mon_on)
         {
             s_noise_phase = NOISE_MON_IDLE;
-            s_noise_next_tick = now_tick;   /* Á¢¼´¿ªÊ¼µÚÒ»ÂÖ */
+            s_noise_next_tick = now_tick;   /* ç«‹å³å¼€å§‹ç¬¬ä¸€è½® */
             bsw_log("NOISE monitor ON (interval 1000ms)\r\n");
         }
         else
         {
-            /* ¹Ø±ÕÊ±ÈôÕı½èÓÃ ADC ²ÉÑùÇÒµ÷ÖÆÆ÷¿ÕÏĞ£¬¹é»¹ ADC */
+            /* å…³é—­æ—¶è‹¥æ­£å€Ÿç”¨ ADC é‡‡æ ·ä¸”è°ƒåˆ¶å™¨ç©ºé—²ï¼Œå½’è¿˜ ADC */
             if ((s_noise_phase == NOISE_MON_SAMPLING)
                 && (bsw_bfsk_mod_get_state() == BSW_BFSK_MOD_IDLE))
             {
@@ -385,8 +391,26 @@ static void _parse_line(uint32_t now_tick)
 
     case 'h':
     case 'H':
+        /* å¿ƒè·³å·¡æ£€ï¼šh [ç›®æ ‡]ï¼›ç¼ºçœç›®æ ‡ = å·²çŸ¥æœ€æ·±å­˜æ´»èŠ‚ç‚¹ï¼ˆRESPOND/ALARM å­¦åˆ°ï¼‰ */
+        if (app_node_fsm_get_role() != NODE_ROLE_SURFACE)
+        {
+            bsw_log("ERR heartbeat cmd only for surface node\r\n");
+            break;
+        }
+        {
+            uint8_t target = _parse_target_arg(s_line_buf + 1);
+            if (target == BSW_NODE_ADDR_UNKNOWN)
+            {
+                target = (s_max_seen_addr != 0U)
+                         ? s_max_seen_addr
+                         : bsw_node_id_get_downstream();
+            }
+            _send_query(PROTO_QUERY_HEARTBEAT, target, now_tick);
+        }
+        break;
+
     case '?':
-        bsw_log("CMD: v=local ver t|b|f|s[ <node 0..14>] id=<0..14> n=noise mon h=help\r\n");
+        bsw_log("CMD: v=local ver t|b|f|s|h[ <node 0..14>] id=<0..14> n=noise mon ?=help\r\n");
         break;
 
     default:
@@ -396,19 +420,19 @@ static void _parse_line(uint32_t now_tick)
 }
 
 /**
- * @brief ¸ñÊ½»¯²¢»ØÏÔÒ»Ìõ RESPOND »Ø¸´Ö¡
- * @param p_frame ÊÕµ½µÄÖ¡
+ * @brief æ ¼å¼åŒ–å¹¶å›æ˜¾ä¸€æ¡ RESPOND å›å¤å¸§
+ * @param p_frame æ”¶åˆ°çš„å¸§
  *
  * @details
- * RESPOND Ö¡ÔØºÉÊ××Ö½ÚÎªÕæÊµÀ´Ô´½Úµã£¨¶Ëµ½¶Ë£¬ÖĞ¼ÌÍ¸´«²»¸ÄĞ´£©£¬
- * ÆäºóÎªÒµÎñÊı¾İ£º
+ * RESPOND å¸§è½½è·é¦–å­—èŠ‚ä¸ºçœŸå®æ¥æºèŠ‚ç‚¹ï¼ˆç«¯åˆ°ç«¯ï¼Œä¸­ç»§é€ä¼ ä¸æ”¹å†™ï¼‰ï¼Œ
+ * å…¶åä¸ºä¸šåŠ¡æ•°æ®ï¼š
  *   TEMP_PRESS: [source(1)][temp_centi_c(2)][pressure_kpa(2)]
  *   BATTERY   : [source(1)][batt_pct(1)]
  *   FREQ      : [source(1)][up_f0(2)][up_f1(2)][dn_f0(2)][dn_f1(2)]
  */
 static void _print_query_response(const proto_frame_t *p_frame)
 {
-    uint8_t src = p_frame->payload[0];   /* ÕæÊµÀ´Ô´½Úµã */
+    uint8_t src = p_frame->payload[0];   /* çœŸå®æ¥æºèŠ‚ç‚¹ */
 
     switch (p_frame->type_info.msg_num)
     {
@@ -449,6 +473,11 @@ static void _print_query_response(const proto_frame_t *p_frame)
         }
         break;
 
+    case PROTO_RESPOND_HEARTBEAT:
+        /* å…¨é“¾è·¯é€šç•…ï¼šå¿ƒè·³ç›®æ ‡èŠ‚ç‚¹çš„å›æ‰§é€è·³åˆ°è¾¾äº•ä¸Š */
+        bsw_log("HEARTBEAT OK src=%u full link alive\r\n", (unsigned)src);
+        break;
+
     default:
         bsw_log("RESPOND msg=%u\r\n", (unsigned)p_frame->type_info.msg_num);
         break;
@@ -456,7 +485,7 @@ static void _print_query_response(const proto_frame_t *p_frame)
 }
 
 /* ============================================================================ */
-/* ¹«¿ª API ÊµÏÖ                                                                 */
+/* å…¬å¼€ API å®ç°                                                                 */
 /* ============================================================================ */
 
 void app_remote_cmd_init(void)
@@ -485,10 +514,10 @@ void app_remote_cmd_run(uint32_t now_tick)
         {
             s_line_buf[s_line_len++] = (char)b;
         }
-        /* ÃüÁîĞĞ³¬ÏŞ£º¶ªÆúºóĞø×Ö½Ú£¬µÈ´ı»»ĞĞ */
+        /* å‘½ä»¤è¡Œè¶…é™ï¼šä¸¢å¼ƒåç»­å­—èŠ‚ï¼Œç­‰å¾…æ¢è¡Œ */
     }
 
-    /* ÔëÉùµ×µ÷ÊÔ¼à²âÍÆ½ø£¨ÓëÃüÁî½âÎö¹²ÓÃ 10ms ½ÚÅÄ£© */
+    /* å™ªå£°åº•è°ƒè¯•ç›‘æµ‹æ¨è¿›ï¼ˆä¸å‘½ä»¤è§£æå…±ç”¨ 10ms èŠ‚æ‹ï¼‰ */
     _noise_monitor_run(now_tick);
 }
 
@@ -503,16 +532,45 @@ void app_remote_cmd_on_frame(const proto_frame_t *p_frame)
     {
     case PROTO_TYPE_RESPOND:
         _print_query_response(p_frame);
+
+        /* åˆ·æ–°å·²çŸ¥æœ€æ·±å­˜æ´»èŠ‚ç‚¹ï¼ˆç«¯åˆ°ç«¯æ¥æºï¼‰ï¼Œä¾›å¿ƒè·³ç¼ºçœç›®æ ‡ä½¿ç”¨ */
+        if ((p_frame->payload_len > 0U)
+            && (p_frame->payload[0] > s_max_seen_addr))
+        {
+            s_max_seen_addr = p_frame->payload[0];
+        }
         break;
 
     case PROTO_TYPE_ALARM:
         if ((p_frame->type_info.msg_num == PROTO_ALARM_LINK_FAIL)
             && (p_frame->payload_len >= PROTO_ALARM_LINK_FAIL_PAYLOAD_SIZE))
         {
-            /* Á´Â·Ê§°Ü¸æ¾¯£ºÔØºÉ 1 ×Ö½Ú´ò°ü¶ÏµãÎ»ÖÃ (ÉÏ±¨½Úµã<<4)|ÆäÏÂ¼¶ */
+            /* é“¾è·¯å¤±è´¥å‘Šè­¦ï¼šè½½è· 1 å­—èŠ‚æ‰“åŒ…æ–­ç‚¹ä½ç½® (ä¸ŠæŠ¥èŠ‚ç‚¹<<4)|å…¶ä¸‹çº§ */
+            uint8_t node_addr = (uint8_t)((p_frame->payload[0] >> 4) & PROTO_ADDR_NIBBLE_MASK);
+            uint8_t dn_addr   = (uint8_t)(p_frame->payload[0] & PROTO_ADDR_NIBBLE_MASK);
             bsw_log("LINK FAIL between node %u and %u\r\n",
-                    (unsigned)((p_frame->payload[0] >> 4) & PROTO_ADDR_NIBBLE_MASK),
-                    (unsigned)(p_frame->payload[0] & PROTO_ADDR_NIBBLE_MASK));
+                    (unsigned)node_addr, (unsigned)dn_addr);
+
+            /* ä¸ŠæŠ¥èŠ‚ç‚¹å¿…ç„¶å­˜æ´»ï¼šåˆ·æ–°å·²çŸ¥æœ€æ·±å­˜æ´»èŠ‚ç‚¹ */
+            if (node_addr > s_max_seen_addr)
+            {
+                s_max_seen_addr = node_addr;
+            }
+        }
+        else if ((p_frame->type_info.msg_num == PROTO_ALARM_LINK_RESTORE)
+                 && (p_frame->payload_len >= PROTO_ALARM_LINK_RESTORE_PAYLOAD_SIZE))
+        {
+            /* é“¾è·¯æ¢å¤å‘Šè­¦ï¼šæ›¾æŠ¥æ­»çš„ä¸‹æ¸¸é‡æ–°å»ºé“¾ (é‡å»ºèŠ‚ç‚¹<<4)|å…¶ä¸‹æ¸¸ */
+            uint8_t node_addr = (uint8_t)((p_frame->payload[0] >> 4) & PROTO_ADDR_NIBBLE_MASK);
+            uint8_t dn_addr   = (uint8_t)(p_frame->payload[0] & PROTO_ADDR_NIBBLE_MASK);
+            bsw_log("LINK RESTORE between node %u and %u\r\n",
+                    (unsigned)node_addr, (unsigned)dn_addr);
+
+            /* æ–­é“¾é‡å»ºï¼šä¸‹æ¸¸èŠ‚ç‚¹æ¢å¤å­˜æ´»ï¼Œåˆ·æ–°å·²çŸ¥æœ€æ·±å­˜æ´»èŠ‚ç‚¹ */
+            if (dn_addr > s_max_seen_addr)
+            {
+                s_max_seen_addr = dn_addr;
+            }
         }
         break;
 

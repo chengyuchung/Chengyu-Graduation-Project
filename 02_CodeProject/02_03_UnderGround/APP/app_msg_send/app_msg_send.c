@@ -1,137 +1,85 @@
 /**
  * @file    app_msg_send.c
- * @brief   ÏûÏ¢·¢ËÍÄ£¿éÊµÏÖ - ¹ÜÀí·¢ËÍ»º³åÓëĞÄÌøÈ·ÈÏÖÆÍ¶µİ±£ÕÏ
+ * @brief   æ¶ˆæ¯å‘é€æ¨¡å— - å³å‘å³å¿˜çš„å•å¸§æš‚å­˜å‘é€
  *
- * ÊµÏÖËµÃ÷£º
- * - Ê¹ÓÃµ¥¸ö»º³åÇø´æ´¢´ı·¢ËÍÖ¡
- * - ¼ÇÂ¼·¢ËÍÊ±¼ä´Á¡¢³¬Ê±Ê±¼äÓëÈ·ÈÏ½×¶Î
- * - ÖÜÆÚ¼ì²â³¬Ê±£¬ÍÆ½øÈ·ÈÏÁ÷³Ì
- * - ÊÕµ½ ACK/NACK/ALIVE Ê±¸üĞÂ×´Ì¬
- *
- * È·ÈÏÁ÷³Ì£¨ÎŞÃ¤ÖØ´«£©£º
- *   ¿ÕÏĞ£¨is_waiting_ack=false£©
- *       ¡ı app_msg_send_frame() + pump ÎïÀí·¢³ö
- *   µÈ ACK£¨phase=WAIT_ACK£©
- *       ¡ı ÊÕµ½ ACK ¡ú ¿ÕÏĞ£¨³É¹¦£©
- *       ¡ı ÊÕµ½ NACK ¡ú ¿ÕÏĞ£¨ÊÂÎñ¶ªÆú£¬Á´Â·»î×Å£©
- *       ¡ı ³¬Ê± ¡ú ·¢ ASK_HEARTBEAT Ì½²â
- *   µÈ ALIVE£¨phase=WAIT_ALIVE£©
- *       ¡ı ÊÕµ½ ALIVE ¡ú ÖØ·¢ÒµÎñÖ¡Ò»´Î£¨phase=WAIT_ACK_FINAL£©
- *       ¡ı ³¬Ê± ¡ú È·ÈÏ¶ÏÁ´£¬ÉÏ±¨ ALARM_LINK_FAIL ¡ú ¿ÕÏĞ
- *   µÈ×îÖÕ ACK£¨phase=WAIT_ACK_FINAL£©
- *       ¡ı ÊÕµ½ ACK ¡ú ¿ÕÏĞ£¨³É¹¦£©
- *       ¡ı ³¬Ê± / NACK ¡ú ÉÏ±¨ ALARM_LINK_FAIL ¡ú ¿ÕÏĞ
+ * è®¾è®¡è¦ç‚¹ï¼š
+ * - å•å¸§æš‚å­˜ç¼“å†²ï¼šapp_msg_send_frame() åªæ‰“åŒ…æš‚å­˜ï¼›
+ *   app_msg_send_pump() åœ¨è°ƒåˆ¶å™¨ IDLE æ—¶æ‰§è¡Œç‰©ç†å‘é€ã€‚
+ * - æ— é“¾è·¯å±‚ ACK/NACK/é‡ä¼ ï¼šä¸šåŠ¡å¸§å³å‘å³å¿˜ï¼ˆfire-and-forgetï¼‰ã€‚
+ *   ç«¯åˆ°ç«¯ç›‘ç£ç”±äº•ä¸Šä¸»æœºé€šè¿‡ QUERY_HEARTBEAT / RESPOND_HEARTBEAT
+ *   ä»¥åŠé€è·³ä¸‹æ¸¸å­˜æ´»å®šæ—¶å™¨ï¼ˆALARM_LINK_FAIL / ALARM_LINK_RESTOREï¼‰å®Œæˆã€‚
+ * - app_msg_send_ack() ä¿ç•™ä¸ºæ¡æ‰‹å›å¤ï¼ˆä»… ASK_FREQ_PAIRï¼‰çš„ç›´å‘é€šé“ï¼Œ
+ *   ç»•è¿‡æš‚å­˜ç¼“å†²ã€‚
+ * - hold/permit åœ¨ NODE_SCAN æœŸé—´å†»ç»“æ³µå‘ï¼ˆé‡å»ºé“¾è·¯åæ¢å¤ï¼Œ
+ *   æš‚å­˜å¸§ä¿ç•™å®ç°æ–­ç‚¹ç»­ä¼ ï¼‰ã€‚
  */
 
 #include "app_msg_send.h"
 #include "bsw_proto.h"
 #include "bsw_bfsk_mod.h"
-#include "app_msg_freq.h"   /* ÆµµãÎ¨Ò»È¨ÍşÔ´ + APP_MSG_FREQ_BIT_PERIOD_MS */
-#include "bsw_node_id.h"    /* ±¾»ú/ÉÏ¼¶µØÖ·£º¸æ¾¯Ñ°Ö· */
-#include "bsw_log.h"        /* ¸æ¾¯ÎŞÂ·ÓÉÊ±µÄ¶µµ×ÈÕÖ¾ */
+#include "app_msg_freq.h"   /* é¢‘ç‚¹æƒå¨ + APP_MSG_FREQ_BIT_PERIOD_MS */
+#include "bsw_node_id.h"    /* æœ¬æœº/ä¸Šæ¸¸åœ°å€ï¼šå‘Šè­¦è·¯ç”± */
 #include <string.h>
 
-/* ========== Ë½ÓĞÀàĞÍ¶¨Òå ========== */
+/* ========== å†…éƒ¨ç±»å‹ ========== */
 
 /**
- * @brief ·¢ËÍÈ·ÈÏ½×¶Î£¨ÎŞÃ¤ÖØ´«£¬ĞÄÌøÈ·ÈÏÖÆ£©
- */
-typedef enum
-{
-    TX_PHASE_WAIT_ACK = 0,      /* Ê×·¢£¬µÈ ACK£»³¬Ê± ¡ú ·¢ĞÄÌøÌ½²â */
-    TX_PHASE_WAIT_ALIVE,        /* ÒÑ·¢ĞÄÌøÌ½²â£¬µÈ ALIVE£»³¬Ê± ¡ú ÉÏ±¨Á´Â·¹ÊÕÏ */
-    TX_PHASE_WAIT_ACK_FINAL     /* ALIVE ºóÒÑÖØ·¢Ò»´ÎÒµÎñÖ¡£»³¬Ê±/NACK ¡ú ÉÏ±¨Á´Â·¹ÊÕÏ */
-} tx_phase_t;
-
-/**
- * @brief ·¢ËÍ»º³åÇø×´Ì¬½á¹¹Ìå
- * @rationale: ¼¯ÖĞ¹ÜÀí·¢ËÍ×´Ì¬ºÍ´ò°üµÄ×Ö½ÚÁ÷£¬±ãÓÚÎ¬»¤ºÍÀ©Õ¹
+ * @brief å‘é€æš‚å­˜ç¼“å†²
+ * @rationale å•å¸§ä¸²è¡Œï¼šä»»æ„æ—¶åˆ»è‡³å¤šä¸€å¸§æš‚å­˜
  */
 typedef struct
 {
-    uint8_t packed_buf[PROTO_FRAME_MAX];    /* ´ò°üºóµÄ×Ö½ÚÁ÷£¨ÖØ·¢Ê±Ö±½ÓÓÃ£© */
-    uint16_t packed_len;                    /* ´ò°üºóµÄ×Ö½ÚÊı */
-    tx_phase_t phase;                       /* µ±Ç°È·ÈÏ½×¶Î */
-    bool alive_received;                    /* WAIT_ALIVE ÆÚÊÕµ½ ALIVE£¨ÓÉ tick Ïû·ÑºóÖØ·¢£© */
-    uint8_t nack_count;                     /* ÒÑÊÕ NACK ´ÎÊı£¨·â¶¥ 2 ´Î£¬µ½´ïºó²»ÔÙÖØ´«£© */
-    bool nack_retransmit_pending;           /* NACK ´¥·¢µÄÖØ·¢´ıÖ´ĞĞ£¨ÓÉ tick Í³Ò»Ö´ĞĞ£© */
-    uint32_t last_send_time_ms;             /* µ±Ç°½×¶Î¼ÆÊ±Æğµã£¨0 = ²¨ĞÎ»¹Ã»·¢Íê£© */
-    uint32_t timeout_ms;                    /* ³¬Ê±Ê±¼ä */
-    bool is_waiting_ack;                    /* ÊÇ·ñÓĞÖ¡ÔÚÈ·ÈÏÁ÷³ÌÖĞ */
-    bool is_staged;                         /* ÊÇ·ñÒÑ´ò°üÔİ´æ£¨ÉĞÎ´ÎïÀí·¢³ö£© */
+    uint8_t packed_buf[PROTO_FRAME_MAX];    /* æ‰“åŒ…åå­—èŠ‚æµ */
+    uint16_t packed_len;                    /* æ‰“åŒ…åå­—èŠ‚æ•° */
+    bool is_staged;                         /* å·²æš‚å­˜ï¼Œå°šæœªç‰©ç†å‘å‡º */
 } TxPendingBuffer_t;
 
-/* ========== Ä£¿é¼¶¾²Ì¬±äÁ¿ ========== */
+/* ========== æ¨¡å—çŠ¶æ€ ========== */
 
-/**
- * @brief ·¢ËÍ»º³åÇø
- * @rationale: ĞèÒªÔÚº¯Êıµ÷ÓÃ¼ä³Ö¾Ã»¯£¬±ØĞëÊÇ¾²Ì¬
- * @thread-safe: ½ö´ÓÖ÷ÈÎÎñ·ÃÎÊ£¬ÎŞÖĞ¶Ï»ò¶àÈÎÎñ¾ºÕù
- */
+/** æš‚å­˜ç¼“å†²ï¼ˆä»…ä¸»ä»»åŠ¡ä½¿ç”¨ï¼Œæ—  ISR / å¤šä»»åŠ¡è®¿é—®ï¼‰ */
 static TxPendingBuffer_t s_tx_buffer = {0};
 
-/**
- * @brief Ä£¿é³õÊ¼»¯±êÖ¾
- * @rationale: ·ÀÖ¹Î´³õÊ¼»¯Ê±Ê¹ÓÃÄ£¿é
- */
+/** æ¨¡å—åˆå§‹åŒ–æ ‡å¿— */
 static bool s_is_initialized = false;
 
 /**
- * @brief ·¢ËÍ¶³½á±êÖ¾
- * @details true Ê± pump / tick Í£Ö¹Ò»ÇĞÎïÀí·¢ËÍÓëÖØ´«£¬µ«»º³å±£Áô£¨¶ÏµãĞø´«£©£»
- *          app_msg_send_ack() ¼´Ê±Í¨µÀ²»ÊÜÓ°Ïì¡£
- *          NODE_SCAN µÈ×´Ì¬ÖÃÎ»£¬NODE_LINKED ½â³ı¡£
+ * å‘é€å†»ç»“æ ‡å¿—ï¼š
+ * true = æ³µå‘åœæ­¢ç‰©ç†å‘é€ï¼Œä½†æš‚å­˜å¸§ä¿ç•™ï¼ˆæ–­ç‚¹ç»­ä¼ ï¼‰ï¼›
+ * è¿›å…¥ NODE_SCAN æ—¶ç½®ä½ï¼Œå›åˆ° NODE_LINKED æ—¶æ¸…é™¤ã€‚
+ * ç›´å‘é€šé“ app_msg_send_ack()ï¼ˆæ¡æ‰‹å¸§ï¼‰æœ‰æ„ä¸å—å†»ç»“é—¨æ§ã€‚
  */
 static bool s_tx_held = false;
 
-/* ========== Ë½ÓĞº¯Êı ========== */
+/* ========== å†…éƒ¨è¾…åŠ© ========== */
 
 /**
- * @brief Çå¿Õ·¢ËÍ»º³åÇø
- * @return void
- *
- * @details
- * ÎªÊ²Ã´£º½«»º³åÇø»Ö¸´µ½³õÊ¼¿ÕÏĞ×´Ì¬
- * ºÎÊ±µ÷ÓÃ£º
- * - ³õÊ¼»¯Ê±
- * - ÊÕµ½ ACK ºó
- * - ÖØ´«³¬Ê±ºó
+ * @brief å¤ä½æš‚å­˜ç¼“å†²è‡³ç©ºé—²çŠ¶æ€
  */
 static void msg_send_clear_buffer(void)
 {
-    s_tx_buffer.is_waiting_ack = false;
     s_tx_buffer.is_staged = false;
-    s_tx_buffer.phase = TX_PHASE_WAIT_ACK;
-    s_tx_buffer.alive_received = false;
-    s_tx_buffer.nack_count = 0;
-    s_tx_buffer.nack_retransmit_pending = false;
-    s_tx_buffer.last_send_time_ms = 0;
-    s_tx_buffer.timeout_ms = 0;
     s_tx_buffer.packed_len = 0;
-    
-    /* ÎªÊ²Ã´£ºÇå³ı»º³åÇøÊı¾İ£¬·ÀÖ¹ÎóÓÃ¾ÉÊı¾İ */
+
+    /* æ“¦é™¤ç¼“å†²å†…å®¹ï¼Œé˜²æ­¢è¿‡æœŸæ•°æ®è¢«è¯¯ç”¨ */
     memset(s_tx_buffer.packed_buf, 0, sizeof(s_tx_buffer.packed_buf));
 }
 
 /**
- * @brief ×°ÔØ·¢ËÍ·½ÏòÆµµãµ½µ÷ÖÆÆ÷
- * @return msg_send_ret_t - MSG_SEND_OK ±íÊ¾×°ÔØ³É¹¦
+ * @brief æŠŠå½“å‰å‘é€æ–¹å‘çš„é¢‘å¯¹åŠ è½½è¿›è°ƒåˆ¶å™¨
+ * @return æˆåŠŸè¿”å› MSG_SEND_OK
  *
  * @details
- * ÎªÊ²Ã´Ã¿´Î·¢ËÍÇ°¶¼±ØĞë×°ÔØ£º
- * 1. bsw_bfsk_mod_send() Ö»Ğ£Ñé data/len ºÍµ÷ÖÆÆ÷×´Ì¬£¬²»Ğ£Ñé bit_period_ms¡£
- *    Èô´ÓÎ´µ÷ÓÃ¹ı set_freq£¬ÂëÔªÖÜÆÚÎª 0£¬ÕûÖ¡»áÔÚÒ»¸ö tick ÄÚË²¼ä·¢Íê£¬
- *    ¿ÕÖĞ²¨ĞÎÍêÈ«´íÎó£¬¶Ô¶ËÓÀÔ¶½â²»³öÀ´¡£
- * 2. ÆµµãÎ¨Ò»È¨ÍşÔ´ÊÇ app_msg_freq£»ÖĞ¼Ì½ÚµãµÄÉÏ/ÏÂĞĞÆµ¶Ô²»Í¬£¬
- *    ÇÒÊÕ/·¢·½ÏòÏà»¥¶ÀÁ¢£¨¿ÉÒÔÊÕÏÂĞĞ¡¢·¢ÉÏĞĞ£©£¬Ã¿´Î·¢ËÍÇ°°´
- *    ·¢ËÍ·½ÏòÖØĞÂ×°ÔØ£¬²Å²»»áÓÃ´íÆµ¶Ô¡£
+ * æ¯æ¬¡ç‰©ç†å‘é€å‰å¿…é¡»è°ƒç”¨ï¼š
+ * 1. bsw_bfsk_mod_send() ä¸æ ¡éªŒ bit_period_msï¼›è‹¥ä¸å…ˆ set_freqï¼Œ
+ *    ç¬¦å·å‘¨æœŸä¸º 0ï¼Œæ•´å¸§ä¼šç¬é—´å‘å®Œï¼Œäº§ç”Ÿåƒåœ¾æ³¢å½¢ã€‚
+ * 2. app_msg_freq æ˜¯å”¯ä¸€é¢‘ç‚¹æƒå¨ï¼›ä¸­ç»§èŠ‚ç‚¹ä¸Š/ä¸‹è¡Œé¢‘å¯¹ä¸åŒï¼Œ
+ *    æ•…æ¯æ¬¡å‘é€å‰æŒ‰å½“å‰å‘é€æ–¹å‘é‡æ–°åŠ è½½ã€‚
  */
 static msg_send_ret_t msg_send_load_freq(void)
 {
-    /* ·¢ËÍÓÃ·¢²àÆµ¶Ô */
     const app_freq_pair_t *p_freq = app_msg_freq_tx_pair();
 
-    /* ÆµµãÎ´Ëø¶¨£ºÎïÀí²ãÎŞÔØ²¨¿ÉÓÃ£¬Ö±½Ó¾ÜÉÜ·¢ËÍ */
+    /* é¢‘ç‚¹æœªé”å®šï¼šæ— è½½æ³¢å¯ç”¨ï¼Œæ‹’ç»å‘é€ */
     if (!app_msg_freq_is_locked(p_freq))
     {
         return MSG_SEND_ERR_MOD_FAIL;
@@ -147,118 +95,10 @@ static msg_send_ret_t msg_send_load_freq(void)
 static bsw_bfsk_mod_ret_t msg_send_mod_send_direct(const uint8_t *data, uint16_t len);
 
 /**
- * @brief ·¢ËÍĞÄÌøÌ½²âÖ¡£¨ASK_HEARTBEAT£¬¼´Ê±Í¨µÀ£©
- * @return msg_send_ret_t - MSG_SEND_OK ±íÊ¾Ì½²âÖ¡ÒÑ½»¸øµ÷ÖÆÆ÷
- *
- * @details
- * ÒµÎñÖ¡µÈ ACK ³¬Ê±ºó·¢ËÍ£¬ÓÃÓÚÇø·Ö"¶ÏÁ´"Óë"Ë²Ê±¶ªÖ¡"£º
- * Ä¿µÄµØÖ·Ö±½ÓÈ¡Ê§°ÜÖ¡´ò°ü»º³åµÄ ADDR ¸ß 4 Î»£¨DST£©£¬ÆµµãÑØÓÃ
- * µ±Ç°·¢ËÍ·½ÏòÆµ¶Ô£¨ĞÄÌøÓëÒµÎñÖ¡·¢ÍùÍ¬Ò»¶Ô¶Ë£©¡£
- */
-static msg_send_ret_t msg_send_heartbeat_probe(void)
-{
-    proto_frame_t hb;
-    hb.addr.dst = (uint8_t)((s_tx_buffer.packed_buf[1] >> 4) & PROTO_ADDR_NIBBLE_MASK);
-    hb.addr.src = bsw_node_id_get();
-    hb.type_info.type = PROTO_TYPE_ASK;
-    hb.type_info.msg_num = PROTO_ASK_HEARTBEAT;
-    hb.payload_len = 0;
-
-    uint8_t tx_buf[PROTO_FRAME_MAX];
-    uint32_t tx_len = 0;
-    if (proto_frame_pack(tx_buf, sizeof(tx_buf), &hb, &tx_len) != PROTO_ERR_OK)
-    {
-        return MSG_SEND_ERR_PARAM;
-    }
-
-    if (msg_send_load_freq() != MSG_SEND_OK)
-    {
-        return MSG_SEND_ERR_MOD_FAIL;
-    }
-
-    /* ĞÄÌøÌ½²âÊô¹ÊÕÏ»Ö¸´Á´Â·£¬ÈÆ¹ı·¢Ç°¼àÌı¾¡¿ì·¢³ö */
-    if (msg_send_mod_send_direct(tx_buf, (uint16_t)tx_len) != BSW_BFSK_MOD_OK)
-    {
-        return MSG_SEND_ERR_MOD_FAIL;
-    }
-
-    return MSG_SEND_OK;
-}
-
-/**
- * @brief ÉÏ±¨Á´Â·Ê§°Ü¸æ¾¯£¨ALARM_LINK_FAIL£©
- *
- * @details
- * ĞÄÌøÈ·ÈÏÊ§°Ü£¨»ò ALIVE ºóÖØ·¢ÈÔ³¬Ê±£©Ê±µ÷ÓÃ£º
- * - ½öµ±¶ÏµÄÊÇÏÂĞĞÁ´Â·ÇÒ±¾»úÓĞÉÏ¼¶Ê±²Å¿ÉÄÜ·¢³ö¸æ¾¯£»
- *   ÉÏĞĞ¶ÏÁÑÊ±ÉÏ±¨Í¨µÀ±¾ÉíÒÑ¶ªÊ§£¬Ö»Çå»º³å²¢´òÈÕÖ¾£¬
- *   ÉÏĞĞÊ§ÁªÓÉ app_link ¶ÏÁ´Á÷³Ì£¨×ª SCAN_LISTEN£©¶µµ×¡£
- * - ¸æ¾¯ÔØºÉ 1 ×Ö½Ú´ò°ü¶ÏµãÎ»ÖÃ£º(±¾»úµØÖ·<<4)|Ê§°ÜÖ¡Ä¿µÄµØÖ·£¨ÏÂ¼¶£©¡£
- * - ¸æ¾¯±¾Éí×ß app_msg_send_frame() ¿É¿¿·¢ËÍ£¨Ôİ´æ + µÈ ACK£©¡£
- */
-static void msg_send_report_link_fail(void)
-{
-    /* Ê§°ÜÖ¡µÄÄ¿µÄµØÖ· = ¶ÏÁÑÁ´Â·µÄ¶Ô¶Ë£¨ÏÂ¼¶£©£¬È¡´ò°ü»º³å ADDR ¸ß 4 Î» */
-    uint8_t dn_addr = (uint8_t)((s_tx_buffer.packed_buf[1] >> 4) & PROTO_ADDR_NIBBLE_MASK);
-
-    bool can_report = (app_msg_freq_get_tx_dir() == APP_FREQ_DIR_DOWNLINK)
-                      && bsw_node_id_has_upstream();
-
-    proto_frame_t alarm;
-    if (can_report)
-    {
-        alarm.addr.dst = bsw_node_id_get_upstream();
-        alarm.addr.src = bsw_node_id_get();
-        alarm.type_info.type = PROTO_TYPE_ALARM;
-        alarm.type_info.msg_num = PROTO_ALARM_LINK_FAIL;
-        alarm.payload[0] = (uint8_t)((uint8_t)(bsw_node_id_get() << 4)
-                                     | (dn_addr & PROTO_ADDR_NIBBLE_MASK));
-        alarm.payload_len = PROTO_ALARM_LINK_FAIL_PAYLOAD_SIZE;
-    }
-
-    /* Ê§°ÜÒµÎñÖ¡Ò»ÂÉÇå¿Õ£¨ÎŞÂÛÄÜ·ñÉÏ±¨£© */
-    msg_send_clear_buffer();
-
-    if (can_report)
-    {
-        /* »î¶¯Á´Â·ÇĞ»ØÉÏĞĞ£º¸æ¾¯ÏòÉÏ·¢£¬½Úµã»Øµ½"¶ÔÉÏ¼àÌı"³£Ì¬µÈÉ¨ÆµÃüÁî */
-        app_msg_freq_set_tx_dir(APP_FREQ_DIR_UPLINK);
-        (void)app_msg_send_frame(&alarm);
-    }
-    else
-    {
-        bsw_log("MSG_SEND: link fail, no report route\r\n");
-    }
-}
-
-msg_send_ret_t app_msg_send_report_downlink_fail(uint8_t down_addr)
-{
-    /* ÎŞÉÏ¼¶ÔòÎŞÉÏ±¨Â·ÓÉ£º¾²Ä¬·ÅÆú£¨¾®ÉÏ½Úµã²»½øÈëÍ¸´«À¹½Ø³¡¾°£© */
-    if (!bsw_node_id_has_upstream())
-    {
-        return MSG_SEND_ERR_PARAM;
-    }
-
-    proto_frame_t alarm;
-    alarm.addr.dst = bsw_node_id_get_upstream();
-    alarm.addr.src = bsw_node_id_get();
-    alarm.type_info.type = PROTO_TYPE_ALARM;
-    alarm.type_info.msg_num = PROTO_ALARM_LINK_FAIL;
-    alarm.payload[0] = (uint8_t)((uint8_t)(bsw_node_id_get() << 4)
-                                 | (down_addr & PROTO_ADDR_NIBBLE_MASK));
-    alarm.payload_len = PROTO_ALARM_LINK_FAIL_PAYLOAD_SIZE;
-
-    /* ¸æ¾¯ÏòÉÏ·¢£º·¢ËÍ·½Ïò¹Ì¶¨ÇĞ»ØÉÏĞĞ£¬×ß¿É¿¿·¢ËÍ£¨Ôİ´æ + µÈ ACK£© */
-    app_msg_freq_set_tx_dir(APP_FREQ_DIR_UPLINK);
-    return app_msg_send_frame(&alarm);
-}
-
-/**
- * @brief ÈÆ¹ı·¢Ç°¼àÌıÖ±½Ó·¢ËÍ£¨Ó¦´ğ/ÖØ´«Àà·¢ËÍ×¨ÓÃ£©
- * @details ÕâÀà·¢ËÍÊ±¶Ô¶ËÕıÆş×Å 4s ³¬Ê±µÈ´ı£¨µÈ ACK / µÈÖØ´« / µÈ ALIVE ºóĞø£©£¬
- *          ¼àÌıµÈ´ı£¨×î»µ 500ms£©»á²ÏÊ³¶Ô¶Ë³¬Ê±ÓàÁ¿£»ÇÒ´Ë¿ÌÍøÂçÊÂÎñ´®ĞĞ£¬
- *          "×ÜÏßÃ¦"´ó¸ÅÂÊÊÇ¸ÕÊÕÍêµÄÖ¡µÄÎ²°Í£¬µÈ´ıÎŞÒâÒå¡£
- *          ²ÉÓÃ±£´æ/»Ö¸´Ä£Ê½£¬²»ÆÆ»µÉ¨Æµ/ÎÕÊÖ½×¶ÎµÄÄ£¿é¼¶¹Ø±Õ×´Ì¬¡£
+ * @brief ç»•è¿‡å‘é€å‰ç›‘å¬çš„ç›´å‘ï¼ˆä»…æ¡æ‰‹å›å¤ä½¿ç”¨ï¼‰
+ * @details æ¡æ‰‹æœŸé—´å¯¹ç«¯æ­£ä»¥ç´§å‡‘è¶…æ—¶ç­‰å¾…ï¼›ç›‘å¬ç­‰å¾…ï¼ˆæœ€å 500msï¼‰ä¼šåƒæ‰
+ *          å¯¹ç«¯çš„è¶…æ—¶ä½™é‡ã€‚ä¿å­˜/æ¢å¤æ¨¡å¼ä¿è¯æ¨¡å—çº§"ç¦ç”¨ç›‘å¬"çŠ¶æ€
+ *          ï¼ˆæ‰«é¢‘å„é˜¶æ®µä½¿ç”¨ï¼‰ä¸å—å½±å“ã€‚
  */
 static bsw_bfsk_mod_ret_t msg_send_mod_send_direct(const uint8_t *data, uint16_t len)
 {
@@ -271,11 +111,43 @@ static bsw_bfsk_mod_ret_t msg_send_mod_send_direct(const uint8_t *data, uint16_t
     return ret;
 }
 
-/* ========== ¹«¹² API ÊµÏÖ ========== */
+/**
+ * @brief ç»„è£…å¹¶æš‚å­˜é“¾è·¯æ•…éšœ/æ¢å¤å¯¹çš„ ALARM å¸§
+ * @param msg PROTO_ALARM_LINK_FAIL æˆ– PROTO_ALARM_LINK_RESTORE
+ * @param node_addr æ£€å‡ºæ•…éšœ/é‡å»ºé“¾è·¯çš„èŠ‚ç‚¹ï¼ˆè½½è·é«˜ 4 ä½ï¼‰
+ * @param down_addr å…¶ä¸‹æ¸¸é‚»å±…ï¼ˆè½½è·ä½ 4 ä½ï¼‰
+ * @return MSG_SEND_OK = å·²æš‚å­˜ï¼Œç”±æ³µå‘å‘å‡º
+ *
+ * @details æ— ä¸Šæ¸¸èŠ‚ç‚¹ = æ— ä¸ŠæŠ¥è·¯å¾„ï¼šé™é»˜ä¸¢å¼ƒï¼ˆäº•ä¸ŠèŠ‚ç‚¹ä¸ä¼šè¿›å…¥è¿™äº›è·¯å¾„ï¼‰ã€‚
+ *          å‘é€æ–¹å‘å¼ºåˆ¶åˆ‡ä¸ºä¸Šè¡Œã€‚
+ */
+static msg_send_ret_t msg_send_report_link_alarm(proto_alarm_msg_t msg,
+                                                 uint8_t node_addr,
+                                                 uint8_t down_addr)
+{
+    if (!bsw_node_id_has_upstream())
+    {
+        return MSG_SEND_ERR_PARAM;
+    }
+
+    proto_frame_t alarm;
+    alarm.addr.dst = bsw_node_id_get_upstream();
+    alarm.addr.src = bsw_node_id_get();
+    alarm.type_info.type = PROTO_TYPE_ALARM;
+    alarm.type_info.msg_num = (uint8_t)msg;
+    alarm.payload[0] = (uint8_t)(((uint8_t)(node_addr << 4) & (uint8_t)0xF0u)
+                                 | (down_addr & PROTO_ADDR_NIBBLE_MASK));
+    alarm.payload_len = PROTO_ALARM_LINK_FAIL_PAYLOAD_SIZE;
+
+    /* å‘Šè­¦å‘ä¸Šè¡Œæ–¹å‘å‘é€ */
+    app_msg_freq_set_tx_dir(APP_FREQ_DIR_UPLINK);
+    return app_msg_send_frame(&alarm);
+}
+
+/* ========== å¯¹å¤–æ¥å£ ========== */
 
 void app_msg_send_init(void)
 {
-    /* ÎªÊ²Ã´£º³õÊ¼»¯»º³åÇøºÍ±êÖ¾ */
     msg_send_clear_buffer();
     s_tx_held = false;
     s_is_initialized = true;
@@ -283,94 +155,83 @@ void app_msg_send_init(void)
 
 msg_send_ret_t app_msg_send_frame(const proto_frame_t *p_frame)
 {
-    /* ²ÎÊı¼ì²é */
     if (!s_is_initialized)
     {
         return MSG_SEND_ERR_NOT_INIT;
     }
-    
+
     if (p_frame == NULL)
     {
         return MSG_SEND_ERR_PARAM;
     }
-    
-    /* µ¥Ö¡´®ĞĞ£º»º³åÇø±»Ôİ´æÖ¡»òµÈ´ı ACK µÄÖ¡Õ¼ÓÃÊ±¾Ü¾øĞÂÖ¡ */
-    if (s_tx_buffer.is_waiting_ack || s_tx_buffer.is_staged)
+
+    /* å•å¸§ä¸²è¡Œï¼šå·²æœ‰æš‚å­˜å¸§å ç”¨ç¼“å†²æ—¶æ‹’ç»æ–°å¸§ */
+    if (s_tx_buffer.is_staged)
     {
         return MSG_SEND_ERR_BUSY;
     }
-    
-    /* ÎªÊ²Ã´£ºÖ»´ò°üÔİ´æ£¬²»Á¢¼´ÎïÀí·¢ËÍ¡£ÎïÀí·¢ËÍÓÉ app_msg_send_pump()
-     * ÔÚµ÷ÖÆÆ÷»Øµ½ IDLE ºóÖğÖ¡Ö´ĞĞ£¬±ÜÃâ±³¿¿±³¶àÖ¡£¨ACK + Êı¾İ/×ª·¢£©ÔÚÍ¬Ò»
-     * tick Á¬Ğø mod_send() ×²µ÷ÖÆÆ÷Ã¦£¨ERR_STATE£©¶ø¶ªÊ§ */
+
+    /* åªæ‰“åŒ…æš‚å­˜ï¼›ç‰©ç†å‘é€åœ¨ app_msg_send_pump() ä¸­å¾…è°ƒåˆ¶å™¨å›åˆ°
+     * IDLE åæ‰§è¡Œï¼ˆé¿å…èƒŒé èƒŒ mod_send å†²çªï¼‰ */
     proto_err_t pack_ret = proto_frame_pack(
         s_tx_buffer.packed_buf,
         sizeof(s_tx_buffer.packed_buf),
         p_frame,
         (uint32_t *)&s_tx_buffer.packed_len
     );
-    
+
     if (pack_ret != PROTO_ERR_OK)
     {
-        return MSG_SEND_ERR_PARAM;  /* ´ò°üÊ§°Ü */
+        return MSG_SEND_ERR_PARAM;  /* æ‰“åŒ…å¤±è´¥ */
     }
-    
-    /* ±ê¼ÇÎªÒÑÔİ´æ£¬µÈ´ı pump ·¢³ö */
+
     s_tx_buffer.is_staged = true;
-    s_tx_buffer.phase = TX_PHASE_WAIT_ACK;
-    s_tx_buffer.alive_received = false;
-    s_tx_buffer.nack_count = 0;
-    s_tx_buffer.nack_retransmit_pending = false;
-    s_tx_buffer.last_send_time_ms = 0;  /* ÓÉ pump ·¢³öÊ±Ğ´ÈëÊµ¼ÊÊ±¿Ì */
-    s_tx_buffer.timeout_ms = MSG_SEND_DEFAULT_TIMEOUT_MS;
-    
     return MSG_SEND_OK;
 }
 
 void app_msg_send_pump(uint32_t now_tick)
 {
+    (void)now_tick;
+
     if (!s_is_initialized)
     {
         return;
     }
-    
-    /* ¶³½áÆÚ£¨NODE_SCAN µÈ×´Ì¬£©²»×öÎïÀí·¢ËÍ£¬Ôİ´æÖ¡±£Áô¹©Ğø´« */
+
+    /* å†»ç»“ä¸­ï¼ˆNODE_SCAN ç­‰ï¼‰ï¼šä¸ç‰©ç†å‘é€ï¼Œæš‚å­˜å¸§ä¿ç•™å¾…æ¢å¤ */
     if (s_tx_held)
     {
         return;
     }
 
-    /* Ã»ÓĞÔİ´æÖ¡²»×öÊÂ */
     if (!s_tx_buffer.is_staged)
     {
         return;
     }
-    
-    /* µ÷ÖÆÆ÷»¹Ã¦£¨WARMUP/SENDING/COOLDOWN£©Ê±±£³ÖÔİ´æ£¬µÈ»Ø IDLE ÔÙÖğÖ¡·¢ */
+
+    /* è°ƒåˆ¶å™¨ä»å¿™ï¼ˆWARMUP/SENDING/COOLDOWNï¼‰ï¼šä¿ç•™æš‚å­˜ï¼Œç¨åé‡è¯• */
     if (bsw_bfsk_mod_get_state() != BSW_BFSK_MOD_IDLE)
     {
         return;
     }
-    
+
     if (msg_send_load_freq() != MSG_SEND_OK)
     {
-        return;  /* ÆµµãÎ´Ëø¶¨/×°ÔØÊ§°Ü£¬±£³ÖÔİ´æµÈÏÂÒ» tick ÖØÊÔ */
+        return;  /* é¢‘ç‚¹æœªé”å®šï¼šä¿ç•™æš‚å­˜ï¼Œä¸‹ä¸ªèŠ‚æ‹é‡è¯• */
     }
-    
+
     bsw_bfsk_mod_ret_t mod_ret = bsw_bfsk_mod_send(
         s_tx_buffer.packed_buf,
         s_tx_buffer.packed_len
     );
-    
+
     if (mod_ret != BSW_BFSK_MOD_OK)
     {
-        return;  /* µ÷ÖÆÆ÷¾Ü¾ø£¬±£³ÖÔİ´æµÈÏÂÒ» tick ÖØÊÔ */
+        return;  /* è°ƒåˆ¶å™¨æ‹’ç»ï¼šä¿ç•™æš‚å­˜ï¼Œä¸‹ä¸ªèŠ‚æ‹é‡è¯• */
     }
-    
-    /* ÒÑÎïÀí·¢³ö£ºÔİ´æ×ªµÈ´ı ACK */
-    s_tx_buffer.is_staged = false;
-    s_tx_buffer.is_waiting_ack = true;
-    s_tx_buffer.last_send_time_ms = 0;  /* ¼ÆÊ±ÆğµãÑÓºó£ºµÈµ÷ÖÆÆ÷·¢Íê»Ø IDLE ÔÙ¼Ç */
+
+    /* å³å‘å³å¿˜ï¼šè°ƒåˆ¶å™¨å·²æ‹·è´å­—èŠ‚ï¼ˆmemcpyï¼‰ï¼Œç¼“å†²å¯æ¸…ç©º */
+    msg_send_clear_buffer();
 }
 
 bool app_msg_send_has_pending(void)
@@ -379,7 +240,7 @@ bool app_msg_send_has_pending(void)
     {
         return false;
     }
-    
+
     return s_tx_buffer.is_staged;
 }
 
@@ -389,17 +250,15 @@ void app_msg_send_flush(void)
     {
         return;
     }
-    
-    /* ¶ªÆúÉĞÎ´·¢³öµÄÔİ´æÖ¡£¬±ÜÃâµ÷ÖÆÆ÷¶µµ×³¬Ê±/¸´Î»ºó²ĞÁô staged ±»Îó·¢ */
-    s_tx_buffer.is_staged = false;
-    s_tx_buffer.packed_len = 0;
-    memset(s_tx_buffer.packed_buf, 0, sizeof(s_tx_buffer.packed_buf));
+
+    /* ä¸¢å¼ƒæš‚å­˜å¸§ï¼ˆè°ƒåˆ¶å™¨å…œåº•è¶…æ—¶ / å¤ä½è·¯å¾„ä½¿ç”¨ï¼‰ */
+    msg_send_clear_buffer();
 }
 
 void app_msg_send_hold(void)
 {
-    /* ÎªÊ²Ã´£ºÖ»¶³½á pump / ÖØ´«Â·¾¶£¬»º³å±£Áô¹©¶ÏµãĞø´«£»
-     * app_msg_send_ack() ¼´Ê±Í¨µÀ£¨ÎÕÊÖÖ¡£©ÓĞÒâ²»ÃÅ½û£¬É¨ÆµÆÚÎÕÊÖÕÕ³£ */
+    /* ä»…å†»ç»“æ³µå‘ï¼›ç¼“å†²ä¿ç•™ä¾›æ–­ç‚¹ç»­ä¼ ã€‚
+     * app_msg_send_ack()ï¼ˆæ¡æ‰‹å¸§ï¼‰æœ‰æ„ç»•è¿‡è¯¥é—¨æ§ */
     s_tx_held = true;
 }
 
@@ -410,253 +269,62 @@ void app_msg_send_permit(void)
 
 msg_send_ret_t app_msg_send_ack(const proto_frame_t *p_frame)
 {
-    /* ²ÎÊı¼ì²é */
     if (!s_is_initialized)
     {
         return MSG_SEND_ERR_NOT_INIT;
     }
-    
+
     if (p_frame == NULL)
     {
         return MSG_SEND_ERR_PARAM;
     }
-    
-    /* ÎªÊ²Ã´£ºACK/NACK Ö¡²»ĞèÒªµÈ´ıºÍÖØ´«£¬Ö±½Ó´ò°ü·¢ËÍ */
+
+    /* æ¡æ‰‹å›å¤ï¼ˆASK_FREQ_PAIRï¼‰ï¼šæ‰“åŒ…åç«‹å³å‘å‡ºï¼Œä¸æš‚å­˜ */
     uint8_t tx_buf[PROTO_FRAME_MAX];
     uint32_t tx_len = 0;
-    
+
     proto_err_t pack_ret = proto_frame_pack(
         tx_buf,
         sizeof(tx_buf),
         p_frame,
         &tx_len
     );
-    
+
     if (pack_ret != PROTO_ERR_OK)
     {
         return MSG_SEND_ERR_PARAM;
     }
-    
-    /* ÎªÊ²Ã´£ºµ÷ÓÃµ÷ÖÆÆ÷·¢ËÍ£¬·¢Íê¼´×ß£¬²»±£´æµ½»º³åÇø */
-    /* ÎªÊ²Ã´£ºÏÈ×°ÔØÆµµã£¬ÔÙ·¢Íê¼´×ß£¬²»±£´æµ½»º³åÇø */
+
     if (msg_send_load_freq() != MSG_SEND_OK)
     {
         return MSG_SEND_ERR_MOD_FAIL;
     }
 
-    /* ACK/NACK/ALIVE µÈÓ¦´ğÖ¡£º¶Ô¶ËÕıÆş×Å³¬Ê±ÔÚµÈ£¬ÈÆ¹ı·¢Ç°¼àÌıÖ±½Ó·¢ */
+    /* æ¡æ‰‹å›å¤ï¼šå¯¹ç«¯æ­£ä»¥ç´§å‡‘è¶…æ—¶ç­‰å¾…ï¼Œç»•è¿‡å‘é€å‰ç›‘å¬ */
     bsw_bfsk_mod_ret_t mod_ret = msg_send_mod_send_direct(tx_buf, (uint16_t)tx_len);
-    
+
     if (mod_ret != BSW_BFSK_MOD_OK)
     {
         return MSG_SEND_ERR_MOD_FAIL;
     }
-    
+
     return MSG_SEND_OK;
 }
 
-void app_msg_send_notify_ack(void)
+msg_send_ret_t app_msg_send_report_downlink_fail(uint8_t down_addr)
 {
-    if (!s_is_initialized)
-    {
-        return;
-    }
-    
-    /* ÎªÊ²Ã´£ºÖ»ÓĞÔÚµÈ´ı ACK Ê±²Å´¦Àí */
-    if (!s_tx_buffer.is_waiting_ack)
-    {
-        return;
-    }
-    
-    /* Í£µÈÊ½µ¥Ö¡»º³å£ºÊÕµ½µÄ ACK ±ØÈ»¶ÔÓ¦µ±Ç°Ö¡£¬Ö±½ÓÇå¿Õ±íÊ¾³É¹¦ */
-    msg_send_clear_buffer();
+    return msg_send_report_link_alarm(PROTO_ALARM_LINK_FAIL,
+                                      bsw_node_id_get(), down_addr);
 }
 
-void app_msg_send_notify_nack(void)
+msg_send_ret_t app_msg_send_report_downlink_fail_pair(uint8_t node_addr,
+                                                      uint8_t down_addr)
 {
-    if (!s_is_initialized)
-    {
-        return;
-    }
-    
-    /* ÎªÊ²Ã´£ºÖ»ÓĞÔÚÈ·ÈÏÁ÷³ÌÖĞ²Å´¦Àí */
-    if (!s_tx_buffer.is_waiting_ack)
-    {
-        return;
-    }
-    
-    /* ÓïÒå£ºNACK = Ö¡µ½´ï¶Ô¶Ëµ«±»ÔëÉù´ò»µ£¨CRC Ğ£ÑéÊ§°Ü£©£¬¿ìËÙÖØ´«ÓĞĞ§¡£
-     * ×î¶à°´ 2 ´Î NACK ÖØ´«£»·â¶¥ºó²»ÔÙÖØ´«£¨·â¶¥ºóµÄ´¦ÀíÂß¼­´ıÌÖÂÛ£¬
-     * µ±Ç°ÏÈ¶ªÆúÊÂÎñ£©¡£ */
-    if (s_tx_buffer.nack_count == 0)
-    {
-        s_tx_buffer.nack_count = 1;
-        s_tx_buffer.nack_retransmit_pending = true;
-
-        /* NACK ±¾ÉíÖ¤Ã÷Á´Â·»î×Å£ºÈôÕıÔÚµÈ ALIVE£¬È¡ÏûĞÄÌøµÈ´ı */
-        if (s_tx_buffer.phase == TX_PHASE_WAIT_ALIVE)
-        {
-            s_tx_buffer.phase = TX_PHASE_WAIT_ACK;
-            s_tx_buffer.alive_received = false;
-        }
-    }
-    else
-    {
-        /* µÚ 2 ´Î NACK£º²»ÔÙÖØ´«£¬¶ªÆúÊÂÎñ£¨ºóĞø´¦ÀíÂß¼­´ıÌÖÂÛ£© */
-        msg_send_clear_buffer();
-    }
+    return msg_send_report_link_alarm(PROTO_ALARM_LINK_FAIL, node_addr, down_addr);
 }
 
-void app_msg_send_notify_alive(void)
+msg_send_ret_t app_msg_send_report_downlink_restore(uint8_t down_addr)
 {
-    if (!s_is_initialized)
-    {
-        return;
-    }
-
-    /* ½ö"ACK ³¬Ê±ÒÑ·¢ĞÄÌøÌ½²â"½×¶ÎÓĞĞ§£¬ÆäÓà½×¶ÎºöÂÔ */
-    if ((!s_tx_buffer.is_waiting_ack) || (s_tx_buffer.phase != TX_PHASE_WAIT_ALIVE))
-    {
-        return;
-    }
-
-    /* ÎªÊ²Ã´Ö»ÖÃ±êÖ¾£ºÕæÕıµÄÖØ·¢ÓÉ tick£¨Tx ÈÎÎñ£©Í³Ò»Ö´ĞĞ£¬
-     * ±ÜÃâÔÚ Fsm ÈÎÎñÉÏÏÂÎÄÖ±½Ó²Ù×÷µ÷ÖÆÆ÷Ôì³É¿çÈÎÎñ¾ºÕù */
-    s_tx_buffer.alive_received = true;
-}
-
-void app_msg_send_tick(uint32_t now_tick)
-{
-    if (!s_is_initialized)
-    {
-        return;
-    }
-    
-    /* ¶³½áÆÚ£¨NODE_SCAN µÈ×´Ì¬£©²»×ö³¬Ê±ÖØ´«½áËã£¬Ö¡±£Áô¹©Ğø´« */
-    if (s_tx_held)
-    {
-        return;
-    }
-
-    /* ÎªÊ²Ã´£º½öÔÚÈ·ÈÏÁ÷³ÌÖĞ×ö³¬Ê±¼ì²â */
-    if (!s_tx_buffer.is_waiting_ack)
-    {
-        return;
-    }
-
-    /* NACK ´¥·¢µÄÖØ´«£ºÖ¡µ½´ï¶Ô¶Ëµ«±»ÔëÉù´ò»µ£¬¾¡¿ìÖØ·¢£¨×î¶à 2 ´Î NACK£© */
-    if (s_tx_buffer.nack_retransmit_pending)
-    {
-        if (msg_send_load_freq() != MSG_SEND_OK)
-        {
-            /* Æµµã¶ªÊ§£¨Õı³£Á÷³Ì²»Ó¦·¢Éú£©£º°´Á´Â·¹ÊÕÏÉÏ±¨ */
-            msg_send_report_link_fail();
-            return;
-        }
-
-        if (msg_send_mod_send_direct(s_tx_buffer.packed_buf, s_tx_buffer.packed_len)
-            == BSW_BFSK_MOD_OK)
-        {
-            s_tx_buffer.nack_retransmit_pending = false;
-            s_tx_buffer.phase = TX_PHASE_WAIT_ACK;
-            s_tx_buffer.last_send_time_ms = 0;  /* ¼ÆÊ±ÆğµãÑÓºóµ½²¨ĞÎ·¢Íê */
-        }
-        /* µ÷ÖÆÆ÷Ã¦£º±£³Ö pending£¬ÏÂÒ» tick ÖØÊÔ */
-        return;
-    }
-
-    /* µÈ ALIVE ½×¶ÎÊÕµ½ ALIVE£ºÖØ·¢ÒµÎñÖ¡Ò»´Î£¨½öÒ»´Î£© */
-    if ((s_tx_buffer.phase == TX_PHASE_WAIT_ALIVE) && s_tx_buffer.alive_received)
-    {
-        if (msg_send_load_freq() != MSG_SEND_OK)
-        {
-            /* Æµ¶Ô¶ªÊ§£¨Õı³£Á÷³Ì²»Ó¦·¢Éú£©£º°´Á´Â·¹ÊÕÏÉÏ±¨ */
-            msg_send_report_link_fail();
-            return;
-        }
-
-        if (msg_send_mod_send_direct(s_tx_buffer.packed_buf, s_tx_buffer.packed_len)
-            == BSW_BFSK_MOD_OK)
-        {
-            s_tx_buffer.alive_received = false;
-            s_tx_buffer.phase = TX_PHASE_WAIT_ACK_FINAL;
-            s_tx_buffer.last_send_time_ms = 0;  /* ¼ÆÊ±ÆğµãÑÓºóµ½²¨ĞÎ·¢Íê */
-        }
-        /* µ÷ÖÆÆ÷Ã¦£º±£Áô alive ±êÖ¾£¬ÏÂÒ» tick ÖØÊÔ */
-        return;
-    }
-    
-    /* ÎªÊ²Ã´£º³¬Ê±¼ÆÊ±´Ó¡°×Ô¼º·¢Íê²¨ĞÎ¡±²Å¿ªÊ¼£¬¶ø·Ç´Ó·¢Æğ·¢ËÍµÄÊ±¿Ì¡£
-     * ×Ô¼ºµÄ·¢ËÍÊ±³¤£¨packed_len ¡Á 8 ¡Á 40ms£©ËæÖ¡³¤±ä»¯£¬Èô¼ÆÈë³¬Ê±£¬
-     * ³¤Ö¡»áÑ¹ËõÉõÖÁºÄ¾¡µÈ´ı¶Ô¶ËÓ¦´ğµÄ´°¿Ú¡£
-     * last_send_time_ms==0 ±íÊ¾¡°²¨ĞÎ»¹Ã»·¢Íê¡±£ºµÈµ÷ÖÆÆ÷×ßÍê
-     * SENDING¡úCOOLDOWN¡úIDLE »Øµ½ IDLE ºó£¬²Å¼ÇÂ¼ÕæÊµ¼ÆÊ±Æğµã¡£ */
-    if (s_tx_buffer.last_send_time_ms == 0)
-    {
-        if (bsw_bfsk_mod_get_state() == BSW_BFSK_MOD_IDLE)
-        {
-            s_tx_buffer.last_send_time_ms = now_tick;
-        }
-        return;
-    }
-    
-    /* ÎªÊ²Ã´£º¼ÆËãÒÑµÈ´ıÊ±¼ä£¬¼ì²âÊÇ·ñ³¬Ê± */
-    uint32_t elapsed_ms = now_tick - s_tx_buffer.last_send_time_ms;
-    
-    if (elapsed_ms >= s_tx_buffer.timeout_ms)
-    {
-        /* ³¬Ê±£º°´È·ÈÏ½×¶Î·ÖÁ÷£¨ÎŞÃ¤ÖØ´«£© */
-        switch (s_tx_buffer.phase)
-        {
-            case TX_PHASE_WAIT_ACK:
-                /* Ê×·¢³¬Ê±£º·¢ĞÄÌøÌ½²â£¬ÓÃ¶Ô¶ËÏìÓ¦Çø·Ö¶ÏÁ´ÓëË²Ê±¶ªÖ¡ */
-                if (msg_send_heartbeat_probe() == MSG_SEND_OK)
-                {
-                    s_tx_buffer.phase = TX_PHASE_WAIT_ALIVE;
-                    s_tx_buffer.last_send_time_ms = 0;  /* µÈĞÄÌø²¨ĞÎ·¢ÍêÔÙ¼ÆÊ± */
-                }
-                /* ·¢ËÍÊ§°Ü£ºÏÂÒ» tick ÖØÊÔÌ½²â */
-                break;
-
-            case TX_PHASE_WAIT_ALIVE:
-                /* ĞÄÌøÎŞÏìÓ¦£ºÈ·ÈÏ¶ÏÁ´£¬ÉÏ±¨¹ÊÕÏ */
-                msg_send_report_link_fail();
-                break;
-
-            case TX_PHASE_WAIT_ACK_FINAL:
-            default:
-                /* ALIVE ºóÖØ·¢ÈÔÎŞ ACK£º°´Ô¼¶¨ÉÏ±¨Á´Â·¹ÊÕÏ */
-                msg_send_report_link_fail();
-                break;
-        }
-    }
-}
-
-bool app_msg_send_is_busy(void)
-{
-    if (!s_is_initialized)
-    {
-        return false;
-    }
-    
-    return s_tx_buffer.is_waiting_ack;
-}
-
-msg_send_ret_t app_msg_send_get_buffered_frame(proto_frame_t *p_frame)
-{
-    if (!s_is_initialized)
-    {
-        return MSG_SEND_ERR_NOT_INIT;
-    }
-    
-    if (p_frame == NULL)
-    {
-        return MSG_SEND_ERR_PARAM;
-    }
-    
-    /* ÎªÊ²Ã´£ºÒÑ²»ÔÙ±£´æÔ­Ê¼Ö¡£¬½ö±£´æ´ò°üºóµÄ×Ö½ÚÁ÷ */
-    /* ´Ë½Ó¿ÚÒÑ·ÏÆú£¬ÎŞ·¨Ìá¹©Ô­Ê¼Ö¡Êı¾İ */
-    (void)p_frame;  /* ±ÜÃâ±àÒë¾¯¸æ */
-    
-    return MSG_SEND_ERR_PARAM;  /* ²»Ö§³Ö´Ë²Ù×÷ */
+    return msg_send_report_link_alarm(PROTO_ALARM_LINK_RESTORE,
+                                      bsw_node_id_get(), down_addr);
 }

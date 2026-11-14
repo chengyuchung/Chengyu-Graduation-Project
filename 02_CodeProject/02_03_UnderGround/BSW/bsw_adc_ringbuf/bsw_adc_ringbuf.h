@@ -45,10 +45,17 @@ extern "C" {
 #define BSW_ADC_RINGBUF_CAPACITY_MASK  ((uint16_t)(BSW_ADC_RINGBUF_CAPACITY - 1u))   /**< 位掩码 wrap-around */
 #define BSW_ADC_RINGBUF_WINDOW_LEN     (400u)   /**< 分析窗口长度（点），40 ms × 10 kHz */
 
-/** PRE_LINKED 监测门槛：最近 40 ms 窗口去 DC 后均方值超过此值视为"有人应答"
+/** 总线"安静"门槛（敏感级）：最近 40 ms 窗口去 DC 后均方值超过此值即视为总线忙
+ *  用于发前监听（LBT）与 LINKED 阶段 TX guard：噪声与调制波形都算忙。
  *  RMS^2(50000) ~ 224 -> 等效正弦波峰峰约 316 ADC 单位
  *  噪声方差典型 < 10000，远低于门槛；调试时按现场信噪比调高/调低 */
 #define BSW_ADC_RINGBUF_SIGNAL_THRESHOLD   (50000u)
+
+/** 握手仲裁"强信号"门槛（迟钝级）：只认 1010 应答这类持续强波形，免疫噪声
+ *  用于 QUIET_OBSERVE 判断"是否有他人在应答"，须配合持续时长判定
+ *  （app_scan_listen 的 LISTEN_REPLY_CONFIRM_MS），瞬时噪声不会误判。
+ *  初值取安静门槛 4 倍（等效峰峰约 632 ADC 单位），需按现场信噪比标定 */
+#define BSW_ADC_RINGBUF_STRONG_SIGNAL_THRESHOLD   (200000u)
 
 /* ========== 返回码 ========== */
 typedef enum {
@@ -120,14 +127,15 @@ bsw_adc_ringbuf_ret_t bsw_adc_ringbuf_snapshot(uint16_t *out);
 bsw_adc_ringbuf_ret_t bsw_adc_ringbuf_read(uint32_t index_back, uint16_t *out);
 
 /**
- * @brief   计算最近 400 个样本去 DC 后的均方值（RMS²）
+ * @brief   计算最近 400 个样本去 DC 后的均方值（RMS?）
  *
- * @details 用于 PRE_LINKED 状态判断"总线是否已有应答"：
- *          - 有人回发 1010 突发 → 总线能量上升 → RMS² 超门槛 → 不是给我
- *          - 静默 → RMS² 低于门槛 → 等我自己的槽点
+ * @details 总线能量通用判据，门槛由调用方按语义选择：
+ *          - 发前监听 / TX guard：与 SIGNAL_THRESHOLD 比（敏感，噪声也算忙）
+ *          - 握手仲裁（QUIET_OBSERVE）：与 STRONG_SIGNAL_THRESHOLD 比
+ *            （迟钝，只认 1010 应答这类持续强信号，且要求持续时长）
  *
- * @note    算法：先估 DC（窗口均值），再算 sum((x-mean)²) / N
- *          不开平方，调用方直接与 BSW_ADC_RINGBUF_SIGNAL_THRESHOLD 比较
+ * @note    算法：先估 DC（窗口均值），再算 sum((x-mean)?) / N
+ *          不开平方，调用方按语义选门槛比较（见上方两档门槛宏）
  *          栈使用 ~800 字节（400 × uint16_t snapshot 缓冲）
  *
  * @retval  去 DC 后均方值（uint32）；未 init 返回 0

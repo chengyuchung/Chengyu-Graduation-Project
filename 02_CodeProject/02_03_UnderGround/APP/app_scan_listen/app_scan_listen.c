@@ -84,6 +84,11 @@
  */
 #define LISTEN_BUS_CHECK_INTERVAL_MS    (40U)
 
+/* 强能量需连续持续此时长才认定"有人在回 1010 应答"：
+ * 1010 是长时间持续波形（握手以秒计），噪声是瞬时的，
+ * 用持续时长区分二者，避免噪声抖动造成误退让 */
+#define LISTEN_REPLY_CONFIRM_MS         (80U)
+
 /* ============================================================================ */
 /* 内部数据结构 - 模块上下文                                                     */
 /* ============================================================================ */
@@ -113,6 +118,7 @@ static struct
     listen_phase_t listen_phase;             /* 当前子阶段（SWEEP/QUIET_OBSERVE/SELF_REPLY/WAIT_ASK_FREQ_PAIR/SEND_FREQ_PAIR） */
     uint32_t       phase_enter_tick;         /* 进入当前阶段的时刻（ms） */
     uint32_t       bus_check_last_tick;      /* 上次检查总线的时刻（ms），QUIET_OBSERVE 用 */
+    uint8_t        bus_busy_streak;          /* QUIET_OBSERVE 连续检出强能量的次数（每次覆盖一个 40ms 采样窗口） */
     uint16_t       hs_f0_hz;                 /* 握手频对低频点（Hz），SWEEP 决选成功后写入 */
     uint16_t       hs_f1_hz;                 /* 握手频对高频点（Hz） */
     bool           self_reply_cur_is_f0;     /* 标志：当前发送 f0（true）还是 f1（false） */
@@ -533,6 +539,16 @@ static void _set_phase(listen_phase_t phase, uint32_t now_tick)
     s_ctx.listen_phase     = phase;
     s_ctx.phase_enter_tick = now_tick;
     
+    /* 进入 QUIET_OBSERVE：确保 ADC 能量采样在运行，并复位强能量累计。
+     * 首次入口 _enter_handshake 已开 ADC（幂等）；WAIT_ASK 超时重发路径
+     * 进来时 ADC 已被上一轮 _run_quiet_observe 槽点出口关闭，必须在此重开，
+     * 否则总线避让检测读到的是陈旧采样 */
+    if (phase == LISTEN_PHASE_QUIET_OBSERVE)
+    {
+        (void)bsw_adc_ringbuf_enable();
+        s_ctx.bus_busy_streak = 0u;
+    }
+
     /* 进入 SELF_REPLY：从 f0 开始，下一个码元周期后切换 */
     if (phase == LISTEN_PHASE_REPLY_1010)
     {
@@ -626,7 +642,8 @@ static bool _try_retry(void)
  * @param now_tick 当前时刻（ms）
  *
  * @details
- *   1. 每 LISTEN_BUS_CHECK_INTERVAL_MS 检测一次总线，有信号说明他人在应答
+ *   1. 每 LISTEN_BUS_CHECK_INTERVAL_MS 检测一次总线，强能量（高于强信号门槛，
+ *      噪声不计）连续 LISTEN_REPLY_CONFIRM_MS 说明他人在回 1010 应答
  *      → _reset_to_sweep() 退让，本轮握手作废（不再向状态机上报事件）
  *   2. 未到时间槽 → 直接返回，继续留在本子阶段
  *   3. 时间槽到期 → 关闭 ADC、按 hs_f0_hz/hs_f1_hz 配置 AD9833、切到 SELF_REPLY
@@ -636,15 +653,28 @@ static bool _try_retry(void)
  */
 static void _run_quiet_observe(uint32_t now_tick)
 {
-    /* 步骤 1：周期性检测总线信号 */
+    /* 步骤 1：周期性检测总线信号。
+     * 判据为"强能量 + 持续"：与强信号门槛比较（噪声不计），且要求连续
+     * LISTEN_REPLY_CONFIRM_MS 检出，才认定他人在回 1010 应答 */
     if (_bus_check_due(now_tick))
     {
         uint32_t rms_sq = bsw_adc_ringbuf_calc_rms_sq();
-        if (rms_sq > BSW_ADC_RINGBUF_SIGNAL_THRESHOLD)
+        if (rms_sq > BSW_ADC_RINGBUF_STRONG_SIGNAL_THRESHOLD)
         {
-            /* 检测到别人应答：退让，作废上行频对并回到 SWEEP 重新监听 */
-            _reset_to_sweep();
-            return;
+            s_ctx.bus_busy_streak++;
+            if ((uint32_t)s_ctx.bus_busy_streak * LISTEN_BUS_CHECK_INTERVAL_MS
+                >= LISTEN_REPLY_CONFIRM_MS)
+            {
+                /* 强能量连续 80ms：他人在应答，本轮扫频不是发给我们的。
+                 * 退让，作废上行频对并回到 SWEEP 重新监听 */
+                _reset_to_sweep();
+                return;
+            }
+        }
+        else
+        {
+            /* 能量回落：连续性中断，重新累计 */
+            s_ctx.bus_busy_streak = 0u;
         }
     }
 
