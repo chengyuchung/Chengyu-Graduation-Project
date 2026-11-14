@@ -3,8 +3,8 @@
 These tests do NOT run on hardware. They drive a pure-Python mirror of the
 sub-state machines implemented in:
 
-    02_CodeProject/02_03_UnderGround/APP/app_scan/app_scan.c
-    02_CodeProject/02_03_UnderGround/APP/app_scan_listen/app_scan_listen.c
+    02_CodeProject/APP/app_scan/app_scan.c
+    02_CodeProject/APP/app_scan_listen/app_scan_listen.c
 
 The mirror reproduces the exact phase transitions, timing constants and the
 resend/give-up branches, so it can verify the handshake sequencing and the

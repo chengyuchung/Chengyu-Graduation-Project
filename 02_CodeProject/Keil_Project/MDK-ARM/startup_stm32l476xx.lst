@@ -690,12 +690,11 @@ ARM Macro Assembler    Page 11
               00000200 
               00000000 
 Command Line: --debug --xref --diag_suppress=9931 --cpu=Cortex-M4.fp.sp --apcs=
-interwork --depend=underground\startup_stm32l476xx.d -ounderground\startup_stm3
-2l476xx.o -I../Drivers/CMSIS/Include -I.\RTE\_UnderGround -ID:\Keil5\ARM\PACK\A
-RM\CMSIS\6.3.0\CMSIS\Core\Include -ID:\Keil5\ARM\PACK\Keil\STM32L4xx_DFP\1.4.0\
-Device\Include --predefine="__UVISION_VERSION SETA 543" --predefine="STM32L476x
-x SETA 1" --predefine="_RTE_ SETA 1" --list=startup_stm32l476xx.lst startup_stm
-32l476xx.s
+interwork --depend=bfsk\startup_stm32l476xx.d -obfsk\startup_stm32l476xx.o -I..
+/Drivers/CMSIS/Include -I.\RTE\_BFSK -ID:\Keil5\ARM\PACK\ARM\CMSIS\6.3.0\CMSIS\
+Core\Include -ID:\Keil5\ARM\PACK\Keil\STM32L4xx_DFP\1.4.0\Device\Include --pred
+efine="__UVISION_VERSION SETA 543" --predefine="STM32L476xx SETA 1" --predefine
+="_RTE_ SETA 1" --list=startup_stm32l476xx.lst startup_stm32l476xx.s
 
 
 

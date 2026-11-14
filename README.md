@@ -37,7 +37,7 @@
 | 传感器 | DS18B20 温度（1-Wire）、BMP280 气压（I2C1，地址 0x76） |
 | 电源控制 | 继电器 5V 母线（PA12）、功放电源（PC8），见 `bsw_power_ctrl` |
 | 调试串口 | USART1（`bsw_log` 输出 + 井上命令控制台输入） |
-| 工程文件 | Keil MDK-ARM：`02_CodeProject/02_03_UnderGround/UnderGround/MDK-ARM/UnderGround.uvprojx` |
+| 工程文件 | Keil MDK-ARM：`02_CodeProject/Keil_Project/MDK-ARM/BFSK.uvprojx` |
 
 ---
 
@@ -59,47 +59,46 @@ BFSK_Demodulation/
 
 ```
 02_CodeProject/
-└── 02_03_UnderGround/                 # 节点固件工程（Keil）
-    ├── APP/                           # 应用层：状态机、建链、帧业务、任务
-    │   ├── app_main/                  #   启动编排（三层 init 聚合入口）
-    │   ├── app_task/                  #   FreeRTOS 任务统一注册与创建
-    │   ├── app_node_fsm/              #   节点主状态机（唯一主状态迁移负责人）
-    │   ├── app_scan/                  #   主动扫频（NODE_SCAN 子状态机）
-    │   ├── app_scan_listen/           #   被动监听 + 握手（NODE_SCAN_LISTEN 子状态机）
-    │   ├── app_link/                  #   LINKED 常规通信流水线（解调→处理→调制）
-    │   ├── app_frame_handler/         #   帧业务分派（查询/控制/告警/握手帧）
-    │   ├── app_msg_send/              #   发送缓冲 + 心跳确认制投递保障
-    │   ├── app_msg_receive/           #   接收会话管理（解调驱动 + 协议喂帧）
-    │   ├── app_msg_freq/              #   频点表 + 频对权威源 + 唯一落盘口
-    │   ├── app_freq_detector/         #   频率检测（ADC → Goertzel → FSM 事件）
-    │   ├── app_sensor/                #   传感器聚合（温压快照）
-    │   └── app_remote_cmd/            #   井上串口命令控制台
-    ├── BSW/                           # 板级支撑层：协议、调制解调、外设驱动
-    │   ├── bsw_proto/                 #   统一帧协议（打包/解包/CRC/位级收帧状态机）
-    │   ├── bsw_bfsk_mod/              #   BFSK 调制器（功放时序 + 发前监听 LBT）
-    │   ├── bsw_bfsk_demod/            #   BFSK 解调器（TIM1 IC → bit 流）
-    │   ├── bsw_ad9833/                #   AD9833 DDS 驱动
-    │   ├── bsw_adc_ringbuf/           #   ADC1 DMA 环形缓冲（512 点，400 点快照）
-    │   ├── bsw_freq_analyzer/         #   19 路 Goertzel 窄带能量检测
-    │   ├── bsw_freq_storage/          #   频对 + 邻居/本机地址 Flash 持久化
-    │   ├── bsw_node_id/               #   节点地址（本机/上级/下级 + 应答槽时序）
-    │   ├── bsw_power_ctrl/            #   电源通道控制（继电器/功放）
-    │   ├── bsw_ds18b20/  bsw_bmp280/  #   温度/气压传感器驱动
-    │   ├── bsw_led/  bsw_log/         #   LED 状态指示 / 串口日志
-    │   ├── bsw_version/               #   版本信息（YYYYMMDD 日期格式）
-    │   └── bsw_init/                  #   BSW 层初始化聚合
-    ├── MCAL/                          # 微控制器抽象层：外设初始化原语
-    │   ├── mcal_clock/  mcal_gpio/    #   时钟树 / GPIO
-    │   ├── mcal_uart/  mcal_spi/      #   USART1 / SPI1 / I2C1 / 1-Wire
-    │   ├── mcal_i2c/   mcal_ow/
-    │   ├── mcal_adc/   mcal_dma/      #   ADC1+DMA / DMA 通道
-    │   ├── mcal_timer/                #   TIM1(IC)/TIM2/TIM3/TIM6 + us/ms 延时
-    │   └── mcal_init/                 #   MCAL 层初始化聚合
-    └── UnderGround/                   # CubeMX 工程本体
-        ├── Core/                      #   main.c / FreeRTOSConfig / 中断表
-        ├── Drivers/                   #   CMSIS + STM32L4xx HAL
-        ├── Middlewares/               #   FreeRTOS 内核
-        └── MDK-ARM/                   #   Keil 工程（.uvprojx）
+├── APP/                           # 应用层：状态机、建链、帧业务、任务
+│   ├── app_main/                  #   启动编排（三层 init 聚合入口）
+│   ├── app_task/                  #   FreeRTOS 任务统一注册与创建
+│   ├── app_node_fsm/              #   节点主状态机（唯一主状态迁移负责人）
+│   ├── app_scan/                  #   主动扫频（NODE_SCAN 子状态机）
+│   ├── app_scan_listen/           #   被动监听 + 握手（NODE_SCAN_LISTEN 子状态机）
+│   ├── app_link/                  #   LINKED 常规通信流水线（解调→处理→调制）
+│   ├── app_frame_handler/         #   帧业务分派（查询/控制/告警/握手帧）
+│   ├── app_msg_send/              #   发送缓冲 + 心跳确认制投递保障
+│   ├── app_msg_receive/           #   接收会话管理（解调驱动 + 协议喂帧）
+│   ├── app_msg_freq/              #   频点表 + 频对权威源 + 唯一落盘口
+│   ├── app_freq_detector/         #   频率检测（ADC → Goertzel → FSM 事件）
+│   ├── app_sensor/                #   传感器聚合（温压快照）
+│   └── app_remote_cmd/            #   井上串口命令控制台
+├── BSW/                           # 板级支撑层：协议、调制解调、外设驱动
+│   ├── bsw_proto/                 #   统一帧协议（打包/解包/CRC/位级收帧状态机）
+│   ├── bsw_bfsk_mod/              #   BFSK 调制器（功放时序 + 发前监听 LBT）
+│   ├── bsw_bfsk_demod/            #   BFSK 解调器（TIM1 IC → bit 流）
+│   ├── bsw_ad9833/                #   AD9833 DDS 驱动
+│   ├── bsw_adc_ringbuf/           #   ADC1 DMA 环形缓冲（512 点，400 点快照）
+│   ├── bsw_freq_analyzer/         #   19 路 Goertzel 窄带能量检测
+│   ├── bsw_freq_storage/          #   频对 + 邻居/本机地址 Flash 持久化
+│   ├── bsw_node_id/               #   节点地址（本机/上级/下级 + 应答槽时序）
+│   ├── bsw_power_ctrl/            #   电源通道控制（继电器/功放）
+│   ├── bsw_ds18b20/  bsw_bmp280/  #   温度/气压传感器驱动
+│   ├── bsw_led/  bsw_log/         #   LED 状态指示 / 串口日志
+│   ├── bsw_version/               #   版本信息（YYYYMMDD 日期格式）
+│   └── bsw_init/                  #   BSW 层初始化聚合
+├── MCAL/                          # 微控制器抽象层：外设初始化原语
+│   ├── mcal_clock/  mcal_gpio/    #   时钟树 / GPIO
+│   ├── mcal_uart/  mcal_spi/      #   USART1 / SPI1 / I2C1 / 1-Wire
+│   ├── mcal_i2c/   mcal_ow/
+│   ├── mcal_adc/   mcal_dma/      #   ADC1+DMA / DMA 通道
+│   ├── mcal_timer/                #   TIM1(IC)/TIM2/TIM3/TIM6 + us/ms 延时
+│   └── mcal_init/                 #   MCAL 层初始化聚合
+└── Keil_Project/                  # CubeMX 工程本体
+    ├── Core/                      #   main.c / FreeRTOSConfig / 中断表
+    ├── Drivers/                   #   CMSIS + STM32L4xx HAL
+    ├── Middlewares/               #   FreeRTOS 内核
+    └── MDK-ARM/                   #   Keil 工程（.uvprojx）
 ```
 
 ---
@@ -131,7 +130,7 @@ main.c
 
 ### 4.1 运行时任务
 
-4 个 FreeRTOS 任务（CMSIS-RTOS v1 风格，参数集中在 [app_task.h](./02_CodeProject/02_03_UnderGround/APP/app_task/app_task.h)）：
+4 个 FreeRTOS 任务（CMSIS-RTOS v1 风格，参数集中在 [app_task.h](./02_CodeProject/APP/app_task/app_task.h)）：
 
 | 任务 | 周期 | 栈 | 职责 |
 |------|------|----|------|
@@ -144,7 +143,7 @@ main.c
 
 ## 5. 主状态机与建链流程
 
-### 5.1 主状态（[app_node_fsm.h](./02_CodeProject/02_03_UnderGround/APP/app_node_fsm/app_node_fsm.h)）
+### 5.1 主状态（[app_node_fsm.h](./02_CodeProject/APP/app_node_fsm/app_node_fsm.h)）
 
 ```
 BOOT → SCAN_LISTEN ? SCAN → LINKED ? (SLEEP / FAULT)
@@ -183,7 +182,7 @@ BOOT → SCAN_LISTEN ? SCAN → LINKED ? (SLEEP / FAULT)
 - **LBT 作用域**：发前总线监听仅在 LINKED 常规通信阶段启用；扫频/握手等时序精密阶段一律关闭
   （`bsw_bfsk_mod_enable_listen()` 由状态 entry 切换）。
 
-### 5.3 LINKED 常规通信（[app_link](./02_CodeProject/02_03_UnderGround/APP/app_link/app_link.h)）
+### 5.3 LINKED 常规通信（[app_link](./02_CodeProject/APP/app_link/app_link.h)）
 
 四阶段流水线循环：`DEMOD（解调收帧）→ PROCESS（帧分派/组回复）→ MOD（调制发送）→ TX_GUARD（发完保护）`。
 中继节点在此完成跨侧透传（收一侧、发一侧，收发方向独立标志），并维护 4 标志位事务上下文用于断点定位。
@@ -192,7 +191,7 @@ BOOT → SCAN_LISTEN ? SCAN → LINKED ? (SLEEP / FAULT)
 
 ## 6. 统一帧协议速览
 
-实现基准：[bsw_proto.h](./02_CodeProject/02_03_UnderGround/BSW/bsw_proto/bsw_proto.h)，
+实现基准：[bsw_proto.h](./02_CodeProject/BSW/bsw_proto/bsw_proto.h)，
 完整定义见 [统一帧协议.md](./01_docs/02_design/统一帧协议.md)。
 
 ```
@@ -217,7 +216,7 @@ BOOT → SCAN_LISTEN ? SCAN → LINKED ? (SLEEP / FAULT)
 
 ## 7. 串口命令控制台（井上节点）
 
-调试串口 USART1，ASCII 命令、换行结束、大小写不敏感（[app_remote_cmd.h](./02_CodeProject/02_03_UnderGround/APP/app_remote_cmd/app_remote_cmd.h)）：
+调试串口 USART1，ASCII 命令、换行结束、大小写不敏感（[app_remote_cmd.h](./02_CodeProject/APP/app_remote_cmd/app_remote_cmd.h)）：
 
 | 命令 | 说明 | 权限 |
 |------|------|------|
@@ -236,11 +235,11 @@ BOOT → SCAN_LISTEN ? SCAN → LINKED ? (SLEEP / FAULT)
 ## 8. 构建与烧录
 
 1. 使用 **Keil MDK（uVision5）** 打开
-   `02_CodeProject/02_03_UnderGround/UnderGround/MDK-ARM/UnderGround.uvprojx`；
+   `02_CodeProject/Keil_Project/MDK-ARM/BFSK.uvprojx`；
 2. 目标芯片 **STM32L476xx**（启动文件 `startup_stm32l476xx.s`）；
-3. 编译（F7）生成 `UnderGround` 目标，经 ST-Link/J-Link 烧录；
+3. 编译（F7）生成 `BFSK` 目标，经 ST-Link/J-Link 烧录；
 4. 节点角色由本机地址决定：上电优先从 Flash 恢复（串口 `id` 命令保存），
-   恢复失败回退编译期默认值 `LOCAL_ADDRESS`（[bsw_node_id.h](./02_CodeProject/02_03_UnderGround/BSW/bsw_node_id/bsw_node_id.h)，默认井下底节 0xE）；
+   恢复失败回退编译期默认值 `LOCAL_ADDRESS`（[bsw_node_id.h](./02_CodeProject/BSW/bsw_node_id/bsw_node_id.h)，默认井下底节 0xE）；
    **同一固件烧录不同节点前，先用 `id` 命令配置地址或修改 `LOCAL_ADDRESS` 宏**。
 
 ---
