@@ -68,7 +68,7 @@ extern "C" {
 #endif
 
 
-/* ---- Fsm 任务：节点主状态机（含 app_link 解调流水线） ---- */
+/* ---- Fsm 任务：频率检测 + 节点主状态机（含 app_link 解调流水线） ---- */
 
 /** 任务优先级 */
 #ifndef APP_TASK_FSM_PRIORITY
@@ -81,7 +81,9 @@ extern "C" {
 #define APP_TASK_FSM_STACK_BYTES    1024U
 #endif
 
-/** Fsm 任务调度 tick：主状态机分派 + 解调流水线，10ms 粒度。 */
+/** Fsm 任务调度 tick：频率检测 + 主状态机分派 + 解调流水线，10ms 粒度。
+ *  频率检测的快照缓冲为静态分配（不占任务栈），Goertzel 已启用 FPU，
+ *  19x400 点计算量在本粒度下无压力，栈余量仍由解调 bit 缓冲决定。 */
 #ifndef APP_TASK_FSM_TICK_MS
 #define APP_TASK_FSM_TICK_MS        10U
 #endif

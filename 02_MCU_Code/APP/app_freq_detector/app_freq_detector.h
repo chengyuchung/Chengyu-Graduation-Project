@@ -47,7 +47,8 @@ app_freq_detector_ret_t app_freq_detector_init(void);
 /**
  * @brief 频率检测周期任务
  * @param now_tick 当前系统时刻（如 HAL_GetTick()）
- * @note 每 10ms 从 FreeRTOS 任务调度器调用
+ * @note 由 Fsm 任务（app_task.c 的 app_task_fsm）每 10ms 调用，
+ *       先于 app_node_fsm_run() 执行，检测结果同任务内被状态机消费
  * @details 获取 ADC 快照，执行频率分析，仅当频率改变时触发 FSM 事件
  */
 void app_freq_detector_task(uint32_t now_tick);

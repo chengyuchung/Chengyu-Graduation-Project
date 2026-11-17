@@ -24,7 +24,7 @@ static uint8_t s_active_channel = 0u;
 
 void app_msg_receive_start(uint16_t f0_a_hz, uint16_t f1_a_hz,
                            uint16_t f0_b_hz, uint16_t f1_b_hz,
-                           uint32_t bit_period_ms, uint32_t timeout_ms,
+                           uint32_t bit_period_ms,
                            uint8_t local_addr, uint32_t now_tick)
 {
     /* ① 复位双通道协议层：丢弃残留半帧（proto_rx_init 会清各自接收状态） */
@@ -35,7 +35,7 @@ void app_msg_receive_start(uint16_t f0_a_hz, uint16_t f1_a_hz,
     (void)bsw_bfsk_demod_stop();
     (void)bsw_bfsk_demod_start(f0_a_hz, f1_a_hz,
                                f0_b_hz, f1_b_hz,
-                               bit_period_ms, timeout_ms,
+                               bit_period_ms,
                                local_addr, now_tick);
 }
 
@@ -46,7 +46,7 @@ void app_msg_receive_stop(void)
 
 msg_receive_event_t app_msg_receive_run(uint32_t now_tick)
 {
-    /* 驱动解调器：推进载波静默采集结束(DONE_OK)/超时(DONE_TIMEOUT)判定 */
+    /* 驱动解调器：持续监听（无自动关闭，仅 stop() 可关） */
     bsw_bfsk_demod_run(now_tick);
 
     /* 双流水线并行泵：各自 drain 新增 bit 喂给对应协议层通道 */
@@ -85,11 +85,8 @@ msg_receive_event_t app_msg_receive_run(uint32_t now_tick)
         return MSG_RECEIVE_EVENT_ERROR;
     }
 
-    /* 解调会话已结束（静默/超时/错误），但帧仍未凑齐 → 上报 SESSION_END */
-    bsw_bfsk_demod_state_t demod_state = bsw_bfsk_demod_get_state();
-    if ((demod_state == BSW_BFSK_DEMOD_DONE_OK)
-        || (demod_state == BSW_BFSK_DEMOD_DONE_TIMEOUT)
-        || (demod_state == BSW_BFSK_DEMOD_DONE_ERR))
+    /* 解调异常终止（bit 缓冲满），但帧仍未凑齐 → 上报 SESSION_END */
+    if (bsw_bfsk_demod_get_state() == BSW_BFSK_DEMOD_DONE_ERR)
     {
         return MSG_RECEIVE_EVENT_SESSION_END;
     }

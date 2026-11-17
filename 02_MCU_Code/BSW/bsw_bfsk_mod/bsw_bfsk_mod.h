@@ -51,6 +51,8 @@ extern "C" {
 #include <stdint.h>
 #include <stdbool.h>
 
+#include "bsw_proto.h"   /* 依赖协议帧上限做发送缓冲大小的编译期约束 */
+
 /* ========== 调制器状态机 ========== */
 typedef enum
 {
@@ -72,7 +74,15 @@ typedef enum {
 } bsw_bfsk_mod_ret_t;
 
 /* ========== 发送缓冲区大小 ========== */
-#define BSW_BFSK_MOD_MAX_BYTES  64u   /**< 最大支持 64 字节帧（协议层上限）*/
+#define BSW_BFSK_MOD_MAX_BYTES  64u   /**< 发送缓冲上限（须 >= PROTO_FRAME_MAX）*/
+
+/* 编译期约束：协议层整帧上限不得超过发送缓冲容量。
+ * 本头已 include bsw_proto.h，两个宏同处一文件可做预处理比较；
+ * 若将来 PROTO_PAYLOAD_MAX / PROTO_FRAME_MAX 增大超过 64，
+ * 将在编译期报错，而非上线后发送被 bsw_bfsk_mod_send 以 ERR_PARAM 拒绝。 */
+#if PROTO_FRAME_MAX > BSW_BFSK_MOD_MAX_BYTES
+#error "PROTO_FRAME_MAX must not exceed BSW_BFSK_MOD_MAX_BYTES (64)"
+#endif
 
 /**
  * @brief   发前监听上限（ms）：总线仍忙则强制发送

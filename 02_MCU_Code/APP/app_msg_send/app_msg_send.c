@@ -3,15 +3,18 @@
  * @brief   消息发送模块 - 即发即忘的单帧暂存发送
  *
  * 设计要点：
- * - 单帧暂存缓冲：app_msg_send_frame() 只打包暂存；
+ * - 单帧暂存缓冲：app_msg_send_frame() / app_msg_send_ack() 只打包暂存；
  *   app_msg_send_pump() 在调制器 IDLE 时执行物理发送。
  * - 无链路层 ACK/NACK/重传：业务帧即发即忘（fire-and-forget）。
  *   端到端监督由井上主机通过 QUERY_HEARTBEAT / RESPOND_HEARTBEAT
  *   以及逐跳下游存活定时器（ALARM_LINK_FAIL / ALARM_LINK_RESTORE）完成。
- * - app_msg_send_ack() 保留为握手回复（仅 ASK_FREQ_PAIR）的直发通道，
- *   绕过暂存缓冲。
- * - hold/permit 在 NODE_SCAN 期间冻结泵发（重建链路后恢复，
- *   暂存帧保留实现断点续传）。
+ * - app_msg_send_ack() 为握手回复（仅 ASK_FREQ_PAIR）的直发通道：
+ *   打包进暂存缓冲并标记 is_direct，由 pump 绕过发送前监听发出。
+ * - hold/permit 在 NODE_SCAN 期间冻结普通泵发（直发帧不受冻结）；
+ *   暂存帧保留实现断点续传。
+ * - 线程模型：唯一的物理发送点收敛在 app_msg_send_pump()（Tx 任务），
+ *   消除 Fsm 任务直发 bsw_bfsk_mod_send 造成的跨任务竞态；frame/ack 仅由
+ *   Fsm 任务写缓冲，pump 仅由 Tx 任务消费缓冲（单槽 + is_staged 串行化）。
  */
 
 #include "app_msg_send.h"
@@ -32,11 +35,12 @@ typedef struct
     uint8_t packed_buf[PROTO_FRAME_MAX];    /* 打包后字节流 */
     uint16_t packed_len;                    /* 打包后字节数 */
     bool is_staged;                         /* 已暂存，尚未物理发出 */
+    bool is_direct;                         /* true=握手直发（绕过监听）；false=普通帧（走监听） */
 } TxPendingBuffer_t;
 
 /* ========== 模块状态 ========== */
 
-/** 暂存缓冲（仅主任务使用，无 ISR / 多任务访问） */
+/** 暂存缓冲（单帧串行：Fsm 任务写、Tx 任务泵发时消费） */
 static TxPendingBuffer_t s_tx_buffer = {0};
 
 /** 模块初始化标志 */
@@ -58,6 +62,7 @@ static bool s_tx_held = false;
 static void msg_send_clear_buffer(void)
 {
     s_tx_buffer.is_staged = false;
+    s_tx_buffer.is_direct = false;
     s_tx_buffer.packed_len = 0;
 
     /* 擦除缓冲内容，防止过期数据被误用 */
@@ -185,6 +190,7 @@ msg_send_ret_t app_msg_send_frame(const proto_frame_t *p_frame)
         return MSG_SEND_ERR_PARAM;  /* 打包失败 */
     }
 
+    s_tx_buffer.is_direct = false;
     s_tx_buffer.is_staged = true;
     return MSG_SEND_OK;
 }
@@ -198,8 +204,8 @@ void app_msg_send_pump(uint32_t now_tick)
         return;
     }
 
-    /* 冻结中（NODE_SCAN 等）：不物理发送，暂存帧保留待恢复 */
-    if (s_tx_held)
+    /* 冻结（NODE_SCAN）只拦普通业务帧；握手直发帧必须发出 */
+    if (s_tx_held && !s_tx_buffer.is_direct)
     {
         return;
     }
@@ -220,10 +226,20 @@ void app_msg_send_pump(uint32_t now_tick)
         return;  /* 频点未锁定：保留暂存，下个节拍重试 */
     }
 
-    bsw_bfsk_mod_ret_t mod_ret = bsw_bfsk_mod_send(
-        s_tx_buffer.packed_buf,
-        s_tx_buffer.packed_len
-    );
+    /* 唯一物理发送点：普通帧 / 握手帧均在本任务（Tx）串行发出，
+     * 消除 Fsm 任务直发 bsw_bfsk_mod_send 造成的跨任务竞态 */
+    bsw_bfsk_mod_ret_t mod_ret;
+    if (s_tx_buffer.is_direct)
+    {
+        /* 握手帧：对端正以紧凑超时等待，绕过发送前监听 */
+        mod_ret = msg_send_mod_send_direct(s_tx_buffer.packed_buf,
+                                           s_tx_buffer.packed_len);
+    }
+    else
+    {
+        mod_ret = bsw_bfsk_mod_send(s_tx_buffer.packed_buf,
+                                    s_tx_buffer.packed_len);
+    }
 
     if (mod_ret != BSW_BFSK_MOD_OK)
     {
@@ -279,15 +295,15 @@ msg_send_ret_t app_msg_send_ack(const proto_frame_t *p_frame)
         return MSG_SEND_ERR_PARAM;
     }
 
-    /* 握手回复（ASK_FREQ_PAIR）：打包后立即发出，不暂存 */
-    uint8_t tx_buf[PROTO_FRAME_MAX];
-    uint32_t tx_len = 0;
-
+    /* 握手回复（ASK_FREQ_PAIR）：打包进暂存缓冲并标记直发，
+     * 由 app_msg_send_pump() 在 Tx 任务统一物理发送（绕过监听）。
+     * 覆盖式写入：握手帧优先级高于可能残留的普通业务帧（断点续传的
+     * 旧帧在重建链路前本就会被新链路流量替代），故不检查 is_staged。 */
     proto_err_t pack_ret = proto_frame_pack(
-        tx_buf,
-        sizeof(tx_buf),
+        s_tx_buffer.packed_buf,
+        sizeof(s_tx_buffer.packed_buf),
         p_frame,
-        &tx_len
+        (uint32_t *)&s_tx_buffer.packed_len
     );
 
     if (pack_ret != PROTO_ERR_OK)
@@ -295,19 +311,8 @@ msg_send_ret_t app_msg_send_ack(const proto_frame_t *p_frame)
         return MSG_SEND_ERR_PARAM;
     }
 
-    if (msg_send_load_freq() != MSG_SEND_OK)
-    {
-        return MSG_SEND_ERR_MOD_FAIL;
-    }
-
-    /* 握手回复：对端正以紧凑超时等待，绕过发送前监听 */
-    bsw_bfsk_mod_ret_t mod_ret = msg_send_mod_send_direct(tx_buf, (uint16_t)tx_len);
-
-    if (mod_ret != BSW_BFSK_MOD_OK)
-    {
-        return MSG_SEND_ERR_MOD_FAIL;
-    }
-
+    s_tx_buffer.is_direct = true;
+    s_tx_buffer.is_staged = true;
     return MSG_SEND_OK;
 }
 

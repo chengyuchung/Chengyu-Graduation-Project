@@ -25,6 +25,7 @@
 #include "bsw_bfsk_mod.h"
 #include "app_msg_send.h"
 #include "app_node_fsm.h"
+#include "app_freq_detector.h"
 #include "app_remote_cmd.h"
 
 /* ========== 任务句柄（集中管理） ========== */
@@ -74,14 +75,19 @@ static void app_task_cmd(void const *arg)
     }
 }
 
-/** Fsm 任务：每隔 APP_TASK_FSM_TICK_MS ms（10ms）跑一次节点主状态机 */
+/** Fsm 任务：每隔 APP_TASK_FSM_TICK_MS ms（10ms）跑一次频率检测 + 节点主状态机 */
 static void app_task_fsm(void const *arg)
 {
     (void)arg;
     for (;;) {
         uint32_t now = xTaskGetTickCount();
 
-        /* 驱动节点主状态机（含 app_link 解调流水线） */
+        /* 1. 频率检测（扫频/监听握手的输入源：1010 检测 + 幅度表累积）。
+         *    与状态机同任务串行执行，检测结果（sweep 统计 / 幅度表 /
+         *    detected_* 标志）由本任务独占读写，无跨任务竞态。 */
+        app_freq_detector_task(now);
+
+        /* 2. 驱动节点主状态机（含 app_link 解调流水线），消费上一步检测结果 */
         app_node_fsm_run(now);
 
         osDelay(APP_TASK_FSM_TICK_MS);

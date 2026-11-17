@@ -136,11 +136,11 @@ extern "C" {
  * @details 计算：
  *          HEAD(1) + ADDR(1) + TYPE_INFO(1) + LEN(1)
  *        + PAYLOAD 转义后(2 * PROTO_PAYLOAD_MAX = 20)
- *        + CRC16 转义后(4)
+ *        + CRC16 转义后(2 * PROTO_CRC16_SIZE = 4)
  *        + TAIL(1)
- *        = 28，保留余量取 80
+ *        = 29，缓冲上限取 64（与发送器 BSW_BFSK_MOD_MAX_BYTES 一致，仍有充足余量）
  */
-#define PROTO_FRAME_MAX         (80u)
+#define PROTO_FRAME_MAX         (64u)
 
 /**
  * @brief 整帧最小字节数

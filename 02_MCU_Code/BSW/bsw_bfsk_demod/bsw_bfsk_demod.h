@@ -24,7 +24,7 @@
  * @usage
  *   bsw_bfsk_demod_init();
  *   // ...需要收帧时启动（任一频对未锁定传 0 禁用该侧）：
- *   bsw_bfsk_demod_start(uf0, uf1, df0, df1, bit_period_ms, timeout_ms, local_addr, now);
+ *   bsw_bfsk_demod_start(uf0, uf1, df0, df1, bit_period_ms, local_addr, now);
  *   // 主循环中周期驱动，并流式取走各流水线新增 bit 喂给协议层：
  *   bsw_bfsk_demod_run(now);
  *   uint8_t bits[BSW_BFSK_DEMOD_BIT_BUF_SIZE];
@@ -47,10 +47,7 @@ extern "C" {
 typedef enum {
     BSW_BFSK_DEMOD_IDLE          = 0,   /* 未启动 / 已停止 */
     BSW_BFSK_DEMOD_RUNNING       = 1,   /* 监听中，累积 bit 流 */
-    BSW_BFSK_DEMOD_DONE_OK       = 2,   /* 载波静默，采集结束（是否成帧由 proto 判） */
-    BSW_BFSK_DEMOD_DONE_TIMEOUT  = 3,   /* 超时未收到完整帧 */
-    BSW_BFSK_DEMOD_DONE_ERR      = 4,   /* CRC 错 / 帧格式错 */
-    BSW_BFSK_DEMOD_OFF           = 5,   /* 静默关闭后的冷却态，到期自动重开 */
+    BSW_BFSK_DEMOD_DONE_ERR      = 2,   /* bit 缓冲满，异常终止（需上层 stop 后重启） */
 } bsw_bfsk_demod_state_t;
 
 /* ========== 返回码 ========== */
@@ -63,19 +60,6 @@ typedef enum {
 
 /* ========== bit 流缓冲容量 ========== */
 #define BSW_BFSK_DEMOD_BIT_BUF_SIZE  256u  /* bit 缓冲容量（256 bit），流式 drain 时上层用作缓冲 */
-
-/* ========== 解调器开关配置 ========== */
-/*
- * DEMOD_ALWAYS_ON : 解调器是否常开
- *   =1 常开：不进行载波静默检测、无超时兜底；仅在应用层离开 demod 子状态时
- *            由 app 调用 bsw_bfsk_demod_stop() 关闭。
- *   =0 静默检测：连续 DEMOD_SILENCE_TIMEOUT_MS 无载波判定采集结束，关闭解调器，
- *            冷却 DEMOD_OFF_RETRY_MS 后自动重开；同时保留超时兜底。
- */
-#define DEMOD_ALWAYS_ON           1
-
-#define DEMOD_SILENCE_TIMEOUT_MS  5000u   /* 无载波静默判定阈值（ms） */
-#define DEMOD_OFF_RETRY_MS        3000u   /* 静默关闭后的冷却重开间隔（ms） */
 
 /* ========== 函数声明 ========== */
 
@@ -95,20 +79,18 @@ bsw_bfsk_demod_ret_t bsw_bfsk_demod_init(void);
  * @param   f0_b_hz        频对 B 低频点（Hz，bit=0），未锁定传 0 表示禁用该侧
  * @param   f1_b_hz        频对 B 高频点（Hz，bit=1）
  * @param   bit_period_ms 每个 bit 持续时间（ms），协议层统一配置
- * @param   timeout_ms    监听超时（ms，协议 §4.2.3 给出上限）
  * @param   local_addr    本机地址（用于 ADDR 域早期过滤，物理层不使用）
  * @param   now_tick      当前系统时刻（ms），来自 xTaskGetTickCount()
  * @retval  BSW_BFSK_DEMOD_OK / ERR_PARAM / ERR_STATE
  *
  * @note    1) 启用 TIM1 IC（mcal_timer_ic_start）
  *          2) 清空内部 bit 缓冲
- *          3) 启动超时计时器
- *          4) 状态置 RUNNING
- *          5) 两套频对各自独立分类/窗口化/攒 bit，谁先成帧由上层仲裁
+ *          3) 状态置 RUNNING
+ *          4) 两套频对各自独立分类/窗口化/攒 bit，谁先成帧由上层仲裁
  * 
  * @details FreeRTOS 兼容性：
  *          接收外部传入的 now_tick 参数，避免内部调用 HAL_GetTick()
- *          调用方示例：bsw_bfsk_demod_start(uf0, uf1, df0, df1, 40, 500,
+ *          调用方示例：bsw_bfsk_demod_start(uf0, uf1, df0, df1, 40,
  *                          addr, xTaskGetTickCount());
  *          任一频对未锁定（f0/f1 == 0）即禁用该侧流水线，至少一侧锁定才有效。
  */
@@ -117,7 +99,6 @@ bsw_bfsk_demod_ret_t bsw_bfsk_demod_start(uint16_t f0_a_hz,
                                          uint16_t f0_b_hz,
                                          uint16_t f1_b_hz,
                                          uint32_t bit_period_ms,
-                                         uint32_t timeout_ms,
                                          uint8_t local_addr,
                                          uint32_t now_tick);
 
@@ -130,7 +111,7 @@ bsw_bfsk_demod_ret_t bsw_bfsk_demod_start(uint16_t f0_a_hz,
 bsw_bfsk_demod_ret_t bsw_bfsk_demod_stop(void);
 
 /**
- * @brief   主循环钩子：检查超时 / 处理异步事件
+ * @brief   主循环钩子：持续监听（不自动关闭，仅能由 stop() 关闭）
  * @param   now_tick    系统时刻（ms），来自 xTaskGetTickCount() 在任务中
  *                      或 xTaskGetTickCountFromISR() 在 ISR 中
  * @note    需在 app_task 10ms 节拍器里调用
@@ -156,8 +137,7 @@ bsw_bfsk_demod_state_t bsw_bfsk_demod_get_state(void);
  *          BSW_BFSK_DEMOD_ERR_PARAM    入参 NULL / pipe_idx 越界
  *
  * @note    物理层只负责累加 bit 流；帧是否收齐由协议层 proto_rx_feed_bits 用
- *          HEAD/TAIL 判定。上层在解调 RUNNING 期间周期性 drain 并喂给 proto；
- *          DONE_OK 仅表示“载波静默、采集结束”，不表示帧完整。
+ *          HEAD/TAIL 判定。上层在解调 RUNNING 期间周期性 drain 并喂给 proto。
  */
 bsw_bfsk_demod_ret_t bsw_bfsk_demod_drain_bits(uint8_t pipe_idx,
                                                uint8_t *bit_buf,

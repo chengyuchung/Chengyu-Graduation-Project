@@ -46,6 +46,18 @@ static uint32_t s_last_detected_energy = 0;
  */
 static uint16_t s_snapshot[APP_FREQ_DETECTOR_SNAPSHOT_SIZE];
 
+/**
+ * @brief 频率去重缓存：仅在频率变化时注入 FSM 事件
+ * @rationale 防止相同频率的重复状态转换；进入扫频状态时清零
+ */
+static uint16_t s_prev_freq = 0;
+
+/**
+ * @brief 上一次主状态快照：用于检测"刚进入扫频/监听"的上升沿
+ * @rationale 据此清零 s_prev_freq，避免上次扫频残留值吞掉重启后的首帧
+ */
+static node_state_t s_prev_fsm_state = NODE_BOOT;
+
 /* ============================================================================
  * 公共接口实现
  * ============================================================================ */
@@ -65,6 +77,8 @@ app_freq_detector_ret_t app_freq_detector_init(void)
     memset(&s_snapshot, 0, sizeof(s_snapshot));
     s_last_detected_freq = 0;
     s_last_detected_energy = 0;
+    s_prev_freq = 0;
+    s_prev_fsm_state = NODE_BOOT;
 
     // 初始化 BSW 频率分析模块
     bsw_freq_analyzer_init();
@@ -78,7 +92,8 @@ app_freq_detector_ret_t app_freq_detector_init(void)
 /**
  * @brief 频率检测周期任务
  * @param now_tick 当前系统时刻（用于 FSM 事件时间戳）
- * @note 需要定期调用（如每 40ms 或 50ms）
+ * @note 由 Fsm 任务（app_task.c 的 app_task_fsm）每 10ms 调用，
+ *       先于 app_node_fsm_run() 执行
  * @details 对 ADC 快照进行频率分析，当频率改变时触发 FSM 事件
  */
 void app_freq_detector_task(uint32_t now_tick)
@@ -86,6 +101,27 @@ void app_freq_detector_task(uint32_t now_tick)
     if (!s_inited)
     {
         return;
+    }
+
+    // 状态门禁：频率检测（ADC 快照 + Goertzel）只在扫频/监听握手阶段有意义。
+    // 只有 NODE_SCAN / NODE_SCAN_LISTEN 会消费检测结果（幅度表累积 / 1010 检测）；
+    // LINKED 阶段走 TIM 输入捕获解调，SLEEP / FAULT 更无需检测，提前返回
+    // 省掉每 10ms 一次的快照 + 19x400 点 Goertzel 计算。
+    node_state_t st = app_node_fsm_get_state();
+
+    // 上升沿检测：上一次非扫频、本次为扫频即进入扫频，
+    // 清零频率去重，避免上次扫频残留的 s_prev_freq 吞掉重启后的首个事件
+    int was_in_sweep = (s_prev_fsm_state == NODE_SCAN || s_prev_fsm_state == NODE_SCAN_LISTEN);
+    s_prev_fsm_state = st;
+
+    if (st != NODE_SCAN && st != NODE_SCAN_LISTEN)
+    {
+        return;
+    }
+
+    if (!was_in_sweep)
+    {
+        s_prev_freq = 0;
     }
 
     // 步骤 1：从环形缓冲获取 ADC 快照
@@ -112,11 +148,9 @@ void app_freq_detector_task(uint32_t now_tick)
     // 步骤 4：仅在频率改变时注入 FSM 事件
     // 为什么：防止相同频率的重复状态转换；
     //        减少不必要的 FSM 重新触发和日志输出
-    static uint16_t prev_freq = 0;
-
-    if (result.freq_hz != prev_freq)
+    if (result.freq_hz != s_prev_freq)
     {
-        prev_freq = result.freq_hz;
+        s_prev_freq = result.freq_hz;
 
         // 用检测到的频率信息调用 FSM 回调
         app_node_fsm_on_sweep_detected(result.freq_hz, result.amplitude, now_tick);

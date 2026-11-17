@@ -30,9 +30,6 @@
 /* 宏定义                                                                        */
 /* ============================================================================ */
 
-/** LINKED 状态下 BFSK 解调超时（ms），与迁移前 app_node_fsm.c 中取值一致 */
-#define APP_LINK_DEMOD_TIMEOUT_MS   (5000U)
-
 /**
  * @brief 上行链路静默超时（ms）
  * @details 四个事务标志长时间全为 0 时，判定与上级通信断裂并转 SCAN_LISTEN。
@@ -175,7 +172,6 @@ static void _restart_demod(uint32_t now_tick)
                           p_dn->f0_hz,
                           p_dn->f1_hz,
                           APP_BFSK_BIT_PERIOD_MS,
-                          APP_LINK_DEMOD_TIMEOUT_MS,
                           s_ctx.hard_id,
                           now_tick);
 }
@@ -235,7 +231,7 @@ static void _run_demod(uint32_t now_tick)
         return;
     }
 
-    /* 解调会话已结束（静默/超时/错误），但帧仍未凑齐 → 丢弃半帧，重启等下一帧 */
+    /* 解调异常终止（bit 缓冲满），但帧仍未凑齐 → 丢弃半帧，重启等下一帧 */
     if (ev == MSG_RECEIVE_EVENT_SESSION_END)
     {
         _restart_demod(now_tick);

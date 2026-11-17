@@ -28,6 +28,7 @@
 #include "app_link.h"
 #include "app_scan.h"
 #include "app_scan_listen.h"
+#include "app_freq_detector.h"
 #include "app_remote_cmd.h"
 
 /* ========== APP 层初始化聚合 ========== */
@@ -46,6 +47,16 @@ void app_init_all(void)
     app_scan_init();
     app_scan_listen_init();
     app_remote_cmd_init();
+
+    /* 频率检测模块初始化（扫频/监听握手的输入源：1010 检测 + 幅度表累积）。
+     * 依赖 bsw_init_all() 已完成的 ADC 环形缓冲初始化（本模块 init 仅
+     * 复位自身状态与分析器标记）；必须在 app_node_fsm_init 之前就绪：
+     * init 会立即触发初始状态进入，扫频阶段随即开始消费检测结果。
+     * 失败仅记录不阻断启动（降级为无法建链）。 */
+    if (app_freq_detector_init() != APP_FREQ_DETECTOR_OK)
+    {
+        bsw_log("app_main: FAILED to init app_freq_detector\r\n");
+    }
 
     /* 从 Flash 恢复本机地址（串口可配 + 掉电保存）：
      * Flash 中有有效本机地址则沿用，否则回退编译期默认 LOCAL_ADDRESS。 */

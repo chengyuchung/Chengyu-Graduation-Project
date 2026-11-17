@@ -22,7 +22,7 @@
  *   - run() 只驱动解调 + 喂协议层 + 上报结果事件，不自动停解调、不缓存帧；
  *   - 取帧由调用方在收到 FRAME 事件后显式调 take_frame()（透传 proto 取帧）；
  *   - 停止是调用方的显式动作：离开接收 / 发射前必须调 stop()；
- *   - 频点/码元周期/超时/本机地址均由调用方传入；deadline、事件上报、
+ *   - 频点/码元周期/本机地址均由调用方传入；deadline、事件上报、
  *     dispatch 时机与转发方向切换全部留在调用方。
  *
  * @dependency  bsw_proto.h        (proto_frame_t / proto_err_t)
@@ -50,7 +50,7 @@ typedef enum
     MSG_RECEIVE_EVENT_NONE         = 0,   /* 继续接收中，本 tick 无结果 */
     MSG_RECEIVE_EVENT_FRAME        = 1,   /* 整帧收齐，可调用 take_frame 取走 */
     MSG_RECEIVE_EVENT_ERROR        = 2,   /* 协议层解析出错（CRC 等），半帧已丢弃 */
-    MSG_RECEIVE_EVENT_SESSION_END  = 3,   /* 解调会话结束（静默/超时/缓冲错），未凑齐整帧 */
+    MSG_RECEIVE_EVENT_SESSION_END  = 3,   /* 解调异常终止（bit 缓冲满），未凑齐整帧 */
 } msg_receive_event_t;
 
 /* ========== 公共 API ========== */
@@ -62,7 +62,6 @@ typedef enum
  * @param f0_b_hz       频对 B 低频点（Hz，bit=0），未锁定传 0 表示禁用该侧
  * @param f1_b_hz       频对 B 高频点（Hz，bit=1）
  * @param bit_period_ms 每 bit 持续时间（ms）
- * @param timeout_ms    会话监听超时（ms）
  * @param local_addr    本机地址（ADDR 域早期过滤用）
  * @param now_tick      当前时刻（ms）
  *
@@ -74,7 +73,7 @@ typedef enum
  */
 void app_msg_receive_start(uint16_t f0_a_hz, uint16_t f1_a_hz,
                            uint16_t f0_b_hz, uint16_t f1_b_hz,
-                           uint32_t bit_period_ms, uint32_t timeout_ms,
+                           uint32_t bit_period_ms,
                            uint8_t local_addr, uint32_t now_tick);
 
 /**
@@ -96,7 +95,7 @@ void app_msg_receive_stop(void);
  *         → 置胜出通道，返回 MSG_RECEIVE_EVENT_FRAME（不停解调、不取帧）
  *   - 任一通道 proto_rx_get_state() == PROTO_RX_ERROR
  *         → 置出错通道，返回 MSG_RECEIVE_EVENT_ERROR
- *   - 解调会话结束（DONE_OK / DONE_TIMEOUT / DONE_ERR）
+ *   - 解调异常终止（DONE_ERR）
  *         → 返回 MSG_RECEIVE_EVENT_SESSION_END
  *   - 其余 → MSG_RECEIVE_EVENT_NONE
  *

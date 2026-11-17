@@ -123,9 +123,10 @@ static void _start_sweep_session(uint32_t now_tick)
      * 避免监听等待打乱扫频时序 */
     bsw_bfsk_mod_enable_listen(false);
 
-    /* 关闭 ADC，停止输入捕获（发射模式不需要接收） */
+    /* 关闭 ADC，停止解调（发射模式不需要接收；显式 stop 归 IDLE 并关比较器，
+     * 避免扫频发射期间解调器仍停留在 RUNNING 状态） */
     bsw_adc_ringbuf_disable();
-    mcal_timer_ic_stop(MCAL_TIMER_TIM1);
+    app_msg_receive_stop();
     
     /* 子阶段复位：每轮扫频会话都从逐点发送开始 */
     s_ctx.scan_phase = SCAN_PHASE_SWEEP;
@@ -361,7 +362,7 @@ static void _send_ask_freq_pair(uint32_t now_tick)
  * @param reset_deadline true = 重开一个收包窗口；false = 窗口截止保持不变
  *
  * @details
- *  reset_deadline=false 用于“静默/CRC 错后重启解调”的路径：同一轮握手内
+ *  reset_deadline=false 用于“缓冲满/CRC 错后重启解调”的路径：同一轮握手内
  *  多次重启不能无限延长等待时间，否则超时退回逻辑永远不会触发。
  */
 static void _arm_rx(uint32_t now_tick, bool reset_deadline)
@@ -382,7 +383,6 @@ static void _arm_rx(uint32_t now_tick, bool reset_deadline)
                           0u,
                           0u,
                           APP_MSG_FREQ_BIT_PERIOD_MS,
-                          SCAN_WAITE_ASK_FREQ_PAIR_TIMEOUT_MS,
                           local_addr,
                           now_tick);
 
@@ -534,7 +534,7 @@ static ScanEvent_t _run_wait_freq_pair(uint32_t now_tick)
         return _small_loop_failed(now_tick);
     }
 
-    /* 解调器停了（载波静默/缓冲满）但窗口未到 → 重启继续等，截止不变 */
+    /* 解调器停了（bit 缓冲满）但窗口未到 → 重启继续等，截止不变 */
     if (ev == MSG_RECEIVE_EVENT_SESSION_END)
     {
         _arm_rx(now_tick, false);

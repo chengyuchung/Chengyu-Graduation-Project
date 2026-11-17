@@ -713,20 +713,17 @@ static void _run_quiet_observe(uint32_t now_tick)
  * @brief 以握手频对重启接收解调器（复位协议层 + 解调器）
  * @param now_tick 当前时刻（ms）
  *
- * @note SELF_REPLY 结束、以及解调出错/静默未成帧后的重启都走这里，
+ * @note SELF_REPLY 结束、以及解调出错/缓冲满未成帧后的重启都走这里，
  *       统一走 app_msg_receive_start()（内部复位协议层 + 停解调 + 启动解调）。
  */
 static void _restart_rx_demod(uint32_t now_tick)
 {
-    /* timeout_ms 传 8000：须 > 最坏转义帧长 5460（ASK 帧），否则静默模式下
-     * 正常帧未收完即被截断；常开模式下该参数惰性，仅存不用。
-     * 扫频监听只有握手频对一侧，另一侧传 0 禁用（解调器自动关该流水线） */
+    /* 扫频监听只有握手频对一侧，另一侧传 0 禁用（解调器自动关该流水线） */
     app_msg_receive_start(s_ctx.hs_f0_hz,
                           s_ctx.hs_f1_hz,
                           0u,
                           0u,
                           APP_BFSK_BIT_PERIOD_MS,
-                          8000U,
                           app_node_fsm_get_ctx()->hard_id,
                           now_tick);
 }
@@ -838,7 +835,7 @@ static ScanListenEvent_t _run_wait_ask_freq_pair(uint32_t now_tick)
         return SCAN_LISTEN_EVENT_NONE;
     }
 
-    /* 解调器采集已停（载波静默 DONE_OK / 缓冲满 DONE_ERR / 内部超时 DONE_TIMEOUT）
+    /* 解调异常终止（bit 缓冲满，仅 stop() 之外的唯一停收路径）
      * 但总控尚未截止 → 重启解调继续监听，总控截止保持不变 */
     if (ev == MSG_RECEIVE_EVENT_SESSION_END)
     {

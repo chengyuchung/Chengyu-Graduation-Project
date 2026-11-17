@@ -79,16 +79,17 @@ void app_msg_send_init(void);
 msg_send_ret_t app_msg_send_frame(const proto_frame_t *p_frame);
 
 /**
- * @brief 握手回复直发通道（不暂存、不重传）
- * @param p_frame 立即发出的帧（ASK_FREQ_PAIR）
- * @return MSG_SEND_OK = 已交给调制器
+ * @brief 握手回复直发通道（不重传、绕过发送前监听）
+ * @param p_frame 待发出的帧（ASK_FREQ_PAIR）
+ * @return MSG_SEND_OK = 已排队，由 pump 在 Tx 任务物理发出
  *
  * @details
- * - 打包后立即发出，绕过暂存缓冲与发送前监听。
+ * - 打包进暂存缓冲并标记 is_direct（绕过发送前监听），
+ *   物理发送统一在 app_msg_send_pump()（Tx 任务）中完成。
  * - 仅供扫频/握手路径使用（对端正以紧凑超时等待）；
  *   业务帧必须走 app_msg_send_frame()。
  *
- * 线程安全：仅主任务调用
+ * 线程安全：仅主任务调用（写缓冲；物理发送由 Tx 任务 pump 完成）
  */
 msg_send_ret_t app_msg_send_ack(const proto_frame_t *p_frame);
 

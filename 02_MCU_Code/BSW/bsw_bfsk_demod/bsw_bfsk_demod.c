@@ -117,12 +117,6 @@ typedef struct {
 
     /* 时间窗口解调（共享：协议层统一 bit_period） */
     uint32_t bit_period_ms;      /* 每个 bit 持续时间（协议层配置） */
-
-    /* 超时/静默管理（共享） */
-    uint32_t timeout_ms;         /* 缓存上层监听超时（ms），供冷却重开复用 */
-    uint32_t timeout_tick;       /* 超时阈值（ms） */
-    uint32_t last_edge_tick;     /* 最近一次 TIM1 跳变时刻（ms），供载波静默判定采集结束 */
-    uint32_t off_retry_deadline; /* 静默关闭后冷却到期时刻（ms），到点自动重开 */
 } demod_ctx_t;
 
 static demod_ctx_t s_ctx;  /* 全局静态变量自动零初始化 */
@@ -135,9 +129,6 @@ static freq_id_t _classify_freq(const demod_pipe_t *pipe, uint32_t half_period);
 static void _compute_pipe_bounds(demod_pipe_t *pipe);
 static void _process_freq_result(demod_pipe_t *pipe, freq_id_t freq, uint32_t now_tick);
 static void _launch(uint32_t now_tick);
-#if !DEMOD_ALWAYS_ON
-static void _demod_enter_off(uint32_t now_tick);
-#endif
 
 /* ========== 内部辅助函数（实现） ========== */
 
@@ -358,7 +349,6 @@ bsw_bfsk_demod_ret_t bsw_bfsk_demod_start(uint16_t f0_a_hz,
                                          uint16_t f0_b_hz,
                                          uint16_t f1_b_hz,
                                          uint32_t bit_period_ms,
-                                         uint32_t timeout_ms,
                                          uint8_t local_addr,
                                          uint32_t now_tick)
 {
@@ -383,7 +373,6 @@ bsw_bfsk_demod_ret_t bsw_bfsk_demod_start(uint16_t f0_a_hz,
 
     /* 共享时间参数 */
     s_ctx.bit_period_ms = bit_period_ms;
-    s_ctx.timeout_ms = timeout_ms;
 
     _launch(now_tick);
     return BSW_BFSK_DEMOD_OK;
@@ -393,7 +382,7 @@ bsw_bfsk_demod_ret_t bsw_bfsk_demod_start(uint16_t f0_a_hz,
  * @brief   用已缓存参数真正启动硬件采样并进入 RUNNING
  * @param   now_tick 当前系统时刻（ms），来自 xTaskGetTickCount()
  *
- * @note    供 bsw_bfsk_demod_start() 与静默冷却重开共用
+ * @note    供 bsw_bfsk_demod_start() 调用
  */
 static void _launch(uint32_t now_tick)
 {
@@ -409,12 +398,6 @@ static void _launch(uint32_t now_tick)
     /* 复位边沿状态 + 所有流水线 */
     _reset_all(now_tick);
 
-    /* 初始化静默判定基准：启动时尚无跳变，以当前时刻为基准 */
-    s_ctx.last_edge_tick = now_tick;
-
-    /* 设置超时（使用传入的 now_tick，不调用 HAL_GetTick()） */
-    s_ctx.timeout_tick = now_tick + s_ctx.timeout_ms;
-
     /* 使能比较器电路（正弦波→方波转换） */
     COMPARATOR_OPEN();
 
@@ -423,24 +406,6 @@ static void _launch(uint32_t now_tick)
 
     s_ctx.state = BSW_BFSK_DEMOD_RUNNING;
 }
-
-#if !DEMOD_ALWAYS_ON
-/**
- * @brief   载波静默判定后关闭解调器，进入冷却态等待自动重开
- * @param   now_tick 当前系统时刻（ms）
- */
-static void _demod_enter_off(uint32_t now_tick)
-{
-    mcal_timer_ic_stop(MCAL_TIMER_TIM1);
-    COMPARATOR_CLOSE();
-
-    /* 丢弃残留 bit（未凑成帧的尾部噪声），重开时从头开始 */
-    _reset_all(now_tick);
-
-    s_ctx.off_retry_deadline = now_tick + DEMOD_OFF_RETRY_MS;
-    s_ctx.state = BSW_BFSK_DEMOD_OFF;
-}
-#endif
 
 bsw_bfsk_demod_ret_t bsw_bfsk_demod_stop(void)
 {
@@ -457,37 +422,14 @@ bsw_bfsk_demod_ret_t bsw_bfsk_demod_stop(void)
 
 void bsw_bfsk_demod_run(uint32_t now_tick)
 {
-#if DEMOD_ALWAYS_ON
-    /* 常开模式：不进行载波静默检测，也无超时兜底。
-     * 解调器保持 RUNNING 持续监听，仅在应用层离开 demod 子状态时由 app 调用 stop 关闭。 */
+    /* 解调器持续监听：不进行载波静默自动关闭 / 自动重开，
+     * 仅在应用层离开 demod 子状态时由 app 调用 bsw_bfsk_demod_stop() 关闭。
+     * 本函数仅保留 RUNNING 状态门控，无任何自动关闭路径。 */
     (void)now_tick;
-    return;
-#else
-    /* 静默模式：静默关闭后进入冷却态，到期自动重开 */
-    if (s_ctx.state == BSW_BFSK_DEMOD_OFF) {
-        if ((int32_t)(now_tick - s_ctx.off_retry_deadline) >= 0) {
-            _launch(now_tick);
-        }
-        return;
-    }
 
     if (s_ctx.state != BSW_BFSK_DEMOD_RUNNING) {
         return;
     }
-
-    /* 载波静默检测：连续 DEMOD_SILENCE_TIMEOUT_MS 无跳变 → 判定采集结束并关闭 */
-    if ((int32_t)(now_tick - s_ctx.last_edge_tick) >= (int32_t)DEMOD_SILENCE_TIMEOUT_MS) {
-        _demod_enter_off(now_tick);
-        return;
-    }
-
-    /* 超时兜底：载波既未停也未收齐（是否成帧由上层据 proto 状态另行判定） */
-    if ((int32_t)(now_tick - s_ctx.timeout_tick) >= 0) {
-        mcal_timer_ic_stop(MCAL_TIMER_TIM1);
-        COMPARATOR_CLOSE();
-        s_ctx.state = BSW_BFSK_DEMOD_DONE_TIMEOUT;
-    }
-#endif
 }
 
 bsw_bfsk_demod_state_t bsw_bfsk_demod_get_state(void)
@@ -554,9 +496,6 @@ void HAL_TIM_IC_CaptureCallback(TIM_HandleTypeDef *htim)
 
     /* 获取当前时间戳（ISR 上下文） */
     uint32_t now_tick = xTaskGetTickCountFromISR();
-
-    /* 任何 TIM1 跳变都代表载波仍在，刷新静默判定基准 */
-    s_ctx.last_edge_tick = now_tick;
 
     /* CH1: 上升沿捕获 */
     if (htim->Channel == HAL_TIM_ACTIVE_CHANNEL_1) {
