@@ -1,0 +1,107 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600px" height="800px" viewBox="0 0 1600 800" font-family="Microsoft YaHei, PingFang SC, sans-serif">
+<rect width="1600" height="800" fill="#f5f6f8"/>
+<rect x="556.55" y="14" width="486.90000000000003" height="48" rx="24" fill="#2d5f9e"/>
+<text x="800.0" y="47" font-size="26" font-weight="bold" fill="#ffffff" text-anchor="middle">国内研究现状 · 六大方向代表成果</text>
+<text x="1560" y="36" font-size="13" fill="#98a9bd" text-anchor="end">[n] 与参考文献页编号对应</text>
+<rect x="40" y="84" width="1520" height="44" rx="10" fill="#17457c"/>
+<text x="110.0" y="113.0" font-size="20" font-weight="bold" fill="#ffffff" text-anchor="middle">技术方向</text>
+<text x="415.0" y="113.0" font-size="20" font-weight="bold" fill="#ffffff" text-anchor="middle">代表文献（团队/年份/出处）</text>
+<text x="840.0" y="113.0" font-size="20" font-weight="bold" fill="#ffffff" text-anchor="middle">核心方法</text>
+<text x="1160.0" y="113.0" font-size="20" font-weight="bold" fill="#ffffff" text-anchor="middle">典型指标</text>
+<text x="1425.0" y="113.0" font-size="20" font-weight="bold" fill="#ffffff" text-anchor="middle">局限</text>
+<rect x="40" y="130" width="1520" height="93" rx="10" fill="#ffffff" stroke="#d7e3f0" stroke-width="1.2"/>
+<circle cx="62" cy="176.5" r="12" fill="#eaf2fb" stroke="#4a86c8" stroke-width="2"/><path d="M55.25,176.5 q2.25,-5.25 4.5,0 t4.5,0 t4.5,0" fill="none" stroke="#4a86c8" stroke-width="1.5"/>
+<text x="80" y="182.1" font-size="16" font-weight="bold" fill="#17457c">泥浆脉冲</text>
+<text x="194" y="159.4" font-size="16" fill="#333333">刘修善/苏义脑, 2000, 石油学报 [37]</text>
+<text x="194" y="180.4" font-size="16" fill="#333333">梁耀, 2019, 西安石油大学学报 [38]</text>
+<text x="194" y="201.4" font-size="16" fill="#333333">张松炜(中海油), 2023, 现代制造技术与装备 [39]</text>
+<text x="664" y="159.4" font-size="16" fill="#333333">负脉冲下传＋旋转阀高速；</text>
+<text x="664" y="180.4" font-size="16" fill="#333333">密勒码＋自适应滤波；</text>
+<text x="664" y="201.4" font-size="16" fill="#333333">BPSK均衡消噪</text>
+<text x="1044" y="169.9" font-size="16" fill="#333333">3–5 bps；</text>
+<text x="1044" y="190.9" font-size="16" fill="#333333">&gt;10 bps、解码&gt;98%</text>
+<text x="1304" y="159.4" font-size="16" fill="#c0392b">跟随国外体系；</text>
+<text x="1304" y="180.4" font-size="16" fill="#c0392b">速率受泥浆</text>
+<text x="1304" y="201.4" font-size="16" fill="#c0392b">信道限制</text>
+<rect x="40" y="227" width="1520" height="93" rx="10" fill="#eef4fb" stroke="#d7e3f0" stroke-width="1.2"/>
+<circle cx="62" cy="273.5" r="12" fill="#eaf2fb" stroke="#4a86c8" stroke-width="2"/><polygon points="63.5,266.75 58.25,274.25 61.25,274.25 60.5,280.25 65.75,272.75 62.75,272.75" fill="#4a86c8"/>
+<text x="80" y="279.1" font-size="16" font-weight="bold" fill="#17457c">电磁随钻</text>
+<text x="194" y="256.4" font-size="16" fill="#333333">刘科满(中石化), 2012, 石油机械 [40]</text>
+<text x="194" y="277.4" font-size="16" fill="#333333">刘修善, 2006, 石油钻探技术 [41]</text>
+<text x="194" y="298.4" font-size="16" fill="#333333">张浩(东北石油), 2021, 石油钻探技术 [42]</text>
+<text x="664" y="256.4" font-size="16" fill="#333333">非对称偶极子钻杆天线；</text>
+<text x="664" y="277.4" font-size="16" fill="#333333">CEM-1现场3081 m/216 h；</text>
+<text x="664" y="298.4" font-size="16" fill="#333333">传输线＋有限元信道建模</text>
+<text x="1044" y="266.9" font-size="16" fill="#333333">3081 m (&gt;4 Ω·m)；</text>
+<text x="1044" y="287.9" font-size="16" fill="#333333">&gt;100 Hz损耗剧增</text>
+<text x="1304" y="266.9" font-size="16" fill="#c0392b">低阻地层深度</text>
+<text x="1304" y="287.9" font-size="16" fill="#c0392b">骤减；多仿真</text>
+<rect x="40" y="324" width="1520" height="93" rx="10" fill="#ffffff" stroke="#d7e3f0" stroke-width="1.2"/>
+<circle cx="62" cy="370.5" r="12" fill="#eaf2fb" stroke="#4a86c8" stroke-width="2"/><path d="M59.75,367.5 a3.375,3.375 0 0 1 0,6.0" fill="none" stroke="#4a86c8" stroke-width="1.5"/><path d="M62.0,369.0 a2.25,2.25 0 0 1 0,3.0" fill="none" stroke="#4a86c8" stroke-width="1.5"/><path d="M64.25,370.5 a1.125,1.125 0 0 1 0,0.0" fill="none" stroke="#4a86c8" stroke-width="1.5"/><circle cx="56.75" cy="370.5" r="1.5" fill="#4a86c8"/>
+<text x="80" y="376.1" font-size="16" font-weight="bold" fill="#17457c">声波钻柱</text>
+<text x="194" y="342.9" font-size="16" fill="#333333">管志川, 2012, 石油学报 [43]</text>
+<text x="194" y="363.9" font-size="16" fill="#333333">蔡文军, 2016, 天然气工业 [44]</text>
+<text x="194" y="384.9" font-size="16" fill="#333333">周静(西安石油), 2015, 石油矿场机械 [45]</text>
+<text x="194" y="405.9" font-size="16" fill="#333333">王庆, 2020, 中国矿业大学学报 [46]</text>
+<text x="664" y="353.4" font-size="16" fill="#333333">传递矩阵通阻带；现场最佳</text>
+<text x="664" y="374.4" font-size="16" fill="#333333">频点600/650/950 Hz；</text>
+<text x="664" y="395.4" font-size="16" fill="#333333">频谱评价指导载频优选</text>
+<text x="1044" y="363.9" font-size="16" fill="#333333">400–4000 Hz；</text>
+<text x="1044" y="384.9" font-size="16" fill="#333333">清水~0.05 dB/m</text>
+<text x="1304" y="353.4" font-size="16" fill="#c0392b">浅井单点激励；</text>
+<text x="1304" y="374.4" font-size="16" fill="#c0392b">无调制解调与</text>
+<text x="1304" y="395.4" font-size="16" fill="#c0392b">建链协议</text>
+<rect x="40" y="421" width="1520" height="93" rx="10" fill="#eef4fb" stroke="#d7e3f0" stroke-width="1.2"/>
+<circle cx="62" cy="467.5" r="12" fill="#eaf2fb" stroke="#4a86c8" stroke-width="2"/><path d="M55.25,467.5 H64.25" fill="none" stroke="#4a86c8" stroke-width="1.5"/><rect x="64.25" y="464.5" width="4.5" height="6.0" rx="1.125" fill="#4a86c8"/>
+<text x="80" y="463.1" font-size="16" font-weight="bold" fill="#17457c">有线/磁耦</text>
+<text x="80" y="483.1" font-size="16" font-weight="bold" fill="#17457c">合钻杆</text>
+<text x="194" y="450.4" font-size="16" fill="#333333">刘选朝(西安石油), 2006, 石油钻探技术 [47]</text>
+<text x="194" y="471.4" font-size="16" fill="#333333">孙浩玉, 2013, 中国石油大学学报 [48]</text>
+<text x="194" y="492.4" font-size="16" fill="#333333">胡永建(中石油), 2019, 石油钻探技术 [49]</text>
+<text x="664" y="450.4" font-size="16" fill="#333333">导线钻柱输电＋信息；</text>
+<text x="664" y="471.4" font-size="16" fill="#333333">高频变压器磁感应耦合；</text>
+<text x="664" y="492.4" font-size="16" fill="#333333">S参数仿真选载频匹配</text>
+<text x="1044" y="460.9" font-size="16" fill="#333333">300–500 kb/s（地面）；</text>
+<text x="1044" y="481.9" font-size="16" fill="#333333">20节 115.2 kb/s</text>
+<text x="1304" y="450.4" font-size="16" fill="#c0392b">需专用钻杆/接头；</text>
+<text x="1304" y="471.4" font-size="16" fill="#c0392b">无中继&gt;300 m、</text>
+<text x="1304" y="492.4" font-size="16" fill="#c0392b">长距需中继</text>
+<rect x="40" y="518" width="1520" height="93" rx="10" fill="#ffffff" stroke="#d7e3f0" stroke-width="1.2"/>
+<circle cx="62" cy="564.5" r="12" fill="#eaf2fb" stroke="#4a86c8" stroke-width="2"/><ellipse cx="62" cy="562.25" rx="6.0" ry="2.25" fill="none" stroke="#4a86c8" stroke-width="1.5"/><ellipse cx="62" cy="566.75" rx="6.0" ry="2.25" fill="none" stroke="#4a86c8" stroke-width="1.5"/>
+<text x="80" y="560.1" font-size="16" font-weight="bold" fill="#17457c">感应耦合/</text>
+<text x="80" y="580.1" font-size="16" font-weight="bold" fill="#17457c">智能完井</text>
+<text x="194" y="557.9" font-size="16" fill="#333333">郑立臣(勘探院), 2017, 石油勘探与开发 [55]</text>
+<text x="194" y="578.9" font-size="16" fill="#333333">杨清海(勘探院), 2025, 石油勘探与开发 [50]</text>
+<text x="664" y="547.4" font-size="16" fill="#333333">油套管振动波OOK下传控制；</text>
+<text x="664" y="568.4" font-size="16" fill="#333333">电磁耦合传能＋信号双向；</text>
+<text x="664" y="589.4" font-size="16" fill="#333333">大庆10口井现场</text>
+<text x="1044" y="557.9" font-size="16" fill="#333333">分层注水现场；</text>
+<text x="1044" y="578.9" font-size="16" fill="#333333">近距耦合供电</text>
+<text x="1304" y="547.4" font-size="16" fill="#c0392b">管柱间近距耦合；</text>
+<text x="1304" y="568.4" font-size="16" fill="#c0392b">非长距共享</text>
+<text x="1304" y="589.4" font-size="16" fill="#c0392b">总线</text>
+<rect x="40" y="615" width="1520" height="93" rx="10" fill="#eef4fb" stroke="#d7e3f0" stroke-width="1.2"/>
+<circle cx="62" cy="661.5" r="12" fill="#eaf2fb" stroke="#4a86c8" stroke-width="2"/><path d="M55.25,664.5 V658.5 H59.75 V664.5 H64.25 V658.5 H68.75" fill="none" stroke="#4a86c8" stroke-width="1.5"/>
+<text x="80" y="657.1" font-size="16" font-weight="bold" fill="#17457c">BFSK/</text>
+<text x="80" y="677.1" font-size="16" font-weight="bold" fill="#17457c">扫频选频</text>
+<text x="194" y="633.9" font-size="16" fill="#333333">韩晓文(渤海钻探), 2016, 录井工程 [51]</text>
+<text x="194" y="654.9" font-size="16" fill="#333333">苏毅, 2013, 石油勘探与开发 [52]</text>
+<text x="194" y="675.9" font-size="16" fill="#333333">中石油, 2025, CN119395681A [53]</text>
+<text x="194" y="696.9" font-size="16" fill="#333333">熊皓, 1997, 地球物理学报 [54]</text>
+<text x="664" y="644.4" font-size="16" fill="#333333">电源线载波FSK单总线多节点；</text>
+<text x="664" y="665.4" font-size="16" fill="#333333">LM1893 FSK钻杆-大地；</text>
+<text x="664" y="686.4" font-size="16" fill="#333333">400–600 MHz扫频选频(探测天线)</text>
+<text x="1044" y="644.4" font-size="16" fill="#333333">多节点单总线已</text>
+<text x="1044" y="665.4" font-size="16" fill="#333333">萌芽；扫频未用于</text>
+<text x="1044" y="686.4" font-size="16" fill="#333333">低频通信总线</text>
+<text x="1304" y="644.4" font-size="16" fill="#c0392b">无扫频建链；</text>
+<text x="1304" y="665.4" font-size="16" fill="#c0392b">缺乏半双工</text>
+<text x="1304" y="686.4" font-size="16" fill="#c0392b">多节点仲裁</text>
+<line x1="180" y1="132" x2="180" y2="706" stroke="#e3ecf5" stroke-width="1"/>
+<line x1="650" y1="132" x2="650" y2="706" stroke="#e3ecf5" stroke-width="1"/>
+<line x1="1030" y1="132" x2="1030" y2="706" stroke="#e3ecf5" stroke-width="1"/>
+<line x1="1290" y1="132" x2="1290" y2="706" stroke="#e3ecf5" stroke-width="1"/>
+<rect x="40" y="724" width="1520" height="58" rx="12" fill="#fdf1f1" stroke="#c0392b" stroke-width="1.5"/>
+<polygon points="78,736 68,754 76,754 70,770 84,750 76,750" fill="#e6a23c"/>
+<text x="100" y="760.0" font-size="19" font-weight="bold" fill="#c0392b">述评：国内以点对点/近距耦合为主；“多节点共享总线＋自动扫频握手建链”基本空白 → 本课题切入点</text>
+</svg>

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="740" height="260" viewBox="0 0 740 260" font-family="'Microsoft YaHei', 'PingFang SC', sans-serif">
+<defs><linearGradient id="gB" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1d4ed8"/><stop offset="1" stop-color="#3b82f6"/></linearGradient></defs>
+<rect x="0" y="0" width="740" height="260" rx="14" fill="#ffffff" stroke="#e2e8f0"/>
+<rect x="0" y="0" width="740" height="54" rx="14" fill="url(#gB)"/>
+<rect x="0" y="26" width="740" height="28" fill="url(#gB)"/>
+<text x="24" y="36" font-size="20" font-weight="bold" fill="#ffffff">在投论文①</text>
+<rect x="24" y="74" width="692" height="64" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+<text x="44" y="96" font-size="12" fill="#64748b">论文名称</text>
+<text x="44" y="121" font-size="18" font-weight="bold" fill="#1e3a8a">《一种面向超深井电磁通信的多中继自适应盲扫建联方法》</text>
+<rect x="24" y="154" width="692" height="64" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+<text x="44" y="176" font-size="12" fill="#64748b">投稿期刊</text>
+<text x="44" y="201" font-size="18" font-weight="bold" fill="#1e3a8a">《石油钻探技术》 · IEEE Access</text>
+</svg>

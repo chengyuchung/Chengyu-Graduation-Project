@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { background:#eef2f7; font-family:"Microsoft YaHei","PingFang SC",sans-serif; }
+  #poster { width:1680px; background:#ffffff; padding:36px 40px 30px; }
+  header { display:flex; align-items:baseline; gap:18px; border-bottom:3px solid #1f3864; padding-bottom:14px; margin-bottom:24px; }
+  header h1 { font-size:34px; color:#1f3864; letter-spacing:2px; }
+  header .sub { font-size:16px; color:#64748b; }
+  .cols { display:flex; gap:22px; align-items:stretch; }
+  .col { flex:1; border-radius:14px; overflow:hidden; border:1px solid #e2e8f0; box-shadow:0 2px 8px rgba(15,23,42,.08); display:flex; flex-direction:column; }
+  .col > h2 { font-size:20px; color:#fff; padding:12px 18px; letter-spacing:1px; }
+  .c1 > h2 { background:linear-gradient(135deg,#1d4ed8,#3b82f6); }
+  .c2 > h2 { background:linear-gradient(135deg,#15803d,#22c55e); }
+  .c3 > h2 { background:linear-gradient(135deg,#c2410c,#f97316); }
+  .body { padding:16px; display:flex; flex-direction:column; gap:14px; flex:1; }
+  .c1 .body { background:#eff6ff; justify-content:space-between; } .c2 .body { background:#f0fdf4; } .c3 .body { background:#fff7ed; }
+  /* 成果一：数量徽章 */
+  .badges { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; }
+  .badge { background:#fff; border:1px solid #bfdbfe; border-radius:12px; padding:20px 8px; text-align:center; }
+  .badge .n { font-size:42px; font-weight:800; color:#1d4ed8; line-height:1.1; }
+  .badge .n small { font-size:15px; font-weight:600; color:#3b82f6; margin-left:2px; }
+  .badge .t { font-size:15px; color:#1e3a8a; margin-top:6px; font-weight:600; }
+  .badge.wide { grid-column:span 1; }
+  .note1 { font-size:13px; color:#475569; background:#dbeafe; border-radius:8px; padding:8px 12px; }
+  .sums { display:flex; gap:12px; }
+  .sum { flex:1; background:linear-gradient(135deg,#1e40af,#3b82f6); color:#fff; border-radius:10px; padding:14px 10px; text-align:center; font-size:15px; font-weight:600; }
+  .sum b { font-size:26px; margin:0 2px; }
+  /* 通用小卡 */
+  .card { background:#fff; border-radius:12px; padding:14px 16px; border:1px solid #e2e8f0; }
+  .c2 .card { border-color:#bbf7d0; } .c3 .card { border-color:#fed7aa; }
+  .card h3 { font-size:17px; margin-bottom:10px; display:flex; align-items:center; gap:8px; }
+  .c2 h3 { color:#14532d; } .c3 h3 { color:#7c2d12; }
+  .idx { display:inline-flex; width:24px; height:24px; border-radius:50%; color:#fff; font-size:14px; align-items:center; justify-content:center; flex:none; }
+  .c2 .idx { background:#16a34a; } .c3 .idx { background:#ea580c; }
+  .cap { font-size:13px; color:#64748b; margin-top:8px; }
+  /* 硬件节点链 */
+  .chain { display:flex; align-items:stretch; gap:0; }
+  .node { flex:1; background:#dcfce7; border:1.5px solid #16a34a; border-radius:10px; padding:8px 6px; text-align:center; }
+  .node .nm { font-size:14.5px; font-weight:700; color:#14532d; }
+  .node .ad { font-size:12.5px; color:#16a34a; font-family:Consolas,monospace; margin-top:3px; }
+  .link { width:52px; display:flex; flex-direction:column; align-items:center; justify-content:center; color:#16a34a; font-size:12px; }
+  .link .ar { font-size:18px; letter-spacing:-2px; }
+  /* 固件分层 */
+  .fw { display:flex; gap:12px; align-items:stretch; }
+  .layers { width:118px; display:flex; flex-direction:column; gap:4px; flex:none; }
+  .layer { border-radius:6px; text-align:center; font-size:13px; font-weight:700; padding:5px 0; color:#fff; }
+  .l-app { background:#16a34a; } .l-bsw { background:#4ade80; color:#14532d; } .l-mcal { background:#86efac; color:#14532d; } .l-rtos { background:#14532d; }
+  .tags { display:flex; flex-wrap:wrap; gap:8px; align-content:flex-start; }
+  .tag { font-size:13px; border-radius:999px; padding:5px 12px; font-weight:600; }
+  .c2 .tag { background:#dcfce7; color:#166534; border:1px solid #86efac; }
+  .c3 .tag { background:#ffedd5; color:#9a3412; border:1px solid #fdba74; }
+  .tag.hot { background:#ea580c; color:#fff; border-color:#ea580c; }
+  /* 指标 chips */
+  .chips { display:flex; flex-wrap:wrap; gap:8px; }
+  .chip { background:#fff7ed; border:1px solid #fdba74; border-radius:8px; padding:6px 10px; font-size:13.5px; color:#7c2d12; font-weight:600; }
+  .chip b { color:#ea580c; font-size:15px; }
+  .chip.big { background:#ea580c; border-color:#ea580c; color:#fff; }
+  .chip.big b { color:#fff; font-size:17px; }
+  /* 实测闭环流程 */
+  .flow { display:flex; flex-direction:column; gap:0; }
+  .step { background:#ffedd5; border:1px solid #fdba74; border-radius:8px; padding:7px 12px; font-size:13.5px; color:#7c2d12; font-weight:600; }
+  .step.final { background:#ea580c; color:#fff; border-color:#ea580c; }
+  .down { text-align:center; color:#ea580c; font-size:15px; line-height:1.2; padding:1px 0; }
+  /* 底部支撑关系 */
+  footer { margin-top:22px; display:flex; align-items:center; justify-content:center; gap:14px; }
+  .fbox { border-radius:10px; padding:10px 22px; font-size:16px; font-weight:700; color:#fff; }
+  .f2 { background:#16a34a; } .f3 { background:#ea580c; } .f1 { background:#1d4ed8; }
+  .farrow { display:flex; flex-direction:column; align-items:center; color:#475569; font-size:13px; }
+  .farrow .line { width:150px; border-top:2.5px dashed #94a3b8; position:relative; margin-top:4px; }
+  .farrow .line::after { content:""; position:absolute; right:-2px; top:-6px; border-left:9px solid #94a3b8; border-top:5px solid transparent; border-bottom:5px solid transparent; }
+</style>
+</head>
+<body>
+<div id="poster">
+  <header>
+    <h1>预期成果</h1>
+    <div class="sub">学术与知识产权 · 软硬件系统 · 技术与验证指标 —— 三维成果体系</div>
+  </header>
+  <div class="cols">
+    <!-- 成果一 -->
+    <section class="col c1">
+      <h2>一、学术与知识产权成果</h2>
+      <div class="body">
+        <div class="badges">
+          <div class="badge"><div class="n">2<small>篇</small></div><div class="t">学术论文</div></div>
+          <div class="badge"><div class="n">1<small>篇</small></div><div class="t">会议论文</div></div>
+          <div class="badge"><div class="n">1<small>篇</small></div><div class="t">学位论文</div></div>
+          <div class="badge"><div class="n">1<small>项</small></div><div class="t">专利</div></div>
+          <div class="badge"><div class="n">1<small>项</small></div><div class="t">软著</div></div>
+        </div>
+        <div class="note1">论文与知识产权由系统研制与实测验证中提炼的核心方法支撑（见底部支撑关系）。</div>
+        <div class="sums">
+          <div class="sum">论文合计<b>4</b>篇</div>
+          <div class="sum">知识产权合计<b>2</b>项</div>
+        </div>
+      </div>
+    </section>
+    <!-- 成果二 -->
+    <section class="col c2">
+      <h2>二、软硬件系统成果</h2>
+      <div class="body">
+        <div class="card">
+          <h3><span class="idx">1</span>多级中继硬件样机</h3>
+          <div class="chain">
+            <div class="node"><div class="nm">井上主机</div><div class="ad">0x0</div></div>
+            <div class="link"><span>磁耦合</span><span class="ar">⇄</span></div>
+            <div class="node"><div class="nm">多级中继</div><div class="ad">0x1–0xD</div></div>
+            <div class="link"><span>磁耦合</span><span class="ar">⇄</span></div>
+            <div class="node"><div class="nm">井下底节</div><div class="ad">0xE</div></div>
+          </div>
+          <div class="cap">磁耦合通信节点样机制作与联调</div>
+        </div>
+        <div class="card">
+          <h3><span class="idx">2</span>一体化嵌入式固件</h3>
+          <div class="fw">
+            <div class="layers">
+              <div class="layer l-app">APP</div>
+              <div class="layer l-bsw">BSW</div>
+              <div class="layer l-mcal">MCAL</div>
+              <div class="layer l-rtos">FreeRTOS</div>
+            </div>
+            <div class="tags">
+              <span class="tag">一套固件兼容三种角色</span>
+              <span class="tag">盲扫建联</span>
+              <span class="tag">双通道并行解调</span>
+              <span class="tag">旁路自愈</span>
+            </div>
+          </div>
+          <div class="cap">FreeRTOS + APP/BSW/MCAL 分层架构</div>
+        </div>
+        <div class="card">
+          <h3><span class="idx">3</span>地面监控上位机</h3>
+          <div class="tags">
+            <span class="tag">Qt 远程监控终端迭代升级</span>
+            <span class="tag">多节点拓扑监控</span>
+            <span class="tag">温压电曲线导出</span>
+            <span class="tag">异常工况趋势预警</span>
+          </div>
+        </div>
+      </div>
+    </section>
+    <!-- 成果三 -->
+    <section class="col c3">
+      <h2>三、预期达成技术与验证指标</h2>
+      <div class="body">
+        <div class="card">
+          <h3><span class="idx">1</span>快速盲扫建联</h3>
+          <div class="chips">
+            <span class="chip"><b>125–1025</b> Hz</span>
+            <span class="chip"><b>19</b> 频点</span>
+            <span class="chip">步进 <b>50</b> Hz</span>
+            <span class="chip">单频点驻留 <b>40</b> ms</span>
+            <span class="chip big">全频段盲扫仅 <b>760</b> ms</span>
+          </div>
+          <div class="cap">无控制信令下实现防撞建联</div>
+        </div>
+        <div class="card">
+          <h3><span class="idx">2</span>无同步并行解调</h3>
+          <div class="tags">
+            <span class="tag">无全局时钟同步</span>
+            <span class="tag">半周期测频 + 双机制时间窗</span>
+            <span class="tag">可靠码元自同步</span>
+            <span class="tag">上下行双通道常听</span>
+          </div>
+        </div>
+        <div class="card">
+          <h3><span class="idx">3</span>系统级实测闭环</h3>
+          <div class="flow">
+            <div class="step">实验室多级模拟管柱联调</div>
+            <div class="down">↓</div>
+            <div class="step">模拟井筒 / 外场实测</div>
+            <div class="down">↓</div>
+            <div class="step">实际下井测试</div>
+            <div class="down">↓</div>
+            <div class="step final">输出系统鲁棒性测试报告</div>
+          </div>
+          <div class="tags" style="margin-top:10px;">
+            <span class="tag hot">断链旁路自愈</span>
+            <span class="tag hot">掉电免扫恢复</span>
+            <span class="tag hot">抗工频干扰</span>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+  <footer>
+    <div class="fbox f2">软硬件系统</div>
+    <div class="farrow"><span>工程实现 · 联调验证</span><div class="line"></div></div>
+    <div class="fbox f3">技术与验证指标</div>
+    <div class="farrow"><span>实测数据 · 方法提炼</span><div class="line"></div></div>
+    <div class="fbox f1">学术与知识产权</div>
+  </footer>
+</div>
+</body>
+</html>

@@ -1,0 +1,123 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" font-family="Microsoft YaHei, PingFang SC, sans-serif">
+  <defs>
+    <linearGradient id="gBlue" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1d4ed8"/><stop offset="1" stop-color="#3b82f6"/>
+    </linearGradient>
+    <linearGradient id="gGreen" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#15803d"/><stop offset="1" stop-color="#22c55e"/>
+    </linearGradient>
+    <marker id="arrB" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0,0 L12,6 L0,12 z" fill="#1d4ed8"/>
+    </marker>
+    <marker id="arrG" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0,0 L12,6 L0,12 z" fill="#16a34a"/>
+    </marker>
+    <marker id="arrS" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0,0 L12,6 L0,12 z" fill="#94a3b8"/>
+    </marker>
+  </defs>
+
+  <rect width="1600" height="900" fill="#ffffff"/>
+  <text x="40" y="60" font-size="34" font-weight="bold" fill="#1f3864" letter-spacing="2">专利和软著</text>
+  <text x="40" y="94" font-size="16" fill="#64748b">发明专利 1 项 · 撰写中 ｜ 软著 1 项 · 完善中 —— 方法保护与表达保护互补</text>
+  <line x1="40" y1="112" x2="1560" y2="112" stroke="#1f3864" stroke-width="3"/>
+
+  <!-- ================= 左卡：发明专利 ================= -->
+  <rect x="40" y="140" width="740" height="640" rx="14" fill="#ffffff" stroke="#e2e8f0"/>
+  <rect x="40" y="140" width="740" height="54" rx="14" fill="url(#gBlue)"/>
+  <rect x="40" y="168" width="740" height="26" fill="url(#gBlue)"/>
+  <text x="64" y="175" font-size="20" font-weight="bold" fill="#ffffff">发明专利 ×1 · 撰写中</text>
+
+  <rect x="64" y="214" width="692" height="64" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+  <text x="84" y="241" font-size="17" font-weight="bold" fill="#1e3a8a">一种半双工总线通信的扫频握手建链方法及系统</text>
+  <text x="84" y="265" font-size="13" fill="#3b82f6">交底书已成稿 · 待发明人确认后进入申请阶段</text>
+
+  <text x="64" y="312" font-size="15" font-weight="bold" fill="#1e3a8a">核心保护点（独权构思）</text>
+  <g font-size="15" fill="#1e3a8a" text-anchor="middle">
+    <rect x="64" y="328" width="212" height="40" rx="20" fill="#dbeafe" stroke="#93c5fd"/>
+    <text x="170" y="354">扫频触发</text>
+    <rect x="292" y="328" width="212" height="40" rx="20" fill="#dbeafe" stroke="#93c5fd"/>
+    <text x="398" y="354">幅值频对决选</text>
+    <rect x="520" y="328" width="236" height="40" rx="20" fill="#dbeafe" stroke="#93c5fd"/>
+    <text x="638" y="354">时隙能量避让信标</text>
+    <rect x="64" y="380" width="236" height="40" rx="20" fill="#dbeafe" stroke="#93c5fd"/>
+    <text x="182" y="406">三次握手无末轮确认</text>
+    <rect x="316" y="380" width="236" height="40" rx="20" fill="#dbeafe" stroke="#93c5fd"/>
+    <text x="434" y="406">检查点回退重试</text>
+  </g>
+
+  <text x="64" y="466" font-size="15" font-weight="bold" fill="#1e3a8a">当前进度</text>
+  <g text-anchor="middle">
+    <rect x="64" y="484" width="150" height="66" rx="10" fill="#1d4ed8"/>
+    <text x="139" y="512" font-size="15" font-weight="bold" fill="#ffffff">专利点挖掘</text>
+    <text x="139" y="536" font-size="12" fill="#bfdbfe">✓ 已完成</text>
+    <line x1="216" y1="517" x2="240" y2="517" stroke="#1d4ed8" stroke-width="2.5" marker-end="url(#arrB)"/>
+    <rect x="244" y="484" width="150" height="66" rx="10" fill="#1d4ed8"/>
+    <text x="319" y="512" font-size="15" font-weight="bold" fill="#ffffff">查新检索</text>
+    <text x="319" y="536" font-size="12" fill="#bfdbfe">✓ 已完成</text>
+    <line x1="396" y1="517" x2="420" y2="517" stroke="#1d4ed8" stroke-width="2.5" marker-end="url(#arrB)"/>
+    <rect x="424" y="484" width="150" height="66" rx="10" fill="#ea580c"/>
+    <text x="499" y="512" font-size="15" font-weight="bold" fill="#ffffff">交底书撰写</text>
+    <text x="499" y="536" font-size="12" fill="#ffedd5">当前 · 已成稿</text>
+    <line x1="576" y1="517" x2="600" y2="517" stroke="#94a3b8" stroke-width="2.5" stroke-dasharray="5 4" marker-end="url(#arrS)"/>
+    <rect x="604" y="484" width="150" height="66" rx="10" fill="#f1f5f9" stroke="#cbd5e1" stroke-dasharray="6 4"/>
+    <text x="679" y="512" font-size="15" font-weight="bold" fill="#64748b">申请与提交</text>
+    <text x="679" y="536" font-size="12" fill="#94a3b8">待启动</text>
+  </g>
+
+  <rect x="64" y="586" width="692" height="168" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
+  <g font-size="14" fill="#475569">
+    <text x="84" y="618">· 查新已完成：最接近现有技术为光无线组网握手建链（D1），</text>
+    <text x="98" y="644">本案为有线总线频率维度扫频建链，介质与手段均不同；</text>
+    <text x="84" y="676">· 创造性内核：扫频＋频对决选＋时隙避让＋三次握手＋</text>
+    <text x="98" y="702">检查点回退的整体组合，而非单一频率自适应；</text>
+    <text x="84" y="734">· 下一步：发明人确认交底书后，可进入申请文件与提交。</text>
+  </g>
+
+  <!-- ================= 右卡：软著 ================= -->
+  <rect x="820" y="140" width="740" height="640" rx="14" fill="#ffffff" stroke="#e2e8f0"/>
+  <rect x="820" y="140" width="740" height="54" rx="14" fill="url(#gGreen)"/>
+  <rect x="820" y="168" width="740" height="26" fill="url(#gGreen)"/>
+  <text x="844" y="175" font-size="20" font-weight="bold" fill="#ffffff">软件著作权 ×1 · 完善中</text>
+
+  <rect x="844" y="214" width="692" height="64" rx="10" fill="#f0fdf4" stroke="#bbf7d0"/>
+  <text x="864" y="252" font-size="17" font-weight="bold" fill="#14532d">登记客体软件：油井双向通信系统远程终端</text>
+  <rect x="1280" y="228" width="236" height="36" rx="18" fill="#ffedd5" stroke="#fdba74"/>
+  <text x="1398" y="252" font-size="14" font-weight="bold" fill="#9a3412" text-anchor="middle">功能还未开发完全</text>
+
+  <text x="844" y="312" font-size="15" font-weight="bold" fill="#14532d">登记路径</text>
+  <g>
+    <rect x="844" y="328" width="692" height="56" rx="10" fill="#16a34a"/>
+    <text x="864" y="362" font-size="15" font-weight="bold" fill="#ffffff">功能开发与完善</text>
+    <rect x="1380" y="340" width="136" height="32" rx="16" fill="#ffffff" opacity="0.9"/>
+    <text x="1448" y="362" font-size="13" font-weight="bold" fill="#15803d" text-anchor="middle">进行中</text>
+    <line x1="1190" y1="386" x2="1190" y2="402" stroke="#16a34a" stroke-width="2.5" marker-end="url(#arrG)"/>
+    <rect x="844" y="406" width="692" height="56" rx="10" fill="#f1f5f9" stroke="#cbd5e1" stroke-dasharray="6 4"/>
+    <text x="864" y="440" font-size="15" font-weight="bold" fill="#64748b">功能冻结与系统测试</text>
+    <text x="1448" y="440" font-size="13" fill="#94a3b8" text-anchor="middle">待启动</text>
+    <line x1="1190" y1="464" x2="1190" y2="480" stroke="#94a3b8" stroke-width="2.5" stroke-dasharray="5 4" marker-end="url(#arrS)"/>
+    <rect x="844" y="484" width="692" height="56" rx="10" fill="#f1f5f9" stroke="#cbd5e1" stroke-dasharray="6 4"/>
+    <text x="864" y="518" font-size="15" font-weight="bold" fill="#64748b">登记材料准备（源代码 · 说明文档）</text>
+    <text x="1448" y="518" font-size="13" fill="#94a3b8" text-anchor="middle">待启动</text>
+    <line x1="1190" y1="542" x2="1190" y2="558" stroke="#94a3b8" stroke-width="2.5" stroke-dasharray="5 4" marker-end="url(#arrS)"/>
+    <rect x="844" y="562" width="692" height="56" rx="10" fill="#f1f5f9" stroke="#cbd5e1" stroke-dasharray="6 4"/>
+    <text x="864" y="596" font-size="15" font-weight="bold" fill="#64748b">软著登记申请</text>
+    <text x="1448" y="596" font-size="13" fill="#94a3b8" text-anchor="middle">待启动</text>
+  </g>
+
+  <rect x="844" y="646" width="692" height="108" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
+  <g font-size="14" fill="#475569">
+    <text x="864" y="678">· 软著保护代码表达，与专利的方法/协议流程保护互补；</text>
+    <text x="864" y="710">· 建议核心功能定型并完成测试后再整理登记材料，</text>
+    <text x="878" y="736">避免登记版本与最终版本不一致。</text>
+  </g>
+
+  <!-- ================= 底部：双保护互补 ================= -->
+  <rect x="340" y="812" width="300" height="52" rx="10" fill="url(#gBlue)"/>
+  <text x="490" y="845" font-size="17" font-weight="bold" fill="#ffffff" text-anchor="middle">专利 · 方法/协议保护</text>
+  <line x1="650" y1="838" x2="950" y2="838" stroke="#94a3b8" stroke-width="2.5" stroke-dasharray="7 5" marker-end="url(#arrS)"/>
+  <line x1="950" y1="838" x2="650" y2="838" stroke="#94a3b8" stroke-width="2.5" stroke-dasharray="7 5" marker-end="url(#arrS)"/>
+  <text x="800" y="826" font-size="14" fill="#475569" text-anchor="middle">互补 · 双重保护</text>
+  <rect x="960" y="812" width="300" height="52" rx="10" fill="url(#gGreen)"/>
+  <text x="1110" y="845" font-size="17" font-weight="bold" fill="#ffffff" text-anchor="middle">软著 · 代码表达保护</text>
+</svg>

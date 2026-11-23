@@ -569,16 +569,17 @@ z
     <text style="font-size: 9px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: middle; fill: #5b6470" x="36.95256" y="68.704401" transform="rotate(-0 36.95256 68.704401)">时间</text>
    </g>
    <g id="text_10">
-    <text style="font-size: 8.8px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: start; fill: #4a5260" x="200.59164" y="129.332374" transform="rotate(-0 200.59164 129.332374)">扫频信号（19 频点 × 40 ms，共 760 ms）</text>
+    <text style="font-size: 8.8px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: start; fill: #4a5260" x="200.59164" y="124.5" transform="rotate(-0 200.59164 124.5)">扫频信号（n 频点 × <tspan font-style="italic">t</tspan><tspan style="font-size: 6.2px" dy="1.8">bit_total</tspan><tspan dy="-1.8">）</tspan></text>
+    <text style="font-size: 8.8px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: start; fill: #4a5260" x="200.59164" y="135.5" transform="rotate(-0 200.59164 135.5)">共 n·<tspan font-style="italic">t</tspan><tspan style="font-size: 6.2px" dy="1.8">bit_total</tspan></text>
    </g>
    <g id="text_11">
     <text style="font-size: 8.8px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: start; fill: #b96416" x="200.59164" y="223.128348" transform="rotate(-0 200.59164 223.128348)">1010 交替波形占用总线（f0/f1）</text>
    </g>
    <g id="text_12">
-    <text style="font-size: 8.8px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: start; fill: #b96416" x="200.59164" y="233.2229" transform="rotate(-0 200.59164 233.2229)">每 40 ms 切换一次</text>
+    <text style="font-size: 8.8px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: start; fill: #b96416" x="200.59164" y="233.2229" transform="rotate(-0 200.59164 233.2229)">每 <tspan font-style="italic">t</tspan><tspan style="font-size: 6.2px" dy="1.8">bit_total</tspan><tspan dy="-1.8"> 切换一次</tspan></text>
    </g>
    <g id="text_13">
-    <text style="font-size: 8.6px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: end; fill: #2b7bb9" x="152.24373" y="134.785082" transform="rotate(-0 152.24373 134.785082)">850 ms 会话</text>
+    <text style="font-size: 8.6px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: end; fill: #2b7bb9" x="152.24373" y="134.785082" transform="rotate(-0 152.24373 134.785082)"><tspan font-style="italic">t</tspan><tspan style="font-size: 6.2px" dy="1.8">scan_total</tspan><tspan dy="-1.8"> 会话</tspan></text>
    </g>
    <g id="text_14">
     <text style="font-size: 8.6px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: start; fill: #2b7bb9" x="191.665872" y="186.280215" transform="rotate(-0 191.665872 186.280215)">会话到期，转听 1010</text>
@@ -590,25 +591,25 @@ z
     <text style="font-size: 8.6px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: start; fill: #2b7bb9" x="191.665872" y="258.268187" transform="rotate(-0 191.665872 258.268187)">锁定下行频对</text>
    </g>
    <g id="text_17">
-    <text style="font-size: 8.6px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: end; fill: #2b7bb9" x="152.24373" y="304.901164" transform="rotate(-0 152.24373 304.901164)">等对端 1010 收尾 1 s</text>
+    <text style="font-size: 8.6px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: end; fill: #2b7bb9" x="152.24373" y="304.901164" transform="rotate(-0 152.24373 304.901164)">等对端 1010 收尾 <tspan font-style="italic">t</tspan><tspan style="font-size: 6.2px" dy="1.8">1010</tspan></text>
    </g>
    <g id="text_18">
     <text style="font-size: 8.8px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: start; fill: #b96416" x="435.636864" y="137.969211" transform="rotate(-0 435.636864 137.969211)">逐频点累积幅度表</text>
    </g>
    <g id="text_19">
-    <text style="font-size: 8.6px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: end; fill: #b96416" x="376.131744" y="152.037679" transform="rotate(-0 376.131744 152.037679)">850 ms 会话</text>
+    <text style="font-size: 8.6px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: end; fill: #b96416" x="376.131744" y="152.037679" transform="rotate(-0 376.131744 152.037679)"><tspan font-style="italic">t</tspan><tspan style="font-size: 6.2px" dy="1.8">scan_total</tspan><tspan dy="-1.8"> 会话</tspan></text>
    </g>
    <g id="text_20">
     <text style="font-size: 8.6px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: start; fill: #b96416" x="435.636864" y="190.971716" transform="rotate(-0 435.636864 190.971716)">会话到期：决选频对 (f0, f1)</text>
    </g>
    <g id="text_21">
-    <text style="font-size: 8.6px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: start; fill: #b96416" x="435.636864" y="204.427975" transform="rotate(-0 435.636864 204.427975)">静观：每 40 ms 侦听总线，等待本机时隙</text>
+    <text style="font-size: 8.6px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: start; fill: #b96416" x="435.636864" y="204.427975" transform="rotate(-0 435.636864 204.427975)">静观：每 <tspan font-style="italic">t</tspan><tspan style="font-size: 6.2px" dy="1.8">bit_total</tspan><tspan dy="-1.8"> 侦听，等待本机时隙</tspan></text>
    </g>
    <g id="text_22">
-    <text style="font-size: 8.6px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: end; fill: #b96416" x="376.131744" y="203.256108" transform="rotate(-0 376.131744 203.256108)">时隙 200 ms</text>
+    <text style="font-size: 8.6px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: end; fill: #b96416" x="376.131744" y="203.256108" transform="rotate(-0 376.131744 203.256108)">时隙 <tspan font-style="italic">t</tspan><tspan style="font-size: 6.2px" dy="1.8">slot</tspan></text>
    </g>
    <g id="text_23">
-    <text style="font-weight: 700; font-size: 9.5px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: end; fill: #b96416" x="376.131744" y="276.45581" transform="rotate(-0 376.131744 276.45581)">1 s</text>
+    <text style="font-weight: 700; font-size: 9.5px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: end; fill: #b96416" x="376.131744" y="276.45581" transform="rotate(-0 376.131744 276.45581)"><tspan font-style="italic">t</tspan><tspan style="font-size: 6.8px" dy="2">1010</tspan></text>
    </g>
    <g id="text_24">
     <text style="font-size: 8.6px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: start; fill: #b96416" x="435.636864" y="341.904285" transform="rotate(-0 435.636864 341.904285)">1010 发完，转收 ASK_FREQ_PAIR</text>
@@ -629,13 +630,13 @@ z
     <text style="font-size: 8.6px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: start; fill: #4a5260" x="649.855296" y="209.323726" transform="rotate(-0 649.855296 209.323726)">累积幅度表</text>
    </g>
    <g id="text_30">
-    <text style="font-size: 8.6px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: end; fill: #5b6470" x="606.714084" y="235.0115" transform="rotate(-0 606.714084 235.0115)">850 ms 会话</text>
+    <text style="font-size: 8.6px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: end; fill: #5b6470" x="606.714084" y="235.0115" transform="rotate(-0 606.714084 235.0115)"><tspan font-style="italic">t</tspan><tspan style="font-size: 6.2px" dy="1.8">scan_total</tspan><tspan dy="-1.8"> 会话</tspan></text>
    </g>
    <g id="text_31">
     <text style="font-size: 8.6px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: start; fill: #4a5260" x="649.855296" y="267.365247" transform="rotate(-0 649.855296 267.365247)">决选频对，进静观</text>
    </g>
    <g id="text_32">
-    <text style="font-size: 8.6px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: start; fill: #d64545" x="649.855296" y="279.496451" transform="rotate(-0 649.855296 279.496451)">强能量连续 80 ms</text>
+    <text style="font-size: 8.6px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: start; fill: #d64545" x="649.855296" y="279.496451" transform="rotate(-0 649.855296 279.496451)">强能量连续 <tspan font-style="italic">t</tspan><tspan style="font-size: 6.2px" dy="1.8">energy</tspan></text>
    </g>
    <g id="text_33">
     <text style="font-size: 8.4px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: start; fill: #d64545" x="649.855296" y="304.815399" transform="rotate(-0 649.855296 304.815399)">退让：作废频对</text>
@@ -650,7 +651,7 @@ z
     <text style="font-size: 8.6px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: start; fill: #d64545" x="548.696592" y="96.3791" transform="rotate(-0 548.696592 96.3791)">启动时差 Δ</text>
    </g>
    <g id="text_37">
-    <text style="font-size: 8.6px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: start; fill: #d64545" x="548.696592" y="105.620868" transform="rotate(-0 548.696592 105.620868)">最大 850 ms</text>
+    <text style="font-size: 8.6px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: start; fill: #d64545" x="548.696592" y="105.620868" transform="rotate(-0 548.696592 105.620868)">最大 <tspan font-style="italic">t</tspan><tspan style="font-size: 6.2px" dy="1.8">scan_total</tspan></text>
    </g>
    <g id="text_38">
     <text style="font-size: 9px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: middle; fill: #2b7bb9" x="286.874064" y="358.200416" transform="rotate(-0 286.874064 358.200416)">ASK_FREQ_PAIR（广播，携带 f0/f1）</text>
@@ -666,6 +667,10 @@ z
    </g>
    <g id="text_42">
     <text style="font-weight: 700; font-size: 10px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: middle; fill: #2f9e44" x="416.2977" y="408.28824" transform="rotate(-0 416.2977 408.28824)">LINKED</text>
+   </g>
+   <g id="text_43">
+    <text style="font-weight: 700; font-size: 8.8px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: start; fill: #d64545" x="445" y="272" transform="rotate(-0 445 272)">约束：<tspan font-style="italic">t</tspan><tspan style="font-size: 6.2px" dy="1.8">1010</tspan><tspan dy="-1.8"> &gt; </tspan><tspan font-style="italic">t</tspan><tspan style="font-size: 6.2px" dy="1.8">scan_total</tspan></text>
+    <text style="font-size: 8.4px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: start; fill: #d64545" x="445" y="283.5" transform="rotate(-0 445 283.5)">（1010 持续时间须覆盖最大启动时差 Δ）</text>
    </g>
   </g>
  </g>

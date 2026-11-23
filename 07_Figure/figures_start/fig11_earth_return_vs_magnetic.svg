@@ -1,0 +1,116 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" font-family="Microsoft YaHei, PingFang SC, sans-serif">
+  <defs>
+    <pattern id="gh" width="22" height="14" patternUnits="userSpaceOnUse">
+      <path d="M22,0 L8,14" stroke="#333" stroke-width="1.6"/>
+    </pattern>
+    <pattern id="hatch" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="9" height="9" fill="#ffffff"/>
+      <rect width="4.5" height="9" fill="#222"/>
+    </pattern>
+    <marker id="arrK" markerWidth="14" markerHeight="14" refX="11" refY="6" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0,0 L13,6 L0,12 z" fill="#111"/>
+    </marker>
+    <marker id="arrR" markerWidth="14" markerHeight="14" refX="11" refY="6" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0,0 L13,6 L0,12 z" fill="#cc0000"/>
+    </marker>
+    <g id="band">
+      <rect x="-21" y="0" width="42" height="18" fill="#f5d7a1" stroke="#8a5a2b" stroke-width="1.5"/>
+      <line x1="-12" y1="0" x2="-12" y2="18" stroke="#8a5a2b" stroke-width="1.3"/>
+      <line x1="-4" y1="0" x2="-4" y2="18" stroke="#8a5a2b" stroke-width="1.3"/>
+      <line x1="4" y1="0" x2="4" y2="18" stroke="#8a5a2b" stroke-width="1.3"/>
+      <line x1="12" y1="0" x2="12" y2="18" stroke="#8a5a2b" stroke-width="1.3"/>
+    </g>
+  </defs>
+
+  <rect width="1600" height="900" fill="#ffffff"/>
+
+  <!-- ================= (a) 大地回路式 ================= -->
+  <text x="380" y="58" font-size="27" font-weight="bold" fill="#111" text-anchor="middle">(a) 大地回路式</text>
+
+  <rect x="90" y="92" width="150" height="44" fill="#e8e8e8" stroke="#333" stroke-width="1.5"/>
+  <text x="165" y="121" font-size="17" fill="#111" text-anchor="middle">地面接收机</text>
+  <polyline points="240,114 560,114 560,225" fill="none" stroke="#333" stroke-width="1.5"/>
+  <line x1="380" y1="114" x2="380" y2="166" stroke="#333" stroke-width="1.5"/>
+
+  <rect x="60" y="180" width="680" height="14" fill="url(#gh)"/>
+  <line x1="60" y1="180" x2="740" y2="180" stroke="#333" stroke-width="2"/>
+  <rect x="342" y="180" width="76" height="600" fill="#cfe8f7" stroke="#7fb3d3" stroke-width="1.5"/>
+  <rect x="363" y="180" width="34" height="600" fill="#d9d9d9" stroke="#555" stroke-width="1.5"/>
+  <rect x="356" y="166" width="48" height="16" fill="#cccccc" stroke="#555" stroke-width="1.5"/>
+  <polygon points="363,780 397,780 404,800 380,830 356,800" fill="#bbbbbb" stroke="#555" stroke-width="1.5"/>
+
+  <rect x="551" y="225" width="18" height="18" fill="#111"/>
+  <line x1="569" y1="234" x2="580" y2="234" stroke="#333" stroke-width="1.3"/>
+  <text x="584" y="240" font-size="16" fill="#111">地面电极</text>
+
+  <line x1="255" y1="300" x2="363" y2="300" stroke="#333" stroke-width="1.3"/>
+  <text x="250" y="306" font-size="16" fill="#111" text-anchor="end">钻柱（上行导体）</text>
+  <rect x="363" y="420" width="34" height="52" fill="url(#hatch)" stroke="#333" stroke-width="1.5"/>
+  <line x1="255" y1="446" x2="363" y2="446" stroke="#333" stroke-width="1.3"/>
+  <text x="250" y="452" font-size="16" fill="#111" text-anchor="end">绝缘短节</text>
+  <rect x="357" y="590" width="46" height="56" fill="#d9d9d9" stroke="#333" stroke-width="1.5"/>
+  <line x1="255" y1="618" x2="357" y2="618" stroke="#333" stroke-width="1.3"/>
+  <text x="250" y="624" font-size="16" fill="#111" text-anchor="end">电磁发射短节</text>
+
+  <g fill="none" stroke="#111" stroke-width="2">
+    <path d="M403,600 C520,560 552,400 552,248" marker-end="url(#arrK)"/>
+    <path d="M403,612 C530,575 558,410 558,248" marker-end="url(#arrK)"/>
+    <path d="M403,624 C540,590 564,420 564,248" marker-end="url(#arrK)"/>
+    <path d="M403,636 C550,605 570,430 570,248" marker-end="url(#arrK)"/>
+  </g>
+  <line x1="596" y1="372" x2="556" y2="380" stroke="#333" stroke-width="1.3"/>
+  <text x="600" y="378" font-size="16" fill="#111">地层电流回路</text>
+
+  <path d="M470,480 q10,-46 20,0 q10,34 20,0 q10,-22 20,0 q10,14 20,0 q10,-8 20,0 q10,5 20,0" fill="none" stroke="#cc0000" stroke-width="2.5"/>
+  <text x="600" y="520" font-size="16" fill="#111">电磁信号衰减</text>
+
+  <text x="380" y="872" font-size="15" fill="#444" text-anchor="middle">电流沿钻柱上行，经地层返回地面电极</text>
+
+  <!-- ================= (b) 电磁感应式（油管共享导体） ================= -->
+  <text x="1150" y="58" font-size="27" font-weight="bold" fill="#111" text-anchor="middle">(b) 电磁感应式（油管共享导体）</text>
+
+  <rect x="810" y="180" width="730" height="14" fill="url(#gh)"/>
+  <line x1="810" y1="180" x2="1540" y2="180" stroke="#333" stroke-width="2"/>
+  <rect x="1112" y="180" width="76" height="600" fill="#cfe8f7" stroke="#7fb3d3" stroke-width="1.5"/>
+  <!-- 连续油管导体（无绝缘间隙） -->
+  <rect x="1133" y="180" width="34" height="600" fill="#d9d9d9" stroke="#555" stroke-width="1.5"/>
+  <rect x="1126" y="166" width="48" height="16" fill="#cccccc" stroke="#555" stroke-width="1.5"/>
+  <polygon points="1133,780 1167,780 1174,800 1150,830 1126,800" fill="#bbbbbb" stroke="#555" stroke-width="1.5"/>
+
+  <!-- 井上节点（接收）：线圈挂油管，引线过地面接井上盒 -->
+  <use href="#band" x="1150" y="250"/>
+  <polyline points="1171,255 1305,255 1305,136" fill="none" stroke="#333" stroke-width="1.4"/>
+  <polyline points="1171,263 1325,263 1325,136" fill="none" stroke="#333" stroke-width="1.4"/>
+  <rect x="1260" y="92" width="130" height="44" fill="#e8e8e8" stroke="#333" stroke-width="1.5"/>
+  <text x="1325" y="120" font-size="14" fill="#111" text-anchor="middle">井上节点（接收）</text>
+
+  <!-- 井下节点（发射） -->
+  <use href="#band" x="1150" y="611"/>
+  <line x1="1171" y1="616" x2="1260" y2="612" stroke="#333" stroke-width="1.4"/>
+  <line x1="1171" y1="624" x2="1260" y2="628" stroke="#333" stroke-width="1.4"/>
+  <rect x="1260" y="598" width="130" height="44" fill="#fde8e8" stroke="#cc0000" stroke-width="1.5"/>
+  <text x="1325" y="626" font-size="14" fill="#cc0000" text-anchor="middle">井下节点（发射）</text>
+
+  <!-- 交变磁场（环绕油管的磁力线） -->
+  <g fill="none" stroke="#8a5a2b" stroke-width="1.8" stroke-dasharray="5 4">
+    <ellipse cx="1150" cy="380" rx="58" ry="13"/>
+    <ellipse cx="1150" cy="520" rx="58" ry="13"/>
+  </g>
+
+  <!-- 沿油管的交变正弦电流（井下注入 → 井上） -->
+  <path d="M1150,610 q9,-15 0,-30 q-9,-15 0,-30 q9,-15 0,-30 q-9,-15 0,-30 q9,-15 0,-30 q-9,-15 0,-30 q9,-15 0,-30 q-9,-15 0,-30 q9,-15 0,-30 q-9,-15 0,-30 q9,-15 0,-30" fill="none" stroke="#cc0000" stroke-width="2.5" marker-end="url(#arrR)"/>
+
+  <!-- 标注 -->
+  <line x1="1060" y1="210" x2="1133" y2="210" stroke="#333" stroke-width="1.3"/>
+  <text x="1055" y="216" font-size="16" fill="#111" text-anchor="end">油管（连续共享导体）</text>
+  <line x1="1060" y1="259" x2="1129" y2="259" stroke="#333" stroke-width="1.3"/>
+  <text x="1055" y="265" font-size="16" fill="#111" text-anchor="end">感应电流（井上接收）</text>
+  <line x1="1060" y1="380" x2="1092" y2="380" stroke="#333" stroke-width="1.3"/>
+  <text x="1055" y="386" font-size="16" fill="#111" text-anchor="end">交变磁场</text>
+  <line x1="1060" y1="560" x2="1141" y2="560" stroke="#333" stroke-width="1.3"/>
+  <text x="1055" y="566" font-size="16" fill="#111" text-anchor="end">交变正弦电流（注入）</text>
+  <line x1="1060" y1="620" x2="1129" y2="620" stroke="#333" stroke-width="1.3"/>
+  <text x="1055" y="626" font-size="16" fill="#111" text-anchor="end">感应线圈（法拉第耦合）</text>
+
+  <text x="1150" y="872" font-size="15" fill="#444" text-anchor="middle">油管为共享导体，井下注入、井上感应接收，无需绝缘短节与大地回路</text>
+</svg>

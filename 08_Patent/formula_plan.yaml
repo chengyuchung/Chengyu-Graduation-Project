@@ -1,0 +1,106 @@
+$schema: formula_plan
+version: 1
+updated_at: "2026-11-23T14:30:00+08:00"
+theme_summary: "半双工总线通信的扫频握手建链：幅度表频对决选、地址时隙避让、1010 信标检测与三次握手"
+combo_id: ""
+paradigm_ids: []
+plain_zh: "监听侧以最大幅值的比例门限筛强频点，在满足最小间隔的强频点对中选幅值最接近的一对作为通信频对；应答时隙由节点地址乘以槽步长得到；主动侧以频率容差把检测频率归到候选频点并按交替次数确认信标。"
+equations:
+  - tag: 1
+    origin: source
+    source_kind: other
+    verified: true
+    source_ref: "02_MCU_Code/APP/app_scan_listen/app_scan_listen.c _select_freq_pair() 步骤2：strength_threshold = (max_amp * SWEEP_AMP_STRENGTH_THRESHOLD_PERCENT) / 100u（70%）"
+    latex: 'T = \alpha \cdot A_{\max}'
+    role: constraint
+  - tag: 2
+    origin: source
+    source_kind: other
+    verified: true
+    source_ref: "02_MCU_Code/APP/app_scan_listen/app_scan_listen.c _select_freq_pair() 步骤4：强频点中遍历满足 gap_hz >= SWEEP_MIN_FREQ_GAP_HZ(150) 的频点对，取 amp_diff 最小者；f0/f1 按频率高低命名"
+    latex: '(i^{*}, j^{*}) = \arg\min_{(i,j)\in P} \left| A_i - A_j \right|'
+    role: assign
+  - tag: 3
+    origin: source
+    source_kind: other
+    verified: true
+    source_ref: "02_MCU_Code/APP/app_scan/app_scan.c app_scan_on_freq_detected()：检测频率归到较近候选频点，差值须小于 REPLY_FREQ_TOLERANCE_HZ(30)，否则视为噪声清空累积"
+    latex: '\left| f - f_k \right| < \delta,\quad k \in \{0,1\}'
+    role: constraint
+  - tag: 4
+    origin: source
+    source_kind: other
+    verified: true
+    source_ref: "02_MCU_Code/BSW/bsw_node_id/bsw_node_id.c bsw_node_id_get_reply_delay_ms()：return s_node_id * BSW_NODE_REPLY_STEP_MS(200u)"
+    latex: 't_{\mathrm{slot}} = a \cdot T_{\mathrm{slot}}'
+    role: assign
+omitted:
+  - ref: "app_scan.h SCAN_WAIT_1010_TIMEOUT_MS 注释中的 19s 预算推导算式（850+2800+1000+14000≈19s）"
+    reason: "超时预算为参数取值与工程推导，写入 3.5 参数表与实施例即可，不作为编号主式"
+  - ref: "app_scan.h SCAN_TX_ASK_FREQ_PAIR_DONE_MAX_MS 注释中的帧时长估算（88bit×40ms≈3540ms）"
+    reason: "帧时长估算用于兜底参数取值说明，写入 3.5 与实施例，不作为编号主式"
+symbols:
+  - symbol: 'i'
+    meaning_zh: "频点表中的频点序号"
+    unit_zh: "i=1,…,N，N=19"
+  - symbol: 'A_i'
+    meaning_zh: "监听侧在频点 i 上累积保留的最大信号幅度"
+    unit_zh: "ADC 幅度量，无量纲"
+  - symbol: 'A_{\max}'
+    meaning_zh: "幅度表中的最大幅值"
+    unit_zh: "ADC 幅度量，无量纲"
+  - symbol: '\alpha'
+    meaning_zh: "强度门限比例（强频点筛选门限占最大幅值的比例）"
+    unit_zh: "无量纲，实施例取 0.7"
+  - symbol: 'T'
+    meaning_zh: "强度门限，幅值不低于 T 的频点称为强频点"
+    unit_zh: "ADC 幅度量，无量纲"
+  - symbol: 'P'
+    meaning_zh: "候选频点对集合：由强频点组成、且两频点间隔不小于最小间隔 G_min 的频点对全体；强频点个数须不少于 N_min"
+    unit_zh: "集合"
+  - symbol: 'G_{\min}'
+    meaning_zh: "频对最小间隔"
+    unit_zh: "Hz，实施例取 150"
+  - symbol: 'N_{\min}'
+    meaning_zh: "最少强频点个数"
+    unit_zh: "个，实施例取 10"
+  - symbol: 'f_0'
+    meaning_zh: "频对低频点，承载比特 0"
+    unit_zh: "Hz"
+  - symbol: 'f_1'
+    meaning_zh: "频对高频点，承载比特 1，f_0 < f_1"
+    unit_zh: "Hz"
+  - symbol: 'f'
+    meaning_zh: "主动侧当前检测到的信号频率"
+    unit_zh: "Hz"
+  - symbol: '\delta'
+    meaning_zh: "信标检测的频率归属容差"
+    unit_zh: "Hz，实施例取 30"
+  - symbol: 'D_{\min}'
+    meaning_zh: "第二候选频点与第一候选频点的最小频率差"
+    unit_zh: "Hz，实施例取 100"
+  - symbol: 'K_{\min}'
+    meaning_zh: "确认交替信标所需的最少频率切换次数"
+    unit_zh: "次，实施例取 6"
+  - symbol: 'a'
+    meaning_zh: "监听节点地址"
+    unit_zh: "无量纲整数，0–15"
+  - symbol: 'T_{\mathrm{slot}}'
+    meaning_zh: "应答时隙步长"
+    unit_zh: "ms，实施例取 200"
+  - symbol: 't_{\mathrm{slot}}'
+    meaning_zh: "本节点应答时隙偏移（自进入静默观察起算的等待时长）"
+    unit_zh: "ms"
+numeric_example:
+  given:
+    'A_{\max}': 1000
+    '\alpha': 0.7
+    'a': 3
+    'T_{\mathrm{slot}}': 200
+  compute_zh: "式(1)：T=0.7×1000=700；设强频点 12 个（≥N_min=10），其中 425Hz 幅值 950、625Hz 幅值 940，间隔 200Hz≥G_min=150，幅值差 10 为候选对中最小，式(2)选得 f_0=425Hz、f_1=625Hz；式(4)：t_slot=3×200=600ms。"
+  result:
+    'T': 700
+    'f_0': 425
+    'f_1': 625
+    't_{\mathrm{slot}}': 600
+notes_zh: "四式均转录自项目 C 源码（source_kind: other），已按源码核对；式(2)的约束（强频点门限、最少个数、最小间隔）在正文以文字给出，与源码一致。"

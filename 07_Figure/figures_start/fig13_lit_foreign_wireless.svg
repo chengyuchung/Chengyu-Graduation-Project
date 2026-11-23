@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600px" height="800px" viewBox="0 0 1600 800" font-family="Microsoft YaHei, PingFang SC, sans-serif">
+<rect width="1600" height="800" fill="#f5f6f8"/>
+<rect x="543.55" y="14" width="512.9000000000001" height="48" rx="24" fill="#2d5f9e"/>
+<text x="800.0" y="47" font-size="26" font-weight="bold" fill="#ffffff" text-anchor="middle">国外研究现状 · 无线遥传与有线钻杆</text>
+<text x="1560" y="36" font-size="13" fill="#98a9bd" text-anchor="end">[n] 与参考文献页编号对应</text>
+<rect x="40" y="84" width="1520" height="48" rx="10" fill="#17457c"/>
+<text x="115.0" y="115.0" font-size="20" font-weight="bold" fill="#ffffff" text-anchor="middle">技术方向</text>
+<text x="410.0" y="115.0" font-size="20" font-weight="bold" fill="#ffffff" text-anchor="middle">代表文献（团队/年份/出处）</text>
+<text x="810.0" y="115.0" font-size="20" font-weight="bold" fill="#ffffff" text-anchor="middle">核心方法</text>
+<text x="1125.0" y="115.0" font-size="20" font-weight="bold" fill="#ffffff" text-anchor="middle">典型指标</text>
+<text x="1410.0" y="115.0" font-size="20" font-weight="bold" fill="#ffffff" text-anchor="middle">局限</text>
+<rect x="40" y="134" width="1520" height="136" rx="10" fill="#ffffff" stroke="#d7e3f0" stroke-width="1.2"/>
+<circle cx="66" cy="202.0" r="16" fill="#eaf2fb" stroke="#4a86c8" stroke-width="2"/><path d="M57.0,202.0 q3.0,-7.0 6.0,0 t6.0,0 t6.0,0" fill="none" stroke="#4a86c8" stroke-width="2.0"/>
+<text x="90" y="196.3" font-size="18" font-weight="bold" fill="#17457c">泥浆脉冲</text>
+<text x="90" y="220.3" font-size="18" font-weight="bold" fill="#17457c">遥传</text>
+<text x="204" y="181.3" font-size="17" fill="#333333">Arps &amp; Arps, 1964, SPE-710 [13]</text>
+<text x="204" y="205.3" font-size="17" fill="#333333">Patton (Mobil), 1977, SPE 6157 [14]</text>
+<text x="204" y="229.3" font-size="17" fill="#333333">Hutin (Schlumberger), 2001, SPE 67762 [15]</text>
+<text x="644" y="181.3" font-size="17" fill="#333333">泥浆阀节流正压力脉冲／</text>
+<text x="644" y="205.3" font-size="17" fill="#333333">连续波siren相位调制；</text>
+<text x="644" y="229.3" font-size="17" fill="#333333">泥浆柱为传输信道</text>
+<text x="1004" y="181.3" font-size="17" fill="#333333">1–12 bps</text>
+<text x="1004" y="205.3" font-size="17" fill="#333333">压缩后~100 bps</text>
+<text x="1004" y="229.3" font-size="17" fill="#333333">全井深</text>
+<text x="1274" y="181.3" font-size="17" fill="#c0392b">需泥浆循环；</text>
+<text x="1274" y="205.3" font-size="17" fill="#c0392b">深井衰减大、</text>
+<text x="1274" y="229.3" font-size="17" fill="#c0392b">带宽极窄</text>
+<rect x="40" y="274" width="1520" height="136" rx="10" fill="#eef4fb" stroke="#d7e3f0" stroke-width="1.2"/>
+<circle cx="66" cy="342.0" r="16" fill="#eaf2fb" stroke="#4a86c8" stroke-width="2"/><polygon points="68.0,333.0 61.0,343.0 65.0,343.0 64.0,351.0 71.0,341.0 67.0,341.0" fill="#4a86c8"/>
+<text x="90" y="336.3" font-size="18" font-weight="bold" fill="#17457c">电磁随钻</text>
+<text x="90" y="360.3" font-size="18" font-weight="bold" fill="#17457c">EM-MWD</text>
+<text x="204" y="309.3" font-size="17" fill="#333333">Soulier (Geoservices), 2003, US6628206 [16]</text>
+<text x="204" y="333.3" font-size="17" fill="#333333">Weisbeck, 2002, SPE 74461 [17]</text>
+<text x="204" y="357.3" font-size="17" fill="#333333">Muqeem (Aramco), 2007, SPE 105471 [18]</text>
+<text x="204" y="381.3" font-size="17" fill="#333333">E-Spectrum (DOE/NETL), 2006 [19]</text>
+<text x="644" y="321.3" font-size="17" fill="#333333">偶极子注入、套管引导电磁波；</text>
+<text x="644" y="345.3" font-size="17" fill="#333333">绝缘短节抑制</text>
+<text x="644" y="369.3" font-size="17" fill="#333333">低阻层衰减</text>
+<text x="1004" y="321.3" font-size="17" fill="#333333">数 bps；</text>
+<text x="1004" y="345.3" font-size="17" fill="#333333">深井目标&gt;6000 m</text>
+<text x="1004" y="369.3" font-size="17" fill="#333333">(200 ℃)</text>
+<text x="1274" y="321.3" font-size="17" fill="#c0392b">受地层电阻率</text>
+<text x="1274" y="345.3" font-size="17" fill="#c0392b">制约强；低阻层</text>
+<text x="1274" y="369.3" font-size="17" fill="#c0392b">衰减严重</text>
+<rect x="40" y="414" width="1520" height="136" rx="10" fill="#ffffff" stroke="#d7e3f0" stroke-width="1.2"/>
+<circle cx="66" cy="482.0" r="16" fill="#eaf2fb" stroke="#4a86c8" stroke-width="2"/><path d="M63.0,478.0 a4.5,4.5 0 0 1 0,8.0" fill="none" stroke="#4a86c8" stroke-width="2.0"/><path d="M66.0,480.0 a3.0,3.0 0 0 1 0,4.0" fill="none" stroke="#4a86c8" stroke-width="2.0"/><path d="M69.0,482.0 a1.5,1.5 0 0 1 0,0.0" fill="none" stroke="#4a86c8" stroke-width="2.0"/><circle cx="59.0" cy="482.0" r="2.0" fill="#4a86c8"/>
+<text x="90" y="476.3" font-size="18" font-weight="bold" fill="#17457c">声波钻柱</text>
+<text x="90" y="500.3" font-size="18" font-weight="bold" fill="#17457c">遥传</text>
+<text x="204" y="449.3" font-size="17" fill="#333333">Barnes &amp; Kirkwood, 1972, JASA [20]</text>
+<text x="204" y="473.3" font-size="17" fill="#333333">Drumheller (Sandia), 1989, JASA [21]</text>
+<text x="204" y="497.3" font-size="17" fill="#333333">Gao (Halliburton), 2008, SPE 95490 [22]</text>
+<text x="204" y="521.3" font-size="17" fill="#333333">Reeves (XACT), 2011, SPE 145566 [23]</text>
+<text x="644" y="461.3" font-size="17" fill="#333333">周期钻柱通带/阻带理论；</text>
+<text x="644" y="485.3" font-size="17" fill="#333333">沿柱分布式</text>
+<text x="644" y="509.3" font-size="17" fill="#333333">声波节点网络</text>
+<text x="1004" y="473.3" font-size="17" fill="#333333">理论数十–数百 bps；</text>
+<text x="1004" y="497.3" font-size="17" fill="#333333">现场~20 bps / 2500 m</text>
+<text x="1274" y="461.3" font-size="17" fill="#c0392b">梳状滤波、通带窄；</text>
+<text x="1274" y="485.3" font-size="17" fill="#c0392b">衰减随深度增大、</text>
+<text x="1274" y="509.3" font-size="17" fill="#c0392b">需中继</text>
+<rect x="40" y="554" width="1520" height="136" rx="10" fill="#eef4fb" stroke="#d7e3f0" stroke-width="1.2"/>
+<circle cx="66" cy="622.0" r="16" fill="#eaf2fb" stroke="#4a86c8" stroke-width="2"/><path d="M57.0,622.0 H69.0" fill="none" stroke="#4a86c8" stroke-width="2.0"/><rect x="69.0" y="618.0" width="6.0" height="8.0" rx="1.5" fill="#4a86c8"/>
+<text x="90" y="616.3" font-size="18" font-weight="bold" fill="#17457c">有线钻杆</text>
+<text x="90" y="640.3" font-size="18" font-weight="bold" fill="#17457c">WDP</text>
+<text x="204" y="589.3" font-size="17" fill="#333333">Reeves, 2005, SPE 92477 [24]</text>
+<text x="204" y="613.3" font-size="17" fill="#333333">Ali, 2008, SPE 112636 [25]</text>
+<text x="204" y="637.3" font-size="17" fill="#333333">Edwards (BP), 2013, SPE 163560 [26]</text>
+<text x="204" y="661.3" font-size="17" fill="#333333">NOV IntelliServ（官方）[27]</text>
+<text x="644" y="601.3" font-size="17" fill="#333333">同轴缆＋双台肩接头</text>
+<text x="644" y="625.3" font-size="17" fill="#333333">感应耦合milli-hop；</text>
+<text x="644" y="649.3" font-size="17" fill="#333333">电池增压中继~每500 m</text>
+<text x="1004" y="613.3" font-size="17" fill="#333333">57.6 kbps–Mbps级；</text>
+<text x="1004" y="637.3" font-size="17" fill="#333333">双向、全井深</text>
+<text x="1274" y="601.3" font-size="17" fill="#c0392b">专用钻杆、成本高；</text>
+<text x="1274" y="625.3" font-size="17" fill="#c0392b">链式中继、</text>
+<text x="1274" y="649.3" font-size="17" fill="#c0392b">非共享总线</text>
+<line x1="190" y1="136" x2="190" y2="688" stroke="#e3ecf5" stroke-width="1"/>
+<line x1="630" y1="136" x2="630" y2="688" stroke="#e3ecf5" stroke-width="1"/>
+<line x1="990" y1="136" x2="990" y2="688" stroke="#e3ecf5" stroke-width="1"/>
+<line x1="1260" y1="136" x2="1260" y2="688" stroke="#e3ecf5" stroke-width="1"/>
+<rect x="40" y="706" width="1520" height="64" rx="12" fill="#fdf1f1" stroke="#c0392b" stroke-width="1.5"/>
+<polygon points="78,718 68,736 76,736 70,752 84,732 76,732" fill="#e6a23c"/>
+<text x="100" y="745.0" font-size="20" font-weight="bold" fill="#c0392b">述评：速率–深度–成本难以兼得；频点均人为预定，缺乏自动建链能力</text>
+</svg>

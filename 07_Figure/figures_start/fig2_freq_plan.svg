@@ -1,0 +1,147 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="758.214pt" height="430.2pt" viewBox="0 0 758.214 430.2" version="1.1">
+<rect x="0" y="0" width="758.214" height="430.2" fill="#ffffff"/>
+<rect x="7.2" y="7.2" width="743.8140000000001" height="415.8" fill="none" stroke="#d8dce2" stroke-width="1"/>
+<text style=" font-weight: 700;font-size: 16px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: middle; fill: #1f2937" x="379.107" y="24">创新点①  频点表设计 —— 2–100 Hz · 步进 2 Hz · 50 点</text>
+<text style="font-size: 10px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: middle; fill: #5b6470" x="379.107" y="37">区间唯一依据：趋肤效应 —— 保证两点通信距离 1000 m</text>
+<rect x="14" y="46" width="380" height="256" rx="8" fill="#f7fafd" stroke="#dfe7f0"/>
+<rect x="402" y="46" width="342" height="256" rx="8" fill="#fdf9f4" stroke="#f0e4d4"/>
+<rect x="14" y="306" width="730" height="112" rx="8" fill="#f7f8fa" stroke="#e3e6ea"/>
+<text style=" font-weight: 700;font-size: 11px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: start; fill: #2b7bb9" x="20" y="57">① 趋肤效应决定容许频带</text>
+<rect x="20" y="62" width="368" height="34" rx="6" fill="#eaf3fa" stroke="#2b7bb9" stroke-width="1.2"/>
+<text style="font-size: 10px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: start; fill: #1f2937" x="30" y="84"><tspan font-style="italic">δ</tspan>(<tspan font-style="italic">f</tspan>) =</text>
+<path d="M 76 80 l 3 5 l 5 -13 l 4 0" fill="none" stroke="#1f2937" stroke-width="1.3"/>
+<line x1="88" y1="72" x2="163" y2="72" stroke="#1f2937" stroke-width="1.3"/>
+<text style="font-size: 10px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: start; fill: #1f2937" x="90" y="84">ρ/(π <tspan font-style="italic">f</tspan> μ<tspan style="font-size: 6.2px" dy="1.8">0</tspan><tspan dy="-1.8"> μ</tspan><tspan style="font-size: 6.2px" dy="1.8">r</tspan><tspan dy="-1.8">)</tspan></text>
+<text style="font-size: 8.5px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: start; fill: #5b6470" x="172" y="84">即 √(2ρ/(ωμ))，ω = 2π<tspan font-style="italic">f</tspan></text>
+<clipPath id="clipA"><rect x="40" y="105" width="340" height="140"/></clipPath>
+<rect x="40" y="105" width="5.666666666666664" height="140" fill="#fbeaea"/>
+<rect x="45.666666666666664" y="105" width="277.6666666666667" height="140" fill="#edf7ef"/>
+<rect x="323.33333333333337" y="105" width="56.66666666666663" height="140" fill="#fbeaea"/>
+<path d="M 42.83 65.00 L 45.67 115.00 L 48.50 138.86 L 51.33 153.08 L 54.17 162.78 L 57.00 169.94 L 59.83 175.51 L 62.67 180.00 L 65.50 183.72 L 68.33 186.86 L 71.17 189.57 L 74.00 191.93 L 76.83 194.01 L 79.67 195.86 L 82.50 197.53 L 85.33 199.04 L 88.17 200.41 L 91.00 201.67 L 93.83 202.82 L 96.67 203.89 L 99.50 204.88 L 102.33 205.80 L 105.17 206.67 L 108.00 207.47 L 110.83 208.23 L 113.67 208.94 L 116.50 209.62 L 119.33 210.26 L 122.17 210.86 L 125.00 211.43 L 127.83 211.98 L 130.67 212.50 L 133.50 213.00 L 136.33 213.47 L 139.17 213.92 L 142.00 214.36 L 144.83 214.78 L 147.67 215.18 L 150.50 215.56 L 153.33 215.93 L 156.17 216.29 L 159.00 216.63 L 161.83 216.96 L 164.67 217.28 L 167.50 217.59 L 170.33 217.89 L 173.17 218.18 L 176.00 218.46 L 178.83 218.74 L 181.67 219.00 L 184.50 219.26 L 187.33 219.50 L 190.17 219.75 L 193.00 219.98 L 195.83 220.21 L 198.67 220.43 L 201.50 220.65 L 204.33 220.86 L 207.17 221.07 L 210.00 221.27 L 212.83 221.46 L 215.67 221.65 L 218.50 221.84 L 221.33 222.02 L 224.17 222.20 L 227.00 222.37 L 229.83 222.54 L 232.67 222.71 L 235.50 222.87 L 238.33 223.03 L 241.17 223.18 L 244.00 223.33 L 246.83 223.48 L 249.67 223.63 L 252.50 223.77 L 255.33 223.91 L 258.17 224.05 L 261.00 224.18 L 263.83 224.32 L 266.67 224.45 L 269.50 224.57 L 272.33 224.70 L 275.17 224.82 L 278.00 224.94 L 280.83 225.06 L 283.67 225.18 L 286.50 225.29 L 289.33 225.40 L 292.17 225.51 L 295.00 225.62 L 297.83 225.73 L 300.67 225.83 L 303.50 225.94 L 306.33 226.04 L 309.17 226.14 L 312.00 226.24 L 314.83 226.33 L 317.67 226.43 L 320.50 226.52 L 323.33 226.62 L 326.17 226.71 L 329.00 226.80 L 331.83 226.88 L 334.67 226.97 L 337.50 227.06 L 340.33 227.14 L 343.17 227.23 L 346.00 227.31 L 348.83 227.39 L 351.67 227.47 L 354.50 227.55 L 357.33 227.63 L 360.17 227.71 L 363.00 227.78 L 365.83 227.86 L 368.67 227.93 L 371.50 228.00 L 374.33 228.08 L 377.17 228.15 L 380.00 228.22" clip-path="url(#clipA)" fill="none" stroke="#2b7bb9" stroke-width="2"/>
+<line x1="45.666666666666664" y1="105" x2="45.666666666666664" y2="245" stroke="#2f9e44" stroke-width="1.1" stroke-dasharray="4,3"/>
+<line x1="323.33333333333337" y1="105" x2="323.33333333333337" y2="245" stroke="#2f9e44" stroke-width="1.1" stroke-dasharray="4,3"/>
+<circle cx="45.666666666666664" cy="115.0" r="3" fill="#17457c"/>
+<circle cx="323.33333333333337" cy="226.61522368914976" r="3" fill="#b96416"/>
+<text style="font-size: 8px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: start; fill: #17457c" x="51.666666666666664" y="112">δ(2 Hz)</text>
+<text style="font-size: 8px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: end; fill: #b96416" x="317.33333333333337" y="220">δ(100 Hz)</text>
+<text style=" font-weight: 700;font-size: 8.5px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: middle; fill: #2f9e44" x="45.666666666666664" y="101">2 Hz</text>
+<text style=" font-weight: 700;font-size: 8.5px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: middle; fill: #2f9e44" x="323.33333333333337" y="101">100 Hz</text>
+<text style="font-size: 7.5px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: middle; fill: #d64545" x="351.6666666666667" y="122">超出容许</text>
+<text style="font-size: 7.5px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: middle; fill: #d64545" x="351.6666666666667" y="133">区间</text>
+<text style="font-size: 8px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: middle; fill: #5b6470" x="28" y="175" transform="rotate(-90 28 175)">δ(f) 相对值</text>
+<line x1="40" y1="245" x2="380" y2="245" stroke="#5b6470" stroke-width="1.2"/>
+<line x1="40.0" y1="245" x2="40.0" y2="249" stroke="#5b6470" stroke-width="1"/>
+<text style="font-size: 7.5px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: middle; fill: #5b6470" x="40.0" y="257">0</text>
+<line x1="96.66666666666667" y1="245" x2="96.66666666666667" y2="249" stroke="#5b6470" stroke-width="1"/>
+<text style="font-size: 7.5px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: middle; fill: #5b6470" x="96.66666666666667" y="257">20</text>
+<line x1="153.33333333333334" y1="245" x2="153.33333333333334" y2="249" stroke="#5b6470" stroke-width="1"/>
+<text style="font-size: 7.5px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: middle; fill: #5b6470" x="153.33333333333334" y="257">40</text>
+<line x1="210.0" y1="245" x2="210.0" y2="249" stroke="#5b6470" stroke-width="1"/>
+<text style="font-size: 7.5px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: middle; fill: #5b6470" x="210.0" y="257">60</text>
+<line x1="266.6666666666667" y1="245" x2="266.6666666666667" y2="249" stroke="#5b6470" stroke-width="1"/>
+<text style="font-size: 7.5px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: middle; fill: #5b6470" x="266.6666666666667" y="257">80</text>
+<line x1="323.33333333333337" y1="245" x2="323.33333333333337" y2="249" stroke="#5b6470" stroke-width="1"/>
+<text style="font-size: 7.5px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: middle; fill: #5b6470" x="323.33333333333337" y="257">100</text>
+<line x1="380.0" y1="245" x2="380.0" y2="249" stroke="#5b6470" stroke-width="1"/>
+<text style="font-size: 7.5px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: middle; fill: #5b6470" x="380.0" y="257">120</text>
+<text style="font-size: 8px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: end; fill: #5b6470" x="380" y="268">频率 (Hz)</text>
+<circle cx="44" cy="270" r="2.5" fill="#b96416"/>
+<circle cx="140" cy="270" r="2.5" fill="#b96416"/>
+<line x1="44" y1="270" x2="140" y2="270" stroke="#b96416" stroke-width="1.5"/>
+<text style=" font-weight: 700;font-size: 8.8px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: start; fill: #b96416" x="150" y="273">两点通信距离 L = 1000 m</text>
+<text style="font-size: 8.6px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: start; fill: #1f2937" x="40" y="284">代入介质参数于趋肤深度公式，结合 1000 m 链路衰减预算，</text>
+<text style=" font-weight: 700;font-size: 9px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: start; fill: #2f9e44" x="40" y="296">解得容许扫频频带 2–100 Hz（区间唯一依据）</text>
+<text style=" font-weight: 700;font-size: 11px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: start; fill: #b96416" x="410" y="57">② 频点梯 · n = 50</text>
+<rect x="408" y="62" width="336" height="46" rx="6" fill="#fdf3e7" stroke="#e8862d" stroke-width="1.2"/>
+<text style="font-size: 9.5px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: start; fill: #1f2937" x="420" y="80"><tspan font-style="italic">f</tspan><tspan style="font-size: 6.2px" dy="1.8">k</tspan><tspan dy="-1.8"> = 2 + 2(k−1) Hz，k = 1, 2, …, 50</tspan></text>
+<text style="font-size: 9px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: start; fill: #4a5260" x="420" y="96">步进 Δf = 2 Hz · n = (100−2)/2 + 1 = 50</text>
+<line x1="415" y1="170" x2="740" y2="170" stroke="#5b6470" stroke-width="1.2"/>
+<rect x="419.95" y="142" width="2.6" height="28" fill="#17457c"/>
+<rect x="426.6" y="142" width="1.8" height="28" fill="#4a86c8"/>
+<rect x="432.85" y="142" width="1.8" height="28" fill="#4a86c8"/>
+<rect x="439.1" y="142" width="1.8" height="28" fill="#4a86c8"/>
+<rect x="445.35" y="142" width="1.8" height="28" fill="#4a86c8"/>
+<rect x="451.6" y="142" width="1.8" height="28" fill="#4a86c8"/>
+<rect x="457.85" y="142" width="1.8" height="28" fill="#4a86c8"/>
+<rect x="464.1" y="142" width="1.8" height="28" fill="#4a86c8"/>
+<rect x="470.35" y="142" width="1.8" height="28" fill="#4a86c8"/>
+<rect x="476.6" y="142" width="1.8" height="28" fill="#4a86c8"/>
+<rect x="482.85" y="142" width="1.8" height="28" fill="#4a86c8"/>
+<rect x="489.1" y="142" width="1.8" height="28" fill="#4a86c8"/>
+<rect x="495.35" y="142" width="1.8" height="28" fill="#4a86c8"/>
+<rect x="501.6" y="142" width="1.8" height="28" fill="#4a86c8"/>
+<rect x="507.85" y="142" width="1.8" height="28" fill="#4a86c8"/>
+<rect x="514.1" y="142" width="1.8" height="28" fill="#4a86c8"/>
+<rect x="520.35" y="142" width="1.8" height="28" fill="#4a86c8"/>
+<rect x="526.6" y="142" width="1.8" height="28" fill="#4a86c8"/>
+<rect x="532.85" y="142" width="1.8" height="28" fill="#4a86c8"/>
+<rect x="539.1" y="142" width="1.8" height="28" fill="#4a86c8"/>
+<rect x="545.35" y="142" width="1.8" height="28" fill="#4a86c8"/>
+<rect x="551.6" y="142" width="1.8" height="28" fill="#4a86c8"/>
+<rect x="557.85" y="142" width="1.8" height="28" fill="#4a86c8"/>
+<rect x="564.1" y="142" width="1.8" height="28" fill="#4a86c8"/>
+<rect x="570.35" y="142" width="1.8" height="28" fill="#4a86c8"/>
+<rect x="576.6" y="142" width="1.8" height="28" fill="#4a86c8"/>
+<rect x="582.85" y="142" width="1.8" height="28" fill="#4a86c8"/>
+<rect x="589.1" y="142" width="1.8" height="28" fill="#4a86c8"/>
+<rect x="595.35" y="142" width="1.8" height="28" fill="#4a86c8"/>
+<rect x="601.6" y="142" width="1.8" height="28" fill="#4a86c8"/>
+<rect x="607.85" y="142" width="1.8" height="28" fill="#4a86c8"/>
+<rect x="614.1" y="142" width="1.8" height="28" fill="#4a86c8"/>
+<rect x="620.35" y="142" width="1.8" height="28" fill="#4a86c8"/>
+<rect x="626.6" y="142" width="1.8" height="28" fill="#4a86c8"/>
+<rect x="632.85" y="142" width="1.8" height="28" fill="#4a86c8"/>
+<rect x="639.1" y="142" width="1.8" height="28" fill="#4a86c8"/>
+<rect x="645.35" y="142" width="1.8" height="28" fill="#4a86c8"/>
+<rect x="651.6" y="142" width="1.8" height="28" fill="#4a86c8"/>
+<rect x="657.85" y="142" width="1.8" height="28" fill="#4a86c8"/>
+<rect x="664.1" y="142" width="1.8" height="28" fill="#4a86c8"/>
+<rect x="670.35" y="142" width="1.8" height="28" fill="#4a86c8"/>
+<rect x="676.6" y="142" width="1.8" height="28" fill="#4a86c8"/>
+<rect x="682.85" y="142" width="1.8" height="28" fill="#4a86c8"/>
+<rect x="689.1" y="142" width="1.8" height="28" fill="#4a86c8"/>
+<rect x="695.35" y="142" width="1.8" height="28" fill="#4a86c8"/>
+<rect x="701.6" y="142" width="1.8" height="28" fill="#4a86c8"/>
+<rect x="707.85" y="142" width="1.8" height="28" fill="#4a86c8"/>
+<rect x="714.1" y="142" width="1.8" height="28" fill="#4a86c8"/>
+<rect x="720.35" y="142" width="1.8" height="28" fill="#4a86c8"/>
+<rect x="726.2" y="142" width="2.6" height="28" fill="#b96416"/>
+<text style=" font-weight: 700;font-size: 7.5px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: middle; fill: #17457c" x="421.25" y="182">2</text>
+<text style="font-size: 7.5px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: middle; fill: #5b6470" x="477.5" y="182">20</text>
+<text style="font-size: 7.5px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: middle; fill: #5b6470" x="540.0" y="182">40</text>
+<text style="font-size: 7.5px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: middle; fill: #5b6470" x="602.5" y="182">60</text>
+<text style="font-size: 7.5px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: middle; fill: #5b6470" x="665.0" y="182">80</text>
+<text style=" font-weight: 700;font-size: 7.5px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: middle; fill: #b96416" x="727.5" y="182">100</text>
+<text style="font-size: 8px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: end; fill: #5b6470" x="740" y="194">频率 (Hz)</text>
+<path d="M 421.25 138 V 132 H 427.5 V 138" fill="none" stroke="#b96416" stroke-width="1.2"/>
+<text style="font-size: 8px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: start; fill: #b96416" x="433.5" y="136">Δf = 2 Hz</text>
+<rect x="455" y="208" width="236" height="26" rx="13" fill="#edf7ef" stroke="#2f9e44"/>
+<text style=" font-weight: 700;font-size: 9px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: middle; fill: #2f9e44" x="573" y="225">50 个频点全部落在容许频带内</text>
+<text style="font-size: 8.6px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: middle; fill: #4a5260" x="573" y="252">逐频点扫频侦听、累积幅度表，</text>
+<text style="font-size: 8.6px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: middle; fill: #4a5260" x="573" y="264">会话到期决选频对（与图 1 联动）</text>
+<text style=" font-weight: 700;font-size: 11px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: start; fill: #2f9e44" x="20" y="319">③ 扫频时序 · 参数化（与图 1 联动）</text>
+<path d="M 68.10700000000003 340 V 336 H 702.107 V 340" fill="none" stroke="#2b7bb9" stroke-width="1.3"/>
+<text style=" font-weight: 700;font-size: 9.5px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: middle; fill: #2b7bb9" x="379" y="330"><tspan font-style="italic">t</tspan><tspan style="font-size: 6.2px" dy="1.8">scan_total</tspan><tspan dy="-1.8"> = n·</tspan><tspan font-style="italic">t</tspan><tspan style="font-size: 6.2px" dy="1.8">bit_total</tspan><tspan dy="-1.8">（n = 50）</tspan></text>
+<rect x="68.10700000000003" y="342" width="108.0" height="36" rx="6" fill="#eaf3fa" stroke="#2b7bb9" stroke-width="1.2"/>
+<text style=" font-weight: 700;font-size: 9px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: middle; fill: #17457c" x="122.10700000000003" y="356"><tspan font-style="italic">f</tspan><tspan style="font-size: 6.2px" dy="1.8">1</tspan><tspan dy="-1.8"></tspan></text>
+<text style="font-size: 8.5px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: middle; fill: #4a5260" x="122.10700000000003" y="370">2 Hz</text>
+<rect x="188.10700000000003" y="342" width="108.0" height="36" rx="6" fill="#eaf3fa" stroke="#2b7bb9" stroke-width="1.2"/>
+<text style=" font-weight: 700;font-size: 9px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: middle; fill: #17457c" x="242.10700000000003" y="356"><tspan font-style="italic">f</tspan><tspan style="font-size: 6.2px" dy="1.8">2</tspan><tspan dy="-1.8"></tspan></text>
+<text style="font-size: 8.5px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: middle; fill: #4a5260" x="242.10700000000003" y="370">4 Hz</text>
+<rect x="308.107" y="342" width="108.0" height="36" rx="6" fill="#eaf3fa" stroke="#2b7bb9" stroke-width="1.2"/>
+<text style=" font-weight: 700;font-size: 9px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: middle; fill: #17457c" x="362.107" y="356"><tspan font-style="italic">f</tspan><tspan style="font-size: 6.2px" dy="1.8">3</tspan><tspan dy="-1.8"></tspan></text>
+<text style="font-size: 8.5px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: middle; fill: #4a5260" x="362.107" y="370">6 Hz</text>
+<rect x="474.107" y="342" width="108.0" height="36" rx="6" fill="#eaf3fa" stroke="#2b7bb9" stroke-width="1.2"/>
+<text style=" font-weight: 700;font-size: 9px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: middle; fill: #17457c" x="528.107" y="356"><tspan font-style="italic">f</tspan><tspan style="font-size: 6.2px" dy="1.8">49</tspan><tspan dy="-1.8"></tspan></text>
+<text style="font-size: 8.5px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: middle; fill: #4a5260" x="528.107" y="370">98 Hz</text>
+<rect x="594.107" y="342" width="108.0" height="36" rx="6" fill="#fdf3e7" stroke="#e8862d" stroke-width="1.2"/>
+<text style=" font-weight: 700;font-size: 9px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: middle; fill: #b96416" x="648.107" y="356"><tspan font-style="italic">f</tspan><tspan style="font-size: 6.2px" dy="1.8">50</tspan><tspan dy="-1.8"></tspan></text>
+<text style="font-size: 8.5px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: middle; fill: #4a5260" x="648.107" y="370">100 Hz</text>
+<text style="font-size: 12px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: middle; fill: #5b6470" x="445.107" y="365">⋯</text>
+<text style="font-size: 7.5px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: middle; fill: #5b6470" x="445.107" y="397">中间省略 45 个频点</text>
+<line x1="68.10700000000003" y1="386" x2="176.10700000000003" y2="386" stroke="#b96416" stroke-width="1.2"/>
+<path d="M 68.10700000000003 386 l 5 -2.5 v 5 z" fill="#b96416"/>
+<path d="M 176.10700000000003 386 l -5 -2.5 v 5 z" fill="#b96416"/>
+<text style=" font-weight: 700;font-size: 8.6px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: middle; fill: #b96416" x="122.10700000000003" y="398"><tspan font-style="italic">t</tspan><tspan style="font-size: 6.2px" dy="1.8">bit_total</tspan><tspan dy="-1.8"> / 频点</tspan></text>
+<text style="font-size: 8.4px; font-family: 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif; text-anchor: middle; fill: #d64545" x="379" y="411">与图 1 联动：<tspan font-style="italic">t</tspan><tspan style="font-size: 6.2px" dy="1.8">1010</tspan><tspan dy="-1.8"> &gt; </tspan><tspan font-style="italic">t</tspan><tspan style="font-size: 6.2px" dy="1.8">scan_total</tspan><tspan dy="-1.8">（1010 波形须覆盖最大启动时差 Δ）</tspan></text>
+</svg>

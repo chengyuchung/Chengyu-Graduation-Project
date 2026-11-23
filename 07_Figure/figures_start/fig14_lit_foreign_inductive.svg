@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600px" height="800px" viewBox="0 0 1600 800" font-family="Microsoft YaHei, PingFang SC, sans-serif">
+<rect width="1600" height="800" fill="#f5f6f8"/>
+<rect x="478.55" y="14" width="642.9" height="48" rx="24" fill="#2d5f9e"/>
+<text x="800.0" y="47" font-size="26" font-weight="bold" fill="#ffffff" text-anchor="middle">国外研究现状 · 感应耦合、油管导体与选频建链</text>
+<text x="1560" y="36" font-size="13" fill="#98a9bd" text-anchor="end">[n] 与参考文献页编号对应</text>
+<rect x="40" y="84" width="1520" height="48" rx="10" fill="#17457c"/>
+<text x="115.0" y="115.0" font-size="20" font-weight="bold" fill="#ffffff" text-anchor="middle">技术方向</text>
+<text x="410.0" y="115.0" font-size="20" font-weight="bold" fill="#ffffff" text-anchor="middle">代表文献（团队/年份/出处）</text>
+<text x="810.0" y="115.0" font-size="20" font-weight="bold" fill="#ffffff" text-anchor="middle">核心方法</text>
+<text x="1125.0" y="115.0" font-size="20" font-weight="bold" fill="#ffffff" text-anchor="middle">典型指标</text>
+<text x="1410.0" y="115.0" font-size="20" font-weight="bold" fill="#ffffff" text-anchor="middle">局限</text>
+<rect x="40" y="134" width="1520" height="136" rx="10" fill="#ffffff" stroke="#d7e3f0" stroke-width="1.2"/>
+<circle cx="66" cy="202.0" r="16" fill="#eaf2fb" stroke="#4a86c8" stroke-width="2"/><ellipse cx="66" cy="199.0" rx="8.0" ry="3.0" fill="none" stroke="#4a86c8" stroke-width="2.0"/><ellipse cx="66" cy="205.0" rx="8.0" ry="3.0" fill="none" stroke="#4a86c8" stroke-width="2.0"/>
+<text x="90" y="196.3" font-size="18" font-weight="bold" fill="#17457c">跨接头</text>
+<text x="90" y="220.3" font-size="18" font-weight="bold" fill="#17457c">感应耦合</text>
+<text x="204" y="181.3" font-size="17" fill="#333333">Deville (Schlumberger), 2015, US8988178 [29]</text>
+<text x="204" y="205.3" font-size="17" fill="#333333">Crane (英国LMD), 2025, US12492631 [28]</text>
+<text x="204" y="229.3" font-size="17" fill="#333333">IntelliServ 接头耦合器 [27]</text>
+<text x="644" y="181.3" font-size="17" fill="#333333">接头嵌线圈跨螺纹耦合；</text>
+<text x="644" y="205.3" font-size="17" fill="#333333">差模通信＋共模供电；</text>
+<text x="644" y="229.3" font-size="17" fill="#333333">3–300 Hz磁感应</text>
+<text x="1004" y="193.3" font-size="17" fill="#333333">耦合器&gt;1 Mbps；</text>
+<text x="1004" y="217.3" font-size="17" fill="#333333">点对点／链式</text>
+<text x="1274" y="181.3" font-size="17" fill="#c0392b">需专用缆/钻杆；</text>
+<text x="1274" y="205.3" font-size="17" fill="#c0392b">非油管共享</text>
+<text x="1274" y="229.3" font-size="17" fill="#c0392b">导体</text>
+<rect x="40" y="274" width="1520" height="136" rx="10" fill="#eef4fb" stroke="#d7e3f0" stroke-width="1.2"/>
+<circle cx="66" cy="342.0" r="16" fill="#eaf2fb" stroke="#4a86c8" stroke-width="2"/><rect x="62.0" y="334.0" width="8.0" height="16.0" fill="none" stroke="#4a86c8" stroke-width="2.0"/><path d="M58.0,338.0 H62.0 M70.0,346.0 H74.0" fill="none" stroke="#4a86c8" stroke-width="2.0"/>
+<text x="90" y="336.3" font-size="18" font-weight="bold" fill="#17457c">油管导体</text>
+<text x="90" y="360.3" font-size="18" font-weight="bold" fill="#17457c">电磁</text>
+<text x="204" y="321.3" font-size="17" fill="#333333">Safinya (Schlumberger), 1989, US4839644 [30]</text>
+<text x="204" y="345.3" font-size="17" fill="#333333">Bhagwan, 1982, IEEE TGRS [32]</text>
+<text x="204" y="369.3" font-size="17" fill="#333333">Amjadi (密歇根), 2017, IEEE TGRS [31]</text>
+<text x="644" y="321.3" font-size="17" fill="#333333">油管-套管环空TEM模；</text>
+<text x="644" y="345.3" font-size="17" fill="#333333">钻杆-泥浆单导体表面波；</text>
+<text x="644" y="369.3" font-size="17" fill="#333333">油管作为导体</text>
+<text x="1004" y="333.3" font-size="17" fill="#333333">≤4000 m衰减&lt;52 dB</text>
+<text x="1004" y="357.3" font-size="17" fill="#333333">（仿真）；Hz–HF频段</text>
+<text x="1274" y="321.3" font-size="17" fill="#c0392b">需套管/泥浆回路；</text>
+<text x="1274" y="345.3" font-size="17" fill="#c0392b">完井液电导率</text>
+<text x="1274" y="369.3" font-size="17" fill="#c0392b">影响大</text>
+<rect x="40" y="414" width="1520" height="136" rx="10" fill="#ffffff" stroke="#d7e3f0" stroke-width="1.2"/>
+<circle cx="66" cy="482.0" r="16" fill="#eaf2fb" stroke="#4a86c8" stroke-width="2"/><path d="M58.0,477.0 H74.0" fill="none" stroke="#4a86c8" stroke-width="2.0"/><circle cx="64.0" cy="477.0" r="2.2" fill="#4a86c8"/><path d="M58.0,482.0 H74.0" fill="none" stroke="#4a86c8" stroke-width="2.0"/><circle cx="69.0" cy="482.0" r="2.2" fill="#4a86c8"/><path d="M58.0,487.0 H74.0" fill="none" stroke="#4a86c8" stroke-width="2.0"/><circle cx="62.0" cy="487.0" r="2.2" fill="#4a86c8"/>
+<text x="90" y="476.3" font-size="18" font-weight="bold" fill="#17457c">智能完井</text>
+<text x="90" y="500.3" font-size="18" font-weight="bold" fill="#17457c">无线监测</text>
+<text x="204" y="473.3" font-size="17" fill="#333333">Bouldin, 2021, SPE 207466 [8]</text>
+<text x="204" y="497.3" font-size="17" fill="#333333">Kyle (Halliburton), 2013, IEEE I&amp;M [33]</text>
+<text x="644" y="461.3" font-size="17" fill="#333333">PDG有线脐带缆＋光纤DTS为主；</text>
+<text x="644" y="485.3" font-size="17" fill="#333333">油管声波导振动编码；</text>
+<text x="644" y="509.3" font-size="17" fill="#333333">无线仍为辅</text>
+<text x="1004" y="473.3" font-size="17" fill="#333333">声可靠路径~10 km；</text>
+<text x="1004" y="497.3" font-size="17" fill="#333333">PDG十年故障~10%</text>
+<text x="1274" y="461.3" font-size="17" fill="#c0392b">长期监测仍依赖</text>
+<text x="1274" y="485.3" font-size="17" fill="#c0392b">缆；无线缺乏</text>
+<text x="1274" y="509.3" font-size="17" fill="#c0392b">多节点总线</text>
+<rect x="40" y="554" width="1520" height="136" rx="10" fill="#eef4fb" stroke="#d7e3f0" stroke-width="1.2"/>
+<circle cx="66" cy="622.0" r="16" fill="#eaf2fb" stroke="#4a86c8" stroke-width="2"/><path d="M57.0,626.0 V618.0 H63.0 V626.0 H69.0 V618.0 H75.0" fill="none" stroke="#4a86c8" stroke-width="2.0"/>
+<text x="90" y="616.3" font-size="18" font-weight="bold" fill="#17457c">BFSK与</text>
+<text x="90" y="640.3" font-size="18" font-weight="bold" fill="#17457c">自适应选频</text>
+<text x="204" y="601.3" font-size="17" fill="#333333">Vinck, 2000, IEEE ISIT（M-FSK）[36]</text>
+<text x="204" y="625.3" font-size="17" fill="#333333">Dufour (SLB), 2019, US20190007159 [34]</text>
+<text x="204" y="649.3" font-size="17" fill="#333333">Lee (Evolution), 2017, US20170268331 [35]</text>
+<text x="644" y="601.3" font-size="17" fill="#333333">M-FSK频率分集抗干扰；</text>
+<text x="644" y="625.3" font-size="17" fill="#333333">地面指配频段动态重分配；</text>
+<text x="644" y="649.3" font-size="17" fill="#333333">单工具扫频测强选频点</text>
+<text x="1004" y="613.3" font-size="17" fill="#333333">PLC 9–500 kHz；</text>
+<text x="1004" y="637.3" font-size="17" fill="#333333">扫频选频已萌芽</text>
+<text x="1274" y="601.3" font-size="17" fill="#c0392b">频点预设或地面</text>
+<text x="1274" y="625.3" font-size="17" fill="#c0392b">指配；缺乏节点</text>
+<text x="1274" y="649.3" font-size="17" fill="#c0392b">自主扫频握手</text>
+<line x1="190" y1="136" x2="190" y2="688" stroke="#e3ecf5" stroke-width="1"/>
+<line x1="630" y1="136" x2="630" y2="688" stroke="#e3ecf5" stroke-width="1"/>
+<line x1="990" y1="136" x2="990" y2="688" stroke="#e3ecf5" stroke-width="1"/>
+<line x1="1260" y1="136" x2="1260" y2="688" stroke="#e3ecf5" stroke-width="1"/>
+<rect x="40" y="706" width="1520" height="64" rx="12" fill="#fdf1f1" stroke="#c0392b" stroke-width="1.5"/>
+<polygon points="78,718 68,736 76,736 70,752 84,732 76,732" fill="#e6a23c"/>
+<text x="100" y="745.0" font-size="20" font-weight="bold" fill="#c0392b">述评：感应耦合物理层已有（US12492631与本课题高度相近），但“共享总线＋自主扫频建链”仍空白</text>
+</svg>
