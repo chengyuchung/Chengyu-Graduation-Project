@@ -3,9 +3,11 @@
  * @brief   频点配置 Flash 存储模块实现
  *
  * V2 改动：存储结构从 8 字节扩展为 16 字节，同时保存上行 + 下行两对频点
+ * V3 改动：频点单位由 Hz 改为 0.1Hz（deci-Hz），旧版 Hz 频点数据作废
  */
 
 #include "bsw_freq_storage.h"
+#include "mcal_dac.h"
 #include "stm32l4xx_hal.h"
 #include <string.h>
 #include <stdbool.h>
@@ -25,19 +27,23 @@
 /* 魔术字 "FRQQ" (FReQuency) */
 #define FREQ_MAGIC              0x46525151U
 
-/* 存储结构版本：0=旧固件仅频点；1=含上下级地址；2=含本机地址 */
-#define FREQ_CONFIG_VERSION     2u
+/* 存储结构版本：0=旧固件仅频点；1=含上下级地址；2=含本机地址；
+ * 3=频点改 0.1Hz 单位（旧版 Hz 频点作废，需重新扫频建链） */
+#define FREQ_CONFIG_VERSION     3u
 
 /* 邻居地址自该版本起有效（版本 1 引入，早于当前版本） */
 #define FREQ_NEIGHBOR_ADDR_VERSION  1u
 
+/* 本机地址自该版本起有效（版本 2 引入，早于当前版本） */
+#define FREQ_LOCAL_ADDR_VERSION     2u
+
 /* 存储结构（16 字节，8 字节对齐） */
 typedef struct {
     uint32_t magic;            /* [0-3]   魔术字，用于校验数据有效性 */
-    uint16_t uplink_f0_hz;     /* [4-5]   上行频点 0 (Hz) */
-    uint16_t uplink_f1_hz;     /* [6-7]   上行频点 1 (Hz) */
-    uint16_t downlink_f0_hz;   /* [8-9]   下行频点 0 (Hz) */
-    uint16_t downlink_f1_hz;   /* [10-11] 下行频点 1 (Hz) */
+    uint16_t uplink_f0_dhz;     /* [4-5]   上行频点 0 (0.1Hz 单位) */
+    uint16_t uplink_f1_dhz;     /* [6-7]   上行频点 1 (0.1Hz 单位) */
+    uint16_t downlink_f0_dhz;   /* [8-9]   下行频点 0 (0.1Hz 单位) */
+    uint16_t downlink_f1_dhz;   /* [10-11] 下行频点 1 (0.1Hz 单位) */
     uint8_t  config_version;   /* [12]    配置版本号 */
     uint8_t  upstream_addr;    /* [13]    上级节点地址 */
     uint8_t  downstream_addr;  /* [14]    下级节点地址 */
@@ -146,7 +152,7 @@ static uint8_t _validated_addr(uint8_t version, uint8_t addr)
  */
 static uint8_t _validated_local_addr(uint8_t version, uint8_t addr)
 {
-    if (version < FREQ_CONFIG_VERSION) {
+    if (version < FREQ_LOCAL_ADDR_VERSION) {
         return BSW_NODE_ID_INVALID;
     }
     if (addr == BSW_NODE_ADDR_GROUND || addr >= BSW_NODE_ADDR_BROADCAST) {
@@ -162,10 +168,10 @@ void bsw_freq_storage_init(void)
     s_initialized = 1;
 }
 
-int32_t bsw_freq_storage_save_all(uint16_t uplink_f0_hz,
-                                  uint16_t uplink_f1_hz,
-                                  uint16_t downlink_f0_hz,
-                                  uint16_t downlink_f1_hz,
+int32_t bsw_freq_storage_save_all(uint16_t uplink_f0_dhz,
+                                  uint16_t uplink_f1_dhz,
+                                  uint16_t downlink_f0_dhz,
+                                  uint16_t downlink_f1_dhz,
                                   uint8_t upstream_addr,
                                   uint8_t downstream_addr,
                                   uint8_t local_addr)
@@ -176,10 +182,10 @@ int32_t bsw_freq_storage_save_all(uint16_t uplink_f0_hz,
 
     freq_config_t config;
     config.magic           = FREQ_MAGIC;
-    config.uplink_f0_hz    = uplink_f0_hz;
-    config.uplink_f1_hz    = uplink_f1_hz;
-    config.downlink_f0_hz  = downlink_f0_hz;
-    config.downlink_f1_hz  = downlink_f1_hz;
+    config.uplink_f0_dhz    = uplink_f0_dhz;
+    config.uplink_f1_dhz    = uplink_f1_dhz;
+    config.downlink_f0_dhz  = downlink_f0_dhz;
+    config.downlink_f1_dhz  = downlink_f1_dhz;
     config.config_version  = FREQ_CONFIG_VERSION;
     config.upstream_addr   = upstream_addr;
     config.downstream_addr = downstream_addr;
@@ -215,27 +221,27 @@ int32_t bsw_freq_storage_save_all(uint16_t uplink_f0_hz,
     return 0;
 }
 
-int32_t bsw_freq_storage_load_all(uint16_t *uplink_f0_hz,
-                                  uint16_t *uplink_f1_hz,
-                                  uint16_t *downlink_f0_hz,
-                                  uint16_t *downlink_f1_hz,
+int32_t bsw_freq_storage_load_all(uint16_t *uplink_f0_dhz,
+                                  uint16_t *uplink_f1_dhz,
+                                  uint16_t *downlink_f0_dhz,
+                                  uint16_t *downlink_f1_dhz,
                                   uint8_t *upstream_addr,
                                   uint8_t *downstream_addr,
                                   uint8_t *local_addr)
 {
     if (!s_initialized
-        || uplink_f0_hz == NULL || uplink_f1_hz == NULL
-        || downlink_f0_hz == NULL || downlink_f1_hz == NULL
+        || uplink_f0_dhz == NULL || uplink_f1_dhz == NULL
+        || downlink_f0_dhz == NULL || downlink_f1_dhz == NULL
         || upstream_addr == NULL || downstream_addr == NULL
         || local_addr == NULL) {
         return -1;
     }
 
     /* 默认输出：频点 0（无效）、地址 UNKNOWN（未学到）、本机地址 INVALID */
-    *uplink_f0_hz     = 0;
-    *uplink_f1_hz     = 0;
-    *downlink_f0_hz   = 0;
-    *downlink_f1_hz   = 0;
+    *uplink_f0_dhz     = 0;
+    *uplink_f1_dhz     = 0;
+    *downlink_f0_dhz   = 0;
+    *downlink_f1_dhz   = 0;
     *upstream_addr    = BSW_NODE_ADDR_UNKNOWN;
     *downstream_addr  = BSW_NODE_ADDR_UNKNOWN;
     *local_addr       = BSW_NODE_ID_INVALID;
@@ -249,23 +255,28 @@ int32_t bsw_freq_storage_load_all(uint16_t *uplink_f0_hz,
     }
 
     /* 读取频点 */
-    uint16_t uf0 = p_config->uplink_f0_hz;
-    uint16_t uf1 = p_config->uplink_f1_hz;
-    uint16_t df0 = p_config->downlink_f0_hz;
-    uint16_t df1 = p_config->downlink_f1_hz;
+    uint16_t uf0 = p_config->uplink_f0_dhz;
+    uint16_t uf1 = p_config->uplink_f1_dhz;
+    uint16_t df0 = p_config->downlink_f0_dhz;
+    uint16_t df1 = p_config->downlink_f1_dhz;
+
+    /* 单位版本校验：V3 起频点为 0.1Hz 单位，旧版（Hz 单位）数据数值含义
+     * 不同，直接采信会把旧频点放大 10 倍，必须整体作废（输出 0） */
+    bool freq_unit_version_ok = (p_config->config_version >= FREQ_CONFIG_VERSION);
 
     /* 合理性校验：防止读出垃圾数据（Flash 未初始化时可能是 0xFFFF）
      * 
      * 检查项：
      *   1. 非零（0 为 APP 层约定的"频点未锁定"标记）
      *   2. 非 0xFFFF（Flash 擦除后默认值）
-     *   3. 范围合理（100 ~ 2000 Hz，覆盖所有可能的扫频范围）
+     *   3. 范围合理（粗范围 1 ~ 2000 Hz，即 0.1Hz 单位 10 ~ 20000；
+     *      精确频点表校验由 APP 层负责）
      * 
      * 注意：这里只做基础合理性检查，不校验是否在频点表内
      *      （频点表校验由 APP 层负责，避免 BSW 层耦合业务逻辑）
      */
-    #define FREQ_MIN_REASONABLE  100u
-    #define FREQ_MAX_REASONABLE  2000u
+    #define FREQ_MIN_REASONABLE  (1u * MCAL_DAC_FREQ_DECI_PER_HZ)
+    #define FREQ_MAX_REASONABLE  (2000u * MCAL_DAC_FREQ_DECI_PER_HZ)
 
     bool uf0_valid = (uf0 != 0 && uf0 != 0xFFFF 
                       && uf0 >= FREQ_MIN_REASONABLE && uf0 <= FREQ_MAX_REASONABLE);
@@ -276,15 +287,15 @@ int32_t bsw_freq_storage_load_all(uint16_t *uplink_f0_hz,
     bool df1_valid = (df1 != 0 && df1 != 0xFFFF 
                       && df1 >= FREQ_MIN_REASONABLE && df1 <= FREQ_MAX_REASONABLE);
 
-    /* 只有频点对两个都有效时才输出，否则保持输出为 0 */
-    if (uf0_valid && uf1_valid) {
-        *uplink_f0_hz = uf0;
-        *uplink_f1_hz = uf1;
+    /* 只有单位版本匹配且频点对两个都有效时才输出，否则保持输出为 0 */
+    if (freq_unit_version_ok && uf0_valid && uf1_valid) {
+        *uplink_f0_dhz = uf0;
+        *uplink_f1_dhz = uf1;
     }
 
-    if (df0_valid && df1_valid) {
-        *downlink_f0_hz = df0;
-        *downlink_f1_hz = df1;
+    if (freq_unit_version_ok && df0_valid && df1_valid) {
+        *downlink_f0_dhz = df0;
+        *downlink_f1_dhz = df1;
     }
 
     /* 读回邻居地址（旧版数据 / 越界值自动退化为 UNKNOWN） */

@@ -5,7 +5,7 @@
  * @details
  * 功能：
  * - NODE_SCAN_LISTEN 主状态的完整业务封装（五阶段子状态机）
- * - LISTEN_PHASE_SELECT_FREQ           ：监听上级扫频、累积幅度表、850ms 会话到期决选频对
+ * - LISTEN_PHASE_SELECT_FREQ           ：监听上级扫频、累积幅度表、会话到期决选频对
  * - LISTEN_PHASE_QUIET_OBSERVE   ：静默观察，等待自己的时隙（监测总线避让他人）
  * - LISTEN_PHASE_REPLY_1010      ：在决选频对上回发 1010 波形
  * - LISTEN_PHASE_WAIT_ASK_FREQ_PAIR：等待上级 ASK_FREQ_PAIR 确认，校验频对后回复
@@ -41,36 +41,38 @@ extern "C" {
 #include <stdint.h>
 #include <stdbool.h>
 
+#include "app_msg_freq.h"   /* APP_MSG_FREQ_BIT_PERIOD_MS / APP_MSG_FREQ_STEP（时间宏推导基准） */
+
 /* 子状态定义与数据同处本模块，不再反向依赖 app_node_fsm.h（打破循环 include） */
 
 /* ============================================================================ */
 /* 握手参数（原 app_node_fsm.h 的 PRE_* 宏，随子状态下沉到本模块）                 */
 /* ============================================================================ */
 
-#define LISTEN_QUIET_OBSERVE_MAX_MS   (4000U) /* 静默观察最大时长（ms） */
-#define LISTEN_REPLY_1010_MS      (1000U) /* 回应发送时长（ms） */
+#define LISTEN_QUIET_OBSERVE_MAX_MS   (100U * APP_MSG_FREQ_BIT_PERIOD_MS) /* 静默观察最大时长（ms）= 100×BIT，当前 20000ms */
+#define LISTEN_REPLY_1010_MS      (25U * APP_MSG_FREQ_BIT_PERIOD_MS) /* 回应发送时长（ms）= 25×BIT，当前 5000ms */
 
 /**
- * @brief 握手总控超时（ms）：每次发完 1010 波形起算的建链总预算
- * @note  推导（与扫频方总窗口对齐）：本预算须与扫频方握手预算同值，
- *        都取“扫频方 19s 总窗口扣掉发 1010 前已耗时”：
- *        19s - 会话差值(850) - 槽间距(2800) - 1010 发送(1s) ≈ 14s。
+ * @brief 握手总控超时（ms）：每次发完 1010 波形起算的建链总预算 = 350×BIT（当前 70000ms）
+ * @note  推导（与扫频方总窗口对齐）：本预算须与扫频方握手预算
+ *        SCAN_HANDSHAKE_TOTAL_TIMEOUT_MS 同值（25 收尾 + 150 发 ASK + 175 收包
+ *        = 350 bit），两侧均随扫频范围自动推导。
  *        到期未建链 → 回 QUIET_OBSERVE 重发 1010（走静默，与首次路径一致）；
  *        重发用尽（LISTEN_RESEND_1010_MAX_RETRY）→ _reset_to_sweep() 放弃。
  */
-#define LISTEN_HANDSHAKE_TOTAL_TIMEOUT_MS (14000U)
+#define LISTEN_HANDSHAKE_TOTAL_TIMEOUT_MS (350U * APP_MSG_FREQ_BIT_PERIOD_MS)
 
 /** @brief 握手总控超时后重发 1010 的最大次数（1 次重发 + 首次 = 共 2 次 1010） */
 #define LISTEN_RESEND_1010_MAX_RETRY  (1U)
 
 /**
- * @brief 回传 FREQ_PAIR 后，等调制器回到 IDLE 的兜底时限（ms）
- * @details 握手帧无转义 11 字节 = 88bit × 40ms ≈ 3540ms，最坏转义 17 字节 =
- *          136bit × 40ms = 5460ms，加预热/冷却余量取整 6000ms。
+ * @brief 回传 FREQ_PAIR 后，等调制器回到 IDLE 的兜底时限（ms）= 150×BIT（当前 30000ms）
+ * @details 握手帧无转义 11 字节 = 88bit × 200ms = 17600ms，最坏转义 17 字节 =
+ *          136bit × 200ms = 27200ms，加预热/冷却余量取整 150bit。
  *          为什么需要兜底：调制器状态机靠 bsw_bfsk_mod_run() 推进，若周期任务
  *          尚未接线，get_state() 永远不会回 IDLE，没兜底握手会卡死在这里。
  */
-#define LISTEN_SEND_FREQ_PAIR_TX_DONE_MAX_MS (6000U)
+#define LISTEN_SEND_FREQ_PAIR_TX_DONE_MAX_MS (150U * APP_MSG_FREQ_BIT_PERIOD_MS)
 
 /**
  * @brief NODE_SCAN_LISTEN 子阶段
@@ -91,10 +93,10 @@ typedef enum {
 /* ============================================================================ */
 
 // /**
-//  * @brief 频对最小间隔（Hz）
-//  * @details 两个频点之间至少相距 150Hz 才能有效区分
+//  * @brief 频对最小间隔（0.1Hz 单位）
+//  * @details 两个频点之间至少相距 2 步（20Hz）才能有效区分
 //  */
-// #define APP_SCAN_LISTEN_MIN_FREQ_GAP_HZ  (150U)
+// #define APP_SCAN_LISTEN_MIN_FREQ_GAP_DHZ  (APP_MSG_FREQ_STEP * 2U)
 
 /* ============================================================================ */
 /* 公开 API 声明                                                                */
@@ -167,29 +169,29 @@ typedef enum {
  * @return 事件类型（唯一对外事件为 SCAN_LISTEN_EVENT_LINKED）
  * 
  * @details
- *  SWEEP             : 首次命中起 850ms 会话到期后决选频对，成功则写入上行频点
+ *  SWEEP             : 首次命中起会话（SWEEP_SESSION_TIMEOUT_MS）到期后决选频对，成功则写入上行频点
  *                      与方向并转 QUIET_OBSERVE，失败则复位重新监听
  *  QUIET_OBSERVE     : 周期监测总线避让；时隙到期配置发射机转 SELF_REPLY
  *  SELF_REPLY        : 回发 1010 波形 LISTEN_REPLY_1010_MS 后启动解调器转
  *                      WAIT_ASK_FREQ_PAIR
  *  WAIT_ASK_FREQ_PAIR: 校验频对回复 FREQ_PAIR 发完后转 SEND_FREQ_PAIR；
- *                      总控超时（发完 1010 起 14s）回静默重发 1010，用尽放弃
+ *                      总控超时（发完 1010 起 350×BIT）回静默重发 1010，用尽放弃
  *  SEND_FREQ_PAIR   : 等 FREQ_PAIR 发完（调制器回 IDLE）→ LINKED
  */
 ScanListenEvent_t app_scan_listen_run(uint32_t now_tick);
 
 /**
  * @brief 处理扫频检测事件（SCAN_LISTEN 状态专用）
- * @param f_hz 检测到的频率（Hz）
+ * @param f_dhz 检测到的频率（0.1Hz 单位）
  * @param amplitude 信号幅度
  * @param now_tick 当前时刻（ms）
- * 
+ *
  * @details
- *  1. 验证频率在扫频表内（±15Hz 容差）
+ *  1. 验证频率在扫频表内（±5Hz 容差，APP_MSG_FREQ_TOLERANCE = 50 个 0.1Hz）
  *  2. 更新幅度表
- *  3. 首次命中启动 850ms 会话倒计时
+ *  3. 首次命中启动扫频会话倒计时（SWEEP_SESSION_TIMEOUT_MS）
  */
-void app_scan_listen_on_freq_detected(uint16_t f_hz, uint16_t amplitude, uint32_t now_tick);
+void app_scan_listen_on_freq_detected(uint16_t f_dhz, uint16_t amplitude, uint32_t now_tick);
 
 #ifdef __cplusplus
 }

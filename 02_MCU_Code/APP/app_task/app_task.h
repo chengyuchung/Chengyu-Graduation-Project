@@ -57,7 +57,7 @@ extern "C" {
 #endif
 
 /** 任务栈大小（字节）。噪声底调试监测（命令 n）调用 bsw_adc_ringbuf_calc_rms_sq()，
- *  其栈上快照约 800B，原 512B 会爆栈，取 1536B 留足余量。 */
+ *  其栈上快照约 800B（400 点 × uint16，随扫频推导），1536B 留足余量。 */
 #ifndef APP_TASK_CMD_STACK_BYTES
 #define APP_TASK_CMD_STACK_BYTES    1536U
 #endif
@@ -83,7 +83,7 @@ extern "C" {
 
 /** Fsm 任务调度 tick：频率检测 + 主状态机分派 + 解调流水线，10ms 粒度。
  *  频率检测的快照缓冲为静态分配（不占任务栈），Goertzel 已启用 FPU，
- *  19x400 点计算量在本粒度下无压力，栈余量仍由解调 bit 缓冲决定。 */
+ *  9x200 点计算量在本粒度下无压力，栈余量仍由解调 bit 缓冲决定。 */
 #ifndef APP_TASK_FSM_TICK_MS
 #define APP_TASK_FSM_TICK_MS        10U
 #endif
@@ -97,13 +97,13 @@ extern "C" {
 #endif
 
 /** 任务栈大小（字节）。调制器发前监听调用 bsw_adc_ringbuf_calc_rms_sq()，
- *  其栈上快照约 800B，原 512B 会爆栈，取 1536B 留足余量。 */
+ *  其栈上快照约 800B（400 点 × uint16，随扫频推导），1536B 留足余量。 */
 #ifndef APP_TASK_TX_STACK_BYTES
 #define APP_TASK_TX_STACK_BYTES     1536U
 #endif
 
-/** Tx 任务调度 tick：覆盖 10ms 预热/冷却；40ms/bit 由 bsw_bfsk_mod_run()
- *  内部按时间精确控制，无需任务对齐到 40ms。 */
+/** Tx 任务调度 tick：覆盖 10ms 预热/冷却；每 bit 时长（比特周期，随扫频推导）
+ *  由 bsw_bfsk_mod_run() 内部按时间精确控制，无需任务对齐到比特周期。 */
 #ifndef APP_TASK_TX_TICK_MS
 #define APP_TASK_TX_TICK_MS         10U
 #endif

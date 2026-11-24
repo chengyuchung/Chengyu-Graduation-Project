@@ -14,7 +14,7 @@
 #include "mcal_dma.h"
 #include "mcal_timer.h"
 #include "mcal_adc.h"
-#include "mcal_spi.h"
+#include "mcal_dac.h"
 #include "mcal_i2c.h"
 
 void mcal_init_all(void)
@@ -27,7 +27,7 @@ void mcal_init_all(void)
     mcal_timer_init();                       /* 5. TIM1/2/6（ADC 触发需要 TIM6） */
     mcal_adc_init();                         /* 6. ADC1+ADC2（依赖 DMA + TIM6） */
 
-    mcal_spi_init(SPI_ID_1);                 /* 7. SPI1（AD9833） */
+    (void)mcal_dac_init();                   /* 7. DAC1+TIM4+DMA（调制波形，替代 AD9833） */
     mcal_i2c_init(I2C_ID_1);                 /* 8. I2C1（BMP280） */
 }
 

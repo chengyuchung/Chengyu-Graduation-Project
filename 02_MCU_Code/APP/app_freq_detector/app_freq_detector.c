@@ -7,6 +7,7 @@
 #include "bsw_freq_analyzer.h"
 #include "bsw_adc_ringbuf.h"
 #include "../app_node_fsm/app_node_fsm.h"
+#include "app_msg_freq.h"
 #include "bsw_log.h"
 
 #include <string.h>
@@ -15,8 +16,8 @@
  * 频率检测配置宏定义
  * ============================================================================ */
 
-#define APP_FREQ_DETECTOR_SNAPSHOT_SIZE     (400)   // 400 个 ADC 采样点 = 40ms
-#define APP_FREQ_DETECTOR_SNAPSHOT_TIME_MS  (40)    // 快照持续时间
+#define APP_FREQ_DETECTOR_SNAPSHOT_SIZE     (BSW_ADC_RINGBUF_WINDOW_LEN)   // 快照缓冲点数：按最大窗（扫频窗 400 点 = 400ms）；SCAN 单比特窗 200 点亦容纳
+#define APP_FREQ_DETECTOR_UPDATE_INTERVAL_MS (APP_MSG_FREQ_BIT_PERIOD_MS)  // 分析节拍门控 = 1 比特周期（当前 200ms）：每比特做一次快照+Goertzel，避免高重叠窗口冗余计算
 
 /* ============================================================================
  * 私有状态变量
@@ -41,7 +42,7 @@ static uint16_t s_last_detected_freq = 0;
 static uint32_t s_last_detected_energy = 0;
 
 /**
- * @brief ADC 快照缓冲（400 个采样点）
+ * @brief ADC 快照缓冲（APP_FREQ_DETECTOR_SNAPSHOT_SIZE 个采样点，当前 400，按最大窗）
  * @rationale: 预分配缓冲供频率分析器输入；必须是静态以确保内存位置固定
  */
 static uint16_t s_snapshot[APP_FREQ_DETECTOR_SNAPSHOT_SIZE];
@@ -57,6 +58,12 @@ static uint16_t s_prev_freq = 0;
  * @rationale 据此清零 s_prev_freq，避免上次扫频残留值吞掉重启后的首帧
  */
 static node_state_t s_prev_fsm_state = NODE_BOOT;
+
+/**
+ * @brief 上次快照+分析的 tick（ms，节拍门控用）
+ * @rationale 每比特周期分析一次；状态上升沿清 0 以强制立即分析
+ */
+static uint32_t s_last_update_tick = 0;
 
 /* ============================================================================
  * 公共接口实现
@@ -79,9 +86,16 @@ app_freq_detector_ret_t app_freq_detector_init(void)
     s_last_detected_energy = 0;
     s_prev_freq = 0;
     s_prev_fsm_state = NODE_BOOT;
+    s_last_update_tick = 0;
 
-    // 初始化 BSW 频率分析模块
-    bsw_freq_analyzer_init();
+    // 初始化 BSW 频率分析模块：注入 APP 频点表（0.1Hz 单位，唯一权威源）
+    const uint16_t *tbl = NULL;
+    uint8_t cnt = 0;
+    if (app_msg_freq_get_array(&tbl, &cnt) != 0
+        || bsw_freq_analyzer_init(tbl, cnt) != BSW_FREQ_ANALYZER_OK)
+    {
+        return APP_FREQ_DETECTOR_ERROR;  /* 频点表注入失败，不置初始化标志 */
+    }
 
     s_inited = 1;
     bsw_log("[FreqDetector] initialized\r\n");
@@ -94,7 +108,7 @@ app_freq_detector_ret_t app_freq_detector_init(void)
  * @param now_tick 当前系统时刻（用于 FSM 事件时间戳）
  * @note 由 Fsm 任务（app_task.c 的 app_task_fsm）每 10ms 调用，
  *       先于 app_node_fsm_run() 执行
- * @details 对 ADC 快照进行频率分析，当频率改变时触发 FSM 事件
+ * @details 按状态选窗对 ADC 快照进行频率分析（快照+分析每比特周期门控），当频率改变时触发 FSM 事件
  */
 void app_freq_detector_task(uint32_t now_tick)
 {
@@ -106,11 +120,11 @@ void app_freq_detector_task(uint32_t now_tick)
     // 状态门禁：频率检测（ADC 快照 + Goertzel）只在扫频/监听握手阶段有意义。
     // 只有 NODE_SCAN / NODE_SCAN_LISTEN 会消费检测结果（幅度表累积 / 1010 检测）；
     // LINKED 阶段走 TIM 输入捕获解调，SLEEP / FAULT 更无需检测，提前返回
-    // 省掉每 10ms 一次的快照 + 19x400 点 Goertzel 计算。
+    // 省掉每 10ms 一次的快照 + COUNT×窗口点 Goertzel 计算。
     node_state_t st = app_node_fsm_get_state();
 
     // 上升沿检测：上一次非扫频、本次为扫频即进入扫频，
-    // 清零频率去重，避免上次扫频残留的 s_prev_freq 吞掉重启后的首个事件
+    // 清零频率去重与节拍门控，避免上次扫频残留值吞掉重启后的首个事件（并强制立即分析）
     int was_in_sweep = (s_prev_fsm_state == NODE_SCAN || s_prev_fsm_state == NODE_SCAN_LISTEN);
     s_prev_fsm_state = st;
 
@@ -122,18 +136,31 @@ void app_freq_detector_task(uint32_t now_tick)
     if (!was_in_sweep)
     {
         s_prev_freq = 0;
+        s_last_update_tick = 0;
     }
 
-    // 步骤 1：从环形缓冲获取 ADC 快照
-    // 为什么：400 个采样点的新窗口（40ms）最大化频率分辨率
-    if (bsw_adc_ringbuf_snapshot(s_snapshot) != BSW_ADC_RINGBUF_OK)
+    // 节拍门控：每比特周期（UPDATE_INTERVAL_MS）做一次快照+分析；
+    // 上方状态上升沿检测仍每 tick 跑。窗口长 200~400ms，每 10ms 分析高度重叠、冗余。
+    if ((uint32_t)(now_tick - s_last_update_tick) < APP_FREQ_DETECTOR_UPDATE_INTERVAL_MS)
+    {
+        return;
+    }
+    s_last_update_tick = now_tick;
+
+    // 步骤 1：按状态选窗从环形缓冲获取 ADC 快照
+    // SCAN_LISTEN → 扫频窗（400 点 = 400ms，分辨率 2.5Hz < 10Hz 步进，分辨相邻频点，累积幅度表）
+    // SCAN        → 单比特窗（200 点 = 200ms，≤1 比特，检 1010 交替，避免 f0+f1 被抹平）
+    uint16_t len = (st == NODE_SCAN_LISTEN)
+                   ? (uint16_t)MCAL_SYS_CFG_ADC_WINDOW_LEN
+                   : (uint16_t)MCAL_SYS_CFG_ADC_WINDOW_1BIT_LEN;
+    if (bsw_adc_ringbuf_snapshot_n(s_snapshot, len) != BSW_ADC_RINGBUF_OK)
     {
         return;
     }
 
     // 步骤 2：执行频率分析
     bsw_freq_analyzer_result_t result = {0};
-    bsw_freq_analyzer_ret_t ret = bsw_freq_analyzer_analyze(s_snapshot, &result);
+    bsw_freq_analyzer_ret_t ret = bsw_freq_analyzer_analyze_n(s_snapshot, len, &result);
 
     if (ret != BSW_FREQ_ANALYZER_OK)
     {
@@ -141,28 +168,29 @@ void app_freq_detector_task(uint32_t now_tick)
         return;
     }
 
-    // 步骤 3：缓存分析结果
-    s_last_detected_freq = result.freq_hz;
+    // 步骤 3：缓存分析结果（0.1Hz 单位）
+    s_last_detected_freq = result.freq_dhz;
     s_last_detected_energy = result.energy;
 
     // 步骤 4：仅在频率改变时注入 FSM 事件
     // 为什么：防止相同频率的重复状态转换；
     //        减少不必要的 FSM 重新触发和日志输出
-    if (result.freq_hz != s_prev_freq)
+    if (result.freq_dhz != s_prev_freq)
     {
-        s_prev_freq = result.freq_hz;
+        s_prev_freq = result.freq_dhz;
 
-        // 用检测到的频率信息调用 FSM 回调
-        app_node_fsm_on_sweep_detected(result.freq_hz, result.amplitude, now_tick);
+        // 用检测到的频率信息调用 FSM 回调（0.1Hz 单位）
+        app_node_fsm_on_sweep_detected(result.freq_dhz, result.amplitude, now_tick);
 
-        bsw_log("[FreqDetector] freq changed: %u Hz (energy=%lu)\r\n",
-                result.freq_hz, result.energy);
+        bsw_log("[FreqDetector] freq changed: %u.%uHz (energy=%lu)\r\n",
+                (unsigned)(result.freq_dhz / 10U), (unsigned)(result.freq_dhz % 10U),
+                (unsigned long)result.energy);
     }
 }
 
 /**
  * @brief 获取最后检测到的频率
- * @return uint16_t 最后检测的频率（Hz）
+ * @return uint16_t 最后检测的频率（0.1Hz 单位）
  * @note 返回缓存值，非阻塞
  */
 uint16_t app_freq_detector_get_last_freq(void)

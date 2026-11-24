@@ -31,28 +31,28 @@
 /* ============================================================================ */
 
 /**
- * @brief 上行链路静默超时（ms）
+ * @brief 上行链路静默超时（ms）= 750×BIT（当前 150000ms）
  * @details 四个事务标志长时间全为 0 时，判定与上级通信断裂并转 SCAN_LISTEN。
- *          需结合上级心跳/查询周期整定。
+ *          需结合上级心跳/查询周期整定，随扫频范围自动推导。
  */
-#define APP_LINK_UPLINK_LOST_TIMEOUT_MS  (30000U)
+#define APP_LINK_UPLINK_LOST_TIMEOUT_MS  (750U * APP_BFSK_BIT_PERIOD_MS)
 
 /**
- * @brief 调制阶段"发射机发完回复/转发帧"的最大等待（ms）
- * @details 最坏一帧 80 字节 × 8 bit × 40ms = 25600ms，再加预热/冷却各 10ms，
- *          取整 26000ms。
+ * @brief 调制阶段"发射机发完回复/转发帧"的最大等待（ms）= 650×BIT（当前 130000ms）
+ * @details 最坏一帧 80 字节 × 8 bit × 200ms = 128000ms，再加预热/冷却各 10ms，
+ *          取整 650bit。
  *          为什么需要兜底：调制器状态机靠 bsw_bfsk_mod_run() 推进，若周期任务
  *          尚未接线，get_state() 永远不会回到 IDLE，没兜底就会把 LINKED 卡死。
  */
-#define LINK_MOD_TX_DONE_MAX_MS    (26000U)
+#define LINK_MOD_TX_DONE_MAX_MS    (650U * APP_BFSK_BIT_PERIOD_MS)
 
 /**
- * @brief 发命令前总线能量检测的采样窗口（ms）
- * @details 临时开 ADC 采样，等待超过一个完整分析窗口（400 点 × 100μs = 40ms）
+ * @brief 发命令前总线能量检测的采样窗口（ms）= BIT + 10ms 余量（当前 210ms）
+ * @details 临时开 ADC 采样，等待超过一个完整分析窗口（200 点 × 1ms = 200ms）
  *          后测量，确保窗口内全是真实采样（enable() 会先 memset 缓冲，
  *          窗口不足会混入残留 0 拉低能量，误判为静默）。
  */
-#define APP_LINK_TX_GUARD_WINDOW_MS  (50U)
+#define APP_LINK_TX_GUARD_WINDOW_MS  (APP_BFSK_BIT_PERIOD_MS + 10U)
 
 /* ========================================================================== */
 /* 心跳逐跳 alive 确认：帧时预算与超时                                            */
@@ -60,18 +60,18 @@
 
 /**
  * 单个短帧最坏空中时长（ms）：
- * 心跳 / alive / 告警 / 命令帧载荷 <= 1 字节，最坏转义后线上字节
- * = HEAD(1)+ADDR(1)+TYPE(1)+LEN(1)+载荷(2)+CRC(4)+TAIL(1) = 11 字节，
- * 11 x 8 bit x 40 ms/bit = 3520 ms。
+ * 心跳 / alive / 告警 / 命令帧载荷 <= 2 字节，最坏转义后线上字节
+ * = HEAD(1)+DST(1)+SRC(1)+TYPE(1)+载荷(4)+CRC(4) = 12 字节（最坏为 ALARM 2 字节载荷），
+ * 12 x 8 bit x 200 ms/bit = 19200 ms（BIT 随扫频范围推导；无 LEN/TAIL）。
  */
-#define APP_LINK_SHORT_FRAME_AIR_MS   (11U * 8U * APP_BFSK_BIT_PERIOD_MS)
+#define APP_LINK_SHORT_FRAME_AIR_MS   (12U * 8U * APP_BFSK_BIT_PERIOD_MS)
 
 /**
  * 单个数据帧最坏空中时长（ms）：
- * 最大的回复帧 RESPOND_FREQ 载荷 9 字节，最坏转义后线上字节 = 27 字节，
- * 27 x 8 bit x 40 ms/bit = 8640 ms（温压/电池/频点查询的上行回复路径估算用）。
+ * 最大的回复帧 RESPOND_FREQ 载荷 9 字节，最坏转义后线上字节 = 26 字节，
+ * 26 x 8 bit x 200 ms/bit = 41600 ms（温压/电池/频点查询的上行回复路径估算用；无 LEN/TAIL）。
  */
-#define APP_LINK_DATA_FRAME_AIR_MS    (27U * 8U * APP_BFSK_BIT_PERIOD_MS)
+#define APP_LINK_DATA_FRAME_AIR_MS    (26U * 8U * APP_BFSK_BIT_PERIOD_MS)
 
 /** 短帧单帧发送预算（ms）= 发前监听上限 + 空中时长 */
 #define APP_LINK_SHORT_FRAME_TX_MS    (BSW_BFSK_MOD_LISTEN_MAX_MS + APP_LINK_SHORT_FRAME_AIR_MS)
@@ -79,11 +79,11 @@
 /** 数据帧单帧发送预算（ms）= 发前监听上限 + 空中时长 */
 #define APP_LINK_DATA_FRAME_TX_MS     (BSW_BFSK_MOD_LISTEN_MAX_MS + APP_LINK_DATA_FRAME_AIR_MS)
 
-/** 固定基础余量（ms）：覆盖两端处理延迟与解调同步误差 */
-#define APP_LINK_BASE_MARGIN_MS       (3000U)
+/** 固定基础余量（ms）= 75×BIT（当前 15000ms）：覆盖两端处理延迟与解调同步误差 */
+#define APP_LINK_BASE_MARGIN_MS       (75U * APP_BFSK_BIT_PERIOD_MS)
 
-/** 逐跳安全余量（ms）：覆盖下游接收处理与发前监听抖动 */
-#define APP_LINK_HOP_SAFETY_MARGIN_MS (1500U)
+/** 逐跳安全余量（ms）= 40×BIT（当前 8000ms）：覆盖下游接收处理与发前监听抖动 */
+#define APP_LINK_HOP_SAFETY_MARGIN_MS (40U * APP_BFSK_BIT_PERIOD_MS)
 
 /**
  * 逐跳存活超时（ms）：中继把心跳下转帧暂存发出后，等待下游 ALIVE
@@ -138,7 +138,7 @@ static link_ctx_t s_ctx;
  * @param now_tick 当前时刻（ms）
  *
  * @details 进入 LINK_PHASE_MOD 时设置调制等待 deadline：
- *          LINKED 解调会立即操作 AD9833，若功放还在发帧，两边抢同一颗 DDS，
+ *          LINKED 解调会立即操作 DAC，若功放还在发帧，两边抢同一颗 DDS，
  *          下一帧必然损坏，故必须等发射机发完回到 IDLE。
  */
 static void _set_phase(link_phase_t phase, uint32_t now_tick)
@@ -167,10 +167,10 @@ static void _restart_demod(uint32_t now_tick)
      * 无需再靠 rx_dir 切向选择监听方向（步骤 3 双通道化）。 */
     const app_freq_pair_t *p_up = app_msg_freq_uplink();
     const app_freq_pair_t *p_dn = app_msg_freq_downlink();
-    app_msg_receive_start(p_up->f0_hz,
-                          p_up->f1_hz,
-                          p_dn->f0_hz,
-                          p_dn->f1_hz,
+    app_msg_receive_start(p_up->f0_dhz,
+                          p_up->f1_dhz,
+                          p_dn->f0_dhz,
+                          p_dn->f1_dhz,
                           APP_BFSK_BIT_PERIOD_MS,
                           s_ctx.hard_id,
                           now_tick);
@@ -437,7 +437,7 @@ static void _run_mod(uint32_t now_tick)
 
 static void _run_tx_guard(uint32_t now_tick)
 {
-    /* 等待能量检测采样窗口采满（APP_LINK_TX_GUARD_WINDOW_MS > 40ms 一个完整窗口） */
+    /* 等待能量检测采样窗口采满（APP_LINK_TX_GUARD_WINDOW_MS > 一个完整分析窗口） */
     if ((uint32_t)(now_tick - s_ctx.phase_enter_tick) < APP_LINK_TX_GUARD_WINDOW_MS)
     {
         return;
@@ -681,8 +681,8 @@ static uint8_t s_fault_cache_down  = 0U;
 void app_link_fault_cache_set(uint8_t node_addr, uint8_t down_addr)
 {
     s_fault_cache_valid = true;
-    s_fault_cache_node  = node_addr & PROTO_ADDR_NIBBLE_MASK;
-    s_fault_cache_down  = down_addr & PROTO_ADDR_NIBBLE_MASK;
+    s_fault_cache_node  = node_addr & BSW_NODE_ID_ADDR_MAX;
+    s_fault_cache_down  = down_addr & BSW_NODE_ID_ADDR_MAX;
 }
 
 bool app_link_fault_cache_get(uint8_t *p_node_addr, uint8_t *p_down_addr)
@@ -707,14 +707,14 @@ bool app_link_fault_cache_blocks(uint8_t target_addr)
 {
     /* 断链 (node, down) 位于本机下方：地址 >= down 的目标都不可达 */
     return s_fault_cache_valid
-        && ((target_addr & PROTO_ADDR_NIBBLE_MASK) >= s_fault_cache_down);
+        && ((target_addr & BSW_NODE_ID_ADDR_MAX) >= s_fault_cache_down);
 }
 
 void app_link_fault_cache_clear_match(uint8_t node_addr, uint8_t down_addr)
 {
     if (s_fault_cache_valid
-        && (s_fault_cache_node == (node_addr & PROTO_ADDR_NIBBLE_MASK))
-        && (s_fault_cache_down == (down_addr & PROTO_ADDR_NIBBLE_MASK)))
+        && (s_fault_cache_node == (node_addr & BSW_NODE_ID_ADDR_MAX))
+        && (s_fault_cache_down == (down_addr & BSW_NODE_ID_ADDR_MAX)))
     {
         s_fault_cache_valid = false;
     }

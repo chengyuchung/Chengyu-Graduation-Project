@@ -6,11 +6,11 @@
  *   1. 字节流 → bit 流（MSB first）
  *   2. bit 流 → 频率序列（bit=0 → f0，bit=1 → f1）
  *   3. 每个 bit 持续 bit_period_ms，通过定时器控制
- *   4. 调用 bsw_ad9833_select() 切换频率
+ *   4. 调用 bsw_dac_wave_select() 切换频率
  *
  * 功放时序管理：
  *   ┌─────────────────────────────────────────────────────────────────┐
- *   │ PA_OFF  │ [10ms预热] │ SENDING (N*40ms) │ [10ms冷却] │ PA_OFF  │
+ *   │ PA_OFF  │ [10ms预热] │ SENDING (N*比特周期) │ [10ms冷却] │ PA_OFF  │
  *   │         │  PA_ON     │ (逐bit切频率)    │ PA_OFF     │         │
  *   └─────────────────────────────────────────────────────────────────┘
  *        ↑                                          ↑
@@ -24,13 +24,14 @@
  *   COOLDOWN → 冷却完成 → IDLE（关闭功放）
  *   任何状态 → 调用 stop() → IDLE（立即停止，关闭功放）
  *
- * @dependency  bsw_ad9833     (频率切换)
+ * @dependency  bsw_dac_wave   (频率切换)
  *              bsw_power_ctrl (功放控制)
  *              mcal_timer     (定时器，控制 bit 速率)
  */
 
 #include "bsw_bfsk_mod.h"
-#include "bsw_ad9833.h"
+#include "mcal_syscfg.h"   /* 比特周期（监听填充时长推导基准） */
+#include "bsw_dac_wave.h"
 #include "bsw_power_ctrl.h"
 #include "bsw_adc_ringbuf.h"   /* 发前监听：总线能量测量 */
 
@@ -53,11 +54,11 @@
 #define BSW_BFSK_MOD_PA_COOLDOWN_MS  (10U)
 
 /**
- * 发前监听窗口填满所需时长（ms）
- * @details ADC 采样率 10kHz、分析窗口 400 点 = 40ms；
+ * 发前监听窗口填满所需时长（ms）= 1 个比特周期（当前 200ms）
+ * @details ADC 采样率 1000Hz、分析窗口 200 点 = 200ms（随扫频范围推导）；
  *          开启 ADC 后必须等新鲜采样填满窗口，否则测到的是陈旧数据
  */
-#define BSW_BFSK_MOD_LISTEN_FILL_MS  (40U)
+#define BSW_BFSK_MOD_LISTEN_FILL_MS  (MCAL_SYS_CFG_BIT_PERIOD_MS)
 
 /* ========== 内部状态 ========== */
 
@@ -72,8 +73,8 @@
  */
 typedef struct
 {
-    uint16_t f0_hz;                         /* 低频点（bit=0） */
-    uint16_t f1_hz;                         /* 高频点（bit=1） */
+    uint16_t f0_dhz;                        /* 低频点（bit=0），0.1Hz 单位 */
+    uint16_t f1_dhz;                        /* 高频点（bit=1），0.1Hz 单位 */
     uint32_t bit_period_ms;                 /* 每 bit 持续时间 */
     
     uint8_t  tx_buf[BSW_BFSK_MOD_MAX_BYTES]; /* 待发送字节缓冲 */
@@ -116,7 +117,7 @@ static uint8_t _get_bit(const uint8_t *byte_buf, uint16_t bit_idx)
 }
 
 /**
- * @brief   发送当前 bit（切换 AD9833 频率）
+ * @brief   发送当前 bit（切换 DAC 频率）
  * @note    根据当前 bit 值切换到 f0 或 f1
  */
 static void _send_current_bit(void)
@@ -126,9 +127,9 @@ static void _send_current_bit(void)
     }
     
     uint8_t bit_val = _get_bit(s_ctx.tx_buf, s_ctx.current_bit_idx);
-    bsw_ad9833_reg_t reg = (bit_val == 0) ? BSW_AD9833_REG_0 : BSW_AD9833_REG_1;
+    bsw_dac_wave_reg_t reg = (bit_val == 0) ? BSW_DAC_WAVE_REG_0 : BSW_DAC_WAVE_REG_1;
     
-    bsw_ad9833_select(reg);  /* 切换频率 */
+    bsw_dac_wave_select(reg);  /* 切换频率 */
 }
 
 /* ========== 公共 API 实现 ========== */
@@ -141,23 +142,23 @@ bsw_bfsk_mod_ret_t bsw_bfsk_mod_init(void)
     return BSW_BFSK_MOD_OK;
 }
 
-bsw_bfsk_mod_ret_t bsw_bfsk_mod_set_freq(uint16_t f0_hz,
-                                         uint16_t f1_hz,
+bsw_bfsk_mod_ret_t bsw_bfsk_mod_set_freq(uint16_t f0_dhz,
+                                         uint16_t f1_dhz,
                                          uint32_t bit_period_ms)
 {
-    if (f0_hz == 0 || f1_hz == 0 || bit_period_ms == 0) {
+    if (f0_dhz == 0 || f1_dhz == 0 || bit_period_ms == 0) {
         return BSW_BFSK_MOD_ERR_PARAM;
     }
     
-    s_ctx.f0_hz = f0_hz;
-    s_ctx.f1_hz = f1_hz;
+    s_ctx.f0_dhz = f0_dhz;
+    s_ctx.f1_dhz = f1_dhz;
     s_ctx.bit_period_ms = bit_period_ms;
     
-    /* 装载频率到 AD9833 */
-    if (bsw_ad9833_set_freq(BSW_AD9833_REG_0, f0_hz) != BSW_AD9833_OK) {
+    /* 装载频率到 DAC（0.1Hz 单位） */
+    if (bsw_dac_wave_set_freq(BSW_DAC_WAVE_REG_0, f0_dhz) != BSW_DAC_WAVE_OK) {
         return BSW_BFSK_MOD_ERR_HW;
     }
-    if (bsw_ad9833_set_freq(BSW_AD9833_REG_1, f1_hz) != BSW_AD9833_OK) {
+    if (bsw_dac_wave_set_freq(BSW_DAC_WAVE_REG_1, f1_dhz) != BSW_DAC_WAVE_OK) {
         return BSW_BFSK_MOD_ERR_HW;
     }
     
@@ -193,16 +194,16 @@ bsw_bfsk_mod_ret_t bsw_bfsk_mod_send(const uint8_t *data, uint16_t len)
     s_ctx.bit_start_ms = 0u;
     s_ctx.phase_start_ms = 0u;  /* 等 run() 更新为当前时刻 */
     
-    /* 为什么先唤醒 DDS：收发链路在用完后会把 AD9833 休眠（bsw_ad9833_sleep(true)），
+    /* 为什么先唤醒 DAC：收发链路在用完后会把 DAC 休眠（bsw_dac_wave_sleep(true)），
      * 此处不唤醒则功放虽开但无载波输出，整帧静默丢失（与 1010 路径的 sleep(false) 同理） */
-    (void)bsw_ad9833_sleep(false);
+    (void)bsw_dac_wave_sleep(false);
 
     /* 为什么先发前监听（LISTEN 前置态，由 run() 推进判定）：
      * 1. 避碰撞：总线上尚有他节点波形时直接发会互相干扰；
      * 2. 避噪声：强噪声期间发送易造成对端 bit 错/CRC 失败。
      * 开启 ADC 采集总线能量：安静 → 开功放转 WARMUP；忙 → 上限后强制。
      * 功放推迟到 _enter_warmup() 才开，监听期间无任何波形输出。
-     * 扫频/握手阶段时序精密（850ms 会话/时隙/互发窗口），由
+     * 扫频/握手阶段时序精密（会话/时隙/互发窗口均随扫频推导），由
      * bsw_bfsk_mod_enable_listen(false) 关闭本机制直接发送。 */
     if (s_ctx.listen_enabled)
     {
@@ -253,7 +254,7 @@ void bsw_bfsk_mod_run(uint32_t now_tick)
 
             uint32_t listen_elapsed = now_tick - s_ctx.listen_start_ms;
 
-            /* 窗口填满（40ms 新鲜采样）后才开始安静判定 */
+            /* 窗口填满（一个比特周期的新鲜采样）后才开始安静判定 */
             if (listen_elapsed >= BSW_BFSK_MOD_LISTEN_FILL_MS)
             {
                 if (bsw_adc_ringbuf_calc_rms_sq() <= BSW_ADC_RINGBUF_SIGNAL_THRESHOLD)
@@ -415,7 +416,7 @@ bool bsw_bfsk_mod_listen_enabled(void)
  * @brief   定时器回调：每个 bit_period_ms 触发一次
  * @param   now_tick ISR 中获取的当前时刻（xTaskGetTickCountFromISR() 或等效值）
  * @note    由 mcal_timer ISR 注册
- * @details 本函数负责：取下一个 bit → 切换 AD9833 频率 → 推进状态机
+ * @details 本函数负责：取下一个 bit → 切换 DAC 频率 → 推进状态机
  * 
  * @rationale: 为什么接收时间参数而非内部获取
  * - ISR 中禁止调用 HAL_GetTick()（与 FreeRTOS SysTick 冲突）

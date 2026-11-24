@@ -57,10 +57,10 @@ typedef enum
 
 /**
  * @brief 启动一次接收会话（内部统一执行双通道 proto_rx_init + demod_stop + demod_start）
- * @param f0_a_hz       频对 A 低频点（Hz，bit=0），未锁定传 0 表示禁用该侧
- * @param f1_a_hz       频对 A 高频点（Hz，bit=1）
- * @param f0_b_hz       频对 B 低频点（Hz，bit=0），未锁定传 0 表示禁用该侧
- * @param f1_b_hz       频对 B 高频点（Hz，bit=1）
+ * @param f0_a_dhz      频对 A 低频点（0.1Hz 单位，bit=0），未锁定传 0 表示禁用该侧
+ * @param f1_a_dhz      频对 A 高频点（0.1Hz 单位，bit=1）
+ * @param f0_b_dhz      频对 B 低频点（0.1Hz 单位，bit=0），未锁定传 0 表示禁用该侧
+ * @param f1_b_dhz      频对 B 高频点（0.1Hz 单位，bit=1）
  * @param bit_period_ms 每 bit 持续时间（ms）
  * @param local_addr    本机地址（ADDR 域早期过滤用）
  * @param now_tick      当前时刻（ms）
@@ -71,8 +71,8 @@ typedef enum
  *       本模块只认裸 f0/f1。
  * @note 频点是否锁定由调用方自行判定：未锁定的一侧传 0，由解调器禁用该流水线。
  */
-void app_msg_receive_start(uint16_t f0_a_hz, uint16_t f1_a_hz,
-                           uint16_t f0_b_hz, uint16_t f1_b_hz,
+void app_msg_receive_start(uint16_t f0_a_dhz, uint16_t f1_a_dhz,
+                           uint16_t f0_b_dhz, uint16_t f1_b_dhz,
                            uint32_t bit_period_ms,
                            uint8_t local_addr, uint32_t now_tick);
 

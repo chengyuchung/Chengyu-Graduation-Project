@@ -90,8 +90,8 @@ static msg_send_ret_t msg_send_load_freq(void)
         return MSG_SEND_ERR_MOD_FAIL;
     }
 
-    bsw_bfsk_mod_ret_t ret = bsw_bfsk_mod_set_freq(p_freq->f0_hz,
-                                                   p_freq->f1_hz,
+    bsw_bfsk_mod_ret_t ret = bsw_bfsk_mod_set_freq(p_freq->f0_dhz,
+                                                   p_freq->f1_dhz,
                                                    APP_MSG_FREQ_BIT_PERIOD_MS);
 
     return (ret == BSW_BFSK_MOD_OK) ? MSG_SEND_OK : MSG_SEND_ERR_MOD_FAIL;
@@ -119,8 +119,8 @@ static bsw_bfsk_mod_ret_t msg_send_mod_send_direct(const uint8_t *data, uint16_t
 /**
  * @brief 组装并暂存链路故障/恢复对的 ALARM 帧
  * @param msg PROTO_ALARM_LINK_FAIL 或 PROTO_ALARM_LINK_RESTORE
- * @param node_addr 检出故障/重建链路的节点（载荷高 4 位）
- * @param down_addr 其下游邻居（载荷低 4 位）
+ * @param node_addr 检出故障/重建链路的节点（载荷字节 0）
+ * @param down_addr 其下游邻居（载荷字节 1）
  * @return MSG_SEND_OK = 已暂存，由泵发发出
  *
  * @details 无上游节点 = 无上报路径：静默丢弃（井上节点不会进入这些路径）。
@@ -140,8 +140,8 @@ static msg_send_ret_t msg_send_report_link_alarm(proto_alarm_msg_t msg,
     alarm.addr.src = bsw_node_id_get();
     alarm.type_info.type = PROTO_TYPE_ALARM;
     alarm.type_info.msg_num = (uint8_t)msg;
-    alarm.payload[0] = (uint8_t)(((uint8_t)(node_addr << 4) & (uint8_t)0xF0u)
-                                 | (down_addr & PROTO_ADDR_NIBBLE_MASK));
+    alarm.payload[0] = node_addr;
+    alarm.payload[1] = down_addr;
     alarm.payload_len = PROTO_ALARM_LINK_FAIL_PAYLOAD_SIZE;
 
     /* 告警向上行方向发送 */

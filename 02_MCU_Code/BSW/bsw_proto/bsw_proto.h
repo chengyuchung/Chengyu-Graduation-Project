@@ -7,19 +7,21 @@
  *
  * ==================== 帧格式（线缆上）====================
  *
- *      ┌──────┬──────────┬────────────┬──────┬──────────────┬──────────┬──────┐
- *      │ HEAD │  ADDR    │ TYPE_INFO  │ LEN  │   PAYLOAD    │  CRC16   │ TAIL │
- *      │ 0xFF │ DST<<4|SRC│ TYPE<<4|MN│0..LEN│   LEN bytes  │ L,H 字节 │ 0x00 │
- *      │ 1B   │   1B     │    1B      │ 1B   │  转义后数据  │ 转义后 2B│  1B  │
- *      └──────┴──────────┴────────────┴──────┴──────────────┴──────────┴──────┘
+ *      ┌──────┬──────┬──────┬────────────┬──────────────┬──────────┐
+ *      │ HEAD │ DST  │ SRC  │ TYPE_INFO  │   PAYLOAD    │  CRC16   │
+ *      │ 0xFF │ 8bit │ 8bit │ TYPE<<4|MN │  定长(查表)  │ L,H 字节 │
+ *      │ 1B   │ 1B   │ 1B   │    1B      │  转义后数据  │ 转义后 2B│
+ *      └──────┴──────┴──────┴────────────┴──────────────┴──────────┘
  *
  *      - HEAD       = 0xFF（固定，起始标记，不转义）
- *      - ADDR       = DST(4 bit) << 4 | SRC(4 bit)
- *      - TYPE_INFO  = TYPE(4 bit) << 4 | MSG_NUM(4 bit)
- *      - LEN        = PAYLOAD 原始字节数（不是转义后）
- *      - PAYLOAD    = 载荷（按 §3 转义规则）
+ *      - DST        = 目的地址（8 bit 字段，1 字节，不转义；值仍 0..15）
+ *      - SRC        = 源地址  （8 bit 字段，1 字节，不转义；值仍 0..15）
+ *      - TYPE_INFO  = TYPE(4 bit) << 4 | MSG_NUM(4 bit)（不转义）
+ *      - PAYLOAD    = 载荷（按 §3 转义规则）；字节数由 TYPE_INFO 查表定长，
+ *                     不再携带 LEN 字段
  *      - CRC16      = CRC-16/CCITT-FALSE，低字节先，按 §7 覆盖范围计算
- *      - TAIL       = 0x00（固定，结束标记，不转义）
+ *      - 无 LEN、无 TAIL：帧边界由 HEAD + TYPE_INFO 定长查表 + 字节计数隐式
+ *        判定（CRC16 收满即整帧结束）
  *
  * ==================== 字节序 ====================
  *
@@ -27,7 +29,7 @@
  *
  * ==================== 转义（§3）====================
  *
- *      仅 PAYLOAD 和 CRC16 字段生效，HEAD/ADDR/TYPE_INFO/LEN/TAIL 不转义。
+ *      仅 PAYLOAD 和 CRC16 字段生效，HEAD/DST/SRC/TYPE_INFO 不转义。
  *
  *          原始 0xFF  →  0xFE 0x01
  *          原始 0x00  →  0xFE 0x02
@@ -35,9 +37,9 @@
  *
  * ==================== CRC 覆盖范围（§7）====================
  *
- *      从 ADDR（第 1 字节）到 PAYLOAD 末尾的"原始字节"。
- *      - 包含：ADDR、TYPE_INFO、LEN、PAYLOAD（原始未转义）
- *      - 不包含：HEAD、CRC16 自身、TAIL
+ *      从 DST（第 1 字节）到 PAYLOAD 末尾的"原始字节"。
+ *      - 包含：DST、SRC、TYPE_INFO、PAYLOAD（原始未转义）
+ *      - 不包含：HEAD、CRC16 自身
  *
  * ==================== 帧类型快速参考 ====================
  *
@@ -71,7 +73,7 @@
  *      3. 底节（目标节点）收到心跳：回 RESPOND_HEARTBEAT 逐跳上行至井上。
  *      4. 中继 K 向下转发心跳后武装逐跳存活定时器（固定超时，不随深度
  *         增长）：超时前未收到下游任何上行帧（正常为下游的 ALIVE），
- *         向上报 ALARM_LINK_FAIL[(K<<4)|其直接下级] 并缓存该故障；
+ *         向上报 ALARM_LINK_FAIL[K][其直接下级] 并缓存该故障；
  *         后续 QUERY_HEARTBEAT 到达 K 时直接重报，不再下转。
  *      5. 井上判定：收到 RESPOND_HEARTBEAT = 全链路通畅；
  *         收到 ALARM_LINK_FAIL = 链路断裂，断点位置由载荷指明。
@@ -81,7 +83,7 @@
  *
  *   场景 4：链路恢复（中继 -> 井上）
  *      1. 中继与此前报死的下游重建链路
- *      2. 中继 -> 井上：ALARM_LINK_RESTORE[(node<<4)|downstream]；
+ *      2. 中继 -> 井上：ALARM_LINK_RESTORE[node][downstream]；
  *         上游中继逐跳转发并清除各自缓存的故障项。
  *
  * ==================== 模块依赖 ====================
@@ -111,7 +113,6 @@ extern "C" {
  * ============================================================================ */
 
 #define PROTO_HEAD              (0xFFu)   /* 帧起始固定字节 */
-#define PROTO_TAIL              (0x00u)   /* 帧结束固定字节 */
 #define PROTO_ESC               (0xFEu)   /* 转义引导字节 */
 
 /* ============================================================================
@@ -119,7 +120,7 @@ extern "C" {
  * ============================================================================ */
 
 #define PROTO_PAYLOAD_MAX       (10u)     /* 单帧 PAYLOAD 最大字节数（原始，未转义）*/
-#define PROTO_ADDR_NIBBLE_MASK  (0x0Fu)   /* 4 位地址掩码 */
+#define PROTO_MSG_NUM_MASK      (0x0Fu)   /* TYPE_INFO 中 TYPE/MSG_NUM 的 4 位掩码 */
 
 /* ============================================================================
  * 协议字段大小常量
@@ -134,22 +135,20 @@ extern "C" {
 /**
  * @brief 整帧线缆字节上限（最坏情况：PAYLOAD 和 CRC16 每个字节都被转义成 2 字节）
  * @details 计算：
- *          HEAD(1) + ADDR(1) + TYPE_INFO(1) + LEN(1)
+ *          HEAD(1) + DST(1) + SRC(1) + TYPE_INFO(1)
  *        + PAYLOAD 转义后(2 * PROTO_PAYLOAD_MAX = 20)
  *        + CRC16 转义后(2 * PROTO_CRC16_SIZE = 4)
- *        + TAIL(1)
- *        = 29，缓冲上限取 64（与发送器 BSW_BFSK_MOD_MAX_BYTES 一致，仍有充足余量）
+ *        = 28，缓冲上限取 64（与发送器 BSW_BFSK_MOD_MAX_BYTES 一致，仍有充足余量）
  */
 #define PROTO_FRAME_MAX         (64u)
 
 /**
  * @brief 整帧最小字节数
- * @details HEAD + ADDR + TYPE_INFO + LEN=0 + CRC16 + TAIL = 7 字节
- * @note    接收状态机以此值作为 TAIL 判定下限：攒够该长度前出现的 0x00
- *          只可能是不转义的头部字段（LEN=0 / TYPE_INFO=0x00 / ADDR=0x00），
- *          不可能是真帧尾。
+ * @details HEAD + DST + SRC + TYPE_INFO + CRC16 = 6 字节（头部 + CRC 下限）。
+ * @note    无 LEN/TAIL：PAYLOAD 字节数由 TYPE_INFO 查表定长，接收侧按
+ *          "头部 4 字节 + 定长 PAYLOAD + CRC16 2 字节"计数判定整帧结束。
  */
-#define PROTO_FRAME_MIN         (7u)
+#define PROTO_FRAME_MIN         (6u)
 
 /* ============================================================================
  * TYPE - 帧类型（4 位大类，共 5 种已定义）
@@ -193,7 +192,7 @@ typedef enum
 {
     /* 0x0 ~ 0x4 已废弃：原 SET_SLEEP_DUR/SLEEP/WAKE/SET_TEMP_THRESH/
      * SET_PRESS_THRESH（休眠/唤醒/阈值设置功能不再使用），帧 ID 不得复用 */
-    PROTO_CONTROL_SCAN             = 0x5,   /* (空) 命令下级节点进入扫频状态（仅由上级下发，节点不得自行进入） */
+    PROTO_CONTROL_SCAN             = 0x5,   /* 载荷 [target(1)]：命令下级节点进入扫频状态（仅由上级下发，节点不得自行进入） */
 } proto_control_msg_t;
 
 /**
@@ -207,7 +206,7 @@ typedef enum
 {
     PROTO_RESPOND_TEMP_PRESS = 0x0,   /* 温压查询回复：载荷 [source(1)][temperature_centi_c(2)][pressure_kpa(2)] */
     PROTO_RESPOND_BATTERY    = 0x1,   /* 电池查询回复：载荷 [source(1)][batt_pct(1)] */
-    PROTO_RESPOND_FREQ       = 0x4,   /* 频点查询回复：载荷 [source(1)][up_f0(2)][up_f1(2)][dn_f0(2)][dn_f1(2)] */
+    PROTO_RESPOND_FREQ       = 0x4,   /* 频点查询回复：载荷 [source(1)][up_f0(2)][up_f1(2)][dn_f0(2)][dn_f1(2)]，频率 0.1Hz 单位 */
     PROTO_RESPOND_HEARTBEAT = 0x5,  /* 载荷 [source(1)]：全链路通畅回复，目标节点 -> 井上 */
     PROTO_RESPOND_HEARTBEAT_ALIVE = 0x6, /* 载荷 [source(1)]：逐跳存活回复，中继 -> 直接上级，逐跳消费不上转 */
 } proto_respond_msg_t;
@@ -224,7 +223,7 @@ typedef enum
 {
     /* 询问子类型 (0x0 - 0x7)：已无，旧 HEARTBEAT(0x0) 已移除 */
     /* 应答子类型 (0x8 - 0xF)：旧 ALIVE(0x8)/ACK(0x9)/NACK(0xA) 已移除 */
-    PROTO_ASK_FREQ_PAIR    = 0xB,   /* 载荷 [f0_hz(2)][f1_hz(2)]：频点确认应答（扫频建链） */
+    PROTO_ASK_FREQ_PAIR    = 0xB,   /* 载荷 [f0_dhz(2)][f1_dhz(2)]（0.1Hz 单位）：频点确认应答（扫频建链） */
 } proto_ask_msg_t;
 
 /**
@@ -237,8 +236,8 @@ typedef enum
 typedef enum
 {
     /* 0x0 ~ 0x3 已废弃：原 PROTO_ALARM_LOW_BATT/TEMP_OVER/PRESS_OVER/SENSOR_FAULT */
-    PROTO_ALARM_LINK_FAIL   = 0x4,  /* 载荷 [node_addr(4bit)|downstream_addr(4bit)] 链路失败（断点位置） */
-    PROTO_ALARM_LINK_RESTORE = 0x5, /* 载荷 [(node<<4)|downstream]：坏死的下游链路已重建 */
+    PROTO_ALARM_LINK_FAIL   = 0x4,  /* 载荷 [node_addr(1)][downstream_addr(1)] 链路失败（断点位置） */
+    PROTO_ALARM_LINK_RESTORE = 0x5, /* 载荷 [node(1)][downstream(1)]：坏死的下游链路已重建 */
 } proto_alarm_msg_t;
 
 
@@ -250,14 +249,14 @@ typedef enum
 {
     PROTO_ERR_OK                = 0x00,     /* 成功 */
     PROTO_ERR_BAD_HEAD          = 0x01,     /* HEAD ≠ 0xFF */
-    PROTO_ERR_BAD_TAIL          = 0x02,     /* TAIL ≠ 0x00 或未找到 */
+    /* 0x02 保留（原 PROTO_ERR_BAD_TAIL，帧尾已移除，编号不得复用）*/
     PROTO_ERR_BAD_CRC           = 0x03,     /* CRC16 校验失败 */
-    PROTO_ERR_LEN_MISMATCH      = 0x04,     /* LEN 与解出的 PAYLOAD 字节数不匹配 */
+    PROTO_ERR_LEN_MISMATCH      = 0x04,     /* 线缆字节数与 TYPE_INFO 推导长度不符 / 状态不符 */
     PROTO_ERR_BAD_ESCAPE        = 0x05,     /* 转义序列非法（ESC 后续字节不是 01/02/03）*/
     PROTO_ERR_UNKNOWN_TYPE      = 0x06,     /* TYPE 字段未知 */
     PROTO_ERR_UNKNOWN_MSG       = 0x07,     /* MSG_NUM 字段未知（TYPE 已知）*/
     PROTO_ERR_ADDR_OUT_OF_RANGE = 0x08,     /* DST/SRC 字段 > 0x0F */
-    PROTO_ERR_PAYLOAD_TOO_LONG  = 0x09,     /* LEN 超过 PROTO_PAYLOAD_MAX 或解出的字节数超限 */
+    PROTO_ERR_PAYLOAD_TOO_LONG  = 0x09,     /* 载荷超过 PROTO_PAYLOAD_MAX 或解出的字节数超限 */
     PROTO_ERR_BUF_TOO_SMALL     = 0x0A,     /* 缓冲过小或入参 NULL */
     PROTO_ERR_TOO_SHORT         = 0x0B,     /* 整帧字节数 < PROTO_FRAME_MIN */
 } proto_err_t;
@@ -339,16 +338,17 @@ typedef struct
  * 载荷格式（共 8 字节，小端）：
  *   [up_f0(2)][up_f1(2)][dn_f0(2)][dn_f1(2)]
  *
- * 数据单位：Hz（uint16_t）。频点表 125~1025Hz 步进 50Hz，uint16 足够。
+ * 数据单位：0.1Hz（uint16_t）。频点表 20~100Hz 步进 10Hz（即 200~1000 步进 100），
+ * uint16 足够。
  * 命名契约与 app_freq_pair_t 一致：f0 = 低频点(bit0)，f1 = 高频点(bit1)。
  * 未锁定（APP_FREQ_NOT_LOCKED）时对应字段为 0。
  */
 typedef struct
 {
-    uint16_t up_f0_hz;   /* 上行频对低频点（Hz）*/
-    uint16_t up_f1_hz;   /* 上行频对高频点（Hz）*/
-    uint16_t dn_f0_hz;   /* 下行频对低频点（Hz）*/
-    uint16_t dn_f1_hz;   /* 下行频对高频点（Hz）*/
+    uint16_t up_f0_dhz;   /* 上行频对低频点（0.1Hz 单位）*/
+    uint16_t up_f1_dhz;   /* 上行频对高频点（0.1Hz 单位）*/
+    uint16_t dn_f0_dhz;   /* 下行频对低频点（0.1Hz 单位）*/
+    uint16_t dn_f1_dhz;   /* 下行频对高频点（0.1Hz 单位）*/
 } proto_freq_payload_t;
 
 /** 通信频对载荷字节数 */
@@ -389,11 +389,17 @@ typedef struct
 /** 心跳逐跳存活回复载荷大小：仅端到端来源地址（回复节点自身） */
 #define PROTO_RESPOND_HEARTBEAT_ALIVE_PAYLOAD_SIZE (PROTO_E2E_ADDR_SIZE)                            /* 1 */
 
-/** 链路故障告警载荷大小：1 字节打包 (node_addr<<4)|downstream_addr */
-#define PROTO_ALARM_LINK_FAIL_PAYLOAD_SIZE    (1u)
+/** 控制帧 SCAN 载荷大小：端到端目标地址 [target(1)]（与命令帧一致） */
+#define PROTO_CONTROL_SCAN_PAYLOAD_SIZE       (PROTO_E2E_ADDR_SIZE)                                 /* 1 */
 
-/** 链路恢复告警载荷大小：1 字节打包 (node_addr<<4)|downstream_addr */
-#define PROTO_ALARM_LINK_RESTORE_PAYLOAD_SIZE (1u)
+/** 握手频对应答载荷大小：[f0_dhz(2)][f1_dhz(2)]（0.1Hz 单位） */
+#define PROTO_ASK_FREQ_PAIR_PAYLOAD_SIZE      (4u)
+
+/** 链路故障告警载荷大小：2 字节 [node_addr(1)][downstream_addr(1)] */
+#define PROTO_ALARM_LINK_FAIL_PAYLOAD_SIZE    (2u)
+
+/** 链路恢复告警载荷大小：2 字节 [node_addr(1)][downstream_addr(1)] */
+#define PROTO_ALARM_LINK_RESTORE_PAYLOAD_SIZE (2u)
 
 /* ============================================================================
  * 帧对象结构定义
@@ -429,22 +435,10 @@ typedef struct
 } proto_frame_t;
 
 /* ============================================================================
- * 地址/类型编解码函数
- * ============================================================================ */
-
-/**
- * @brief   把 DST/SRC 4 位对打包到 1 字节
- * @param   a  地址对指针
- * @return  打包后的字节 (dst << 4) | (src & 0x0F)
+ * 类型编解码函数
+ * ============================================================================
+ * 注：DST/SRC 各占 1 字节（8 bit 字段），线缆上直接按字节读写，不再 nibble 打包。
  */
-uint8_t proto_addr_pack(const proto_addr_t *a);
-
-/**
- * @brief   从 1 字节 ADDR 解码出 DST/SRC
- * @param   packed  打包的 ADDR 字节
- * @param   a       输出地址对指针
- */
-void proto_addr_unpack(uint8_t packed, proto_addr_t *a);
 
 /**
  * @brief   把 TYPE/MSG_NUM 4 位对打包到 1 字节
@@ -480,24 +474,26 @@ uint16_t proto_crc_calc(const uint8_t *data, uint32_t len);
  * ============================================================================ */
 
 /**
- * @brief   把 frame 编码为带 HEAD/TAIL/转义/CRC16 的线缆字节流
+ * @brief   把 frame 编码为带 HEAD/转义/CRC16 的线缆字节流（无 LEN/TAIL）
  *
  * @param[out] buf        输出缓冲（≥ PROTO_FRAME_MAX）
  * @param      buf_size   缓冲容量
- * @param[in]  frame      待编码帧（payload_len ≤ PROTO_PAYLOAD_MAX）
+ * @param[in]  frame      待编码帧（payload_len 须等于 TYPE_INFO 查表定长）
  * @param[out] out_len    实际写入字节数
  *
  * @retval PROTO_ERR_OK                     成功
  * @retval PROTO_ERR_BUF_TOO_SMALL          缓冲过小
  * @retval PROTO_ERR_PAYLOAD_TOO_LONG       载荷超长
  * @retval PROTO_ERR_ADDR_OUT_OF_RANGE      地址越界
+ * @retval PROTO_ERR_LEN_MISMATCH           payload_len 与 TYPE_INFO 定长不符
+ * @retval PROTO_ERR_UNKNOWN_TYPE/MSG       帧类型/子类型未知
  */
 proto_err_t proto_frame_pack(uint8_t *buf, uint32_t buf_size,
                              const proto_frame_t *frame,
                              uint32_t *out_len);
 
 /**
- * @brief   从线缆字节流解码出 frame（自动去 HEAD/TAIL/转义/校验 CRC16）
+ * @brief   从线缆字节流解码出 frame（去 HEAD/转义/校验 CRC16，按 TYPE_INFO 定长切分）
  *
  * @param[in]  buf      输入字节流
  * @param      buf_len  字节数（≥ PROTO_FRAME_MIN）
@@ -505,11 +501,10 @@ proto_err_t proto_frame_pack(uint8_t *buf, uint32_t buf_size,
  *
  * @retval PROTO_ERR_OK                     成功
  * @retval PROTO_ERR_BAD_HEAD               HEAD ≠ 0xFF
- * @retval PROTO_ERR_BAD_TAIL               TAIL ≠ 0x00 或未找到
  * @retval PROTO_ERR_BAD_CRC                CRC16 校验失败
- * @retval PROTO_ERR_LEN_MISMATCH           LEN 与解出的 PAYLOAD 字节数不匹配
+ * @retval PROTO_ERR_LEN_MISMATCH           线缆字节数与 TYPE_INFO 推导长度不符
  * @retval PROTO_ERR_BAD_ESCAPE             转义序列非法
- * @retval PROTO_ERR_PAYLOAD_TOO_LONG       载荷超长
+ * @retval PROTO_ERR_UNKNOWN_TYPE/MSG       帧类型/子类型未知
  * @retval PROTO_ERR_TOO_SHORT              整帧字节数 < PROTO_FRAME_MIN
  * @retval PROTO_ERR_BUF_TOO_SMALL          缓冲过小或入参 NULL
  */
@@ -517,7 +512,7 @@ proto_err_t proto_frame_unpack(const uint8_t *buf, uint32_t buf_len,
                                proto_frame_t *frame);
 
 /**
- * @brief   轻量校验（不填 frame，只检查 HEAD/TAIL/TYPE/LEN 合法性）
+ * @brief   轻量校验（不填 frame，只检查 HEAD/地址/TYPE_INFO 定长合法性）
  * @param   buf      输入字节流
  * @param   buf_len  字节数
  * @return  proto_err_t 校验结果
@@ -525,6 +520,18 @@ proto_err_t proto_frame_unpack(const uint8_t *buf, uint32_t buf_len,
  * @note    完整 CRC 校验交给 proto_frame_unpack，本函数适合"先看头再说"的场景
  */
 proto_err_t proto_frame_validate(const uint8_t *buf, uint32_t buf_len);
+
+/**
+ * @brief   TYPE_INFO → PAYLOAD 定长查表（删除 LEN 字段后的唯一长度来源）
+ * @param   type_info  打包的 TYPE_INFO 字节 (TYPE<<4 | MSG_NUM)
+ * @param[out] p_len   输出：该 (TYPE,MSG_NUM) 的 PAYLOAD 原始字节数
+ * @retval PROTO_ERR_OK            合法组合，长度已写入 *p_len
+ * @retval PROTO_ERR_UNKNOWN_TYPE  TYPE 未知
+ * @retval PROTO_ERR_UNKNOWN_MSG   MSG_NUM 在该 TYPE 下未知/已废弃
+ * @retval PROTO_ERR_BUF_TOO_SMALL 入参 NULL
+ * @note    接收状态机 / unpack / validate / pack 共用此表，确保帧边界一致。
+ */
+proto_err_t proto_payload_len_lookup(uint8_t type_info, uint8_t *p_len);
 
 /* ============================================================================
  * 便利宏
@@ -536,8 +543,8 @@ proto_err_t proto_frame_validate(const uint8_t *buf, uint32_t buf_len);
      (t) == PROTO_TYPE_ASK    || (t) == PROTO_TYPE_RESPOND || \
      (t) == PROTO_TYPE_ALARM)
 
-/** 判断某地址 4 位值是否合法 */
-#define PROTO_ADDR_IS_VALID(a)  ((a) <= PROTO_ADDR_NIBBLE_MASK)
+/** 判断某地址值是否合法（8 bit 字段，但编号表仍 0..15，见 bsw_node_id.h） */
+#define PROTO_ADDR_IS_VALID(a)  ((a) <= BSW_NODE_ID_ADDR_MAX)
 
 /** 按已知 TYPE 校验 MSG_NUM 是否在该 TYPE 的子表内（不做强类型检查，仅范围） */
 #define PROTO_MSG_NUM_IN_RANGE(m)  ((m) <= 0x0Fu)
@@ -584,10 +591,10 @@ proto_err_t proto_rx_init(uint8_t channel, uint8_t local_addr);
  *
  * @note    位级状态机（MSB first，与调制器发送一致）：
  *          - 逐 bit 搜索 8 个连续 1（0xFF 帧头），错位时自动重新搜索
- *          - 帧头锁定后按 ADDR → TYPE_INFO → LEN → PAYLOAD → CRC16 → TAIL 依次累积
- *          - ADDR/TYPE_INFO/LEN 边收边早期过滤，不匹配即弃帧重新搜头
- *          - PAYLOAD/CRC16 走转义（ESC + marker），TAIL 为裸 0x00
- *          - 收齐后校验 CRC16：成功 → PROTO_RX_DONE，失败 → PROTO_RX_ERROR
+ *          - 帧头锁定后按 DST → SRC → TYPE_INFO → PAYLOAD → CRC16 依次累积
+ *          - DST/SRC/TYPE_INFO 边收边早期过滤，不匹配即弃帧重新搜头
+ *          - PAYLOAD 字节数由 TYPE_INFO 查表定长；PAYLOAD/CRC16 走转义（ESC + marker）
+ *          - CRC16 收满即整帧结束（无 TAIL），校验 CRC16：成功 → PROTO_RX_DONE，失败 → PROTO_RX_ERROR
  */
 void proto_rx_feed_bit(uint8_t channel, uint8_t bit);
 
@@ -620,7 +627,7 @@ proto_err_t proto_rx_take_frame(uint8_t channel, proto_frame_t *out);
 /**
  * @brief   取 CRC 失败帧的来源地址（仅 PROTO_RX_ERROR 状态有效）
  * @param   channel  接收通道号（0 或 1）
- * @param[out] p_src 输出：失败帧的 SRC 地址（4 bit）
+ * @param[out] p_src 输出：失败帧的 SRC 地址（8 bit 字段）
  * @return  proto_err_t 取址结果
  *
  * @note    尽力而为：帧本身 CRC 失败，SRC 字段也可能被噪声打坏；

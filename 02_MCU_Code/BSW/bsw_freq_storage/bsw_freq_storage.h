@@ -10,19 +10,21 @@
  *
  * 存储格式（16 字节，8 字节对齐）：
  *   [0-3]   : 魔术字 0x46525151 ("FRQQ")
- *   [4-5]   : 上行 f0_hz (uint16_t, 小端序)
- *   [6-7]   : 上行 f1_hz (uint16_t, 小端序)
- *   [8-9]   : 下行 f0_hz (uint16_t, 小端序)
- *   [10-11] : 下行 f1_hz (uint16_t, 小端序)
- *   [12]    : 配置版本号（0 = 旧固件仅频点，1 = 含上下级地址，2 = 含本机地址）
+ *   [4-5]   : 上行 f0_dhz (uint16_t, 0.1Hz 单位, 小端序)
+ *   [6-7]   : 上行 f1_dhz (uint16_t, 0.1Hz 单位, 小端序)
+ *   [8-9]   : 下行 f0_dhz (uint16_t, 0.1Hz 单位, 小端序)
+ *   [10-11] : 下行 f1_dhz (uint16_t, 0.1Hz 单位, 小端序)
+ *   [12]    : 配置版本号（0 = 旧固件仅频点，1 = 含上下级地址，2 = 含本机地址，
+ *             3 = 频点改 0.1Hz 单位，旧版 Hz 频点作废）
  *   [13]    : 上级节点地址（0x0~0xE 有效，其余按未知处理）
  *   [14]    : 下级节点地址（0x0~0xE 有效，其余按未知处理）
  *   [15]    : 本机地址（0x1~0xE 有效；0、0xF 及版本 <2 时判无效）
  *
  * 为什么用版本号而不是升魔术字：
  *   旧固件把 [12-15] 整块写 0，魔术字仍是 "FRQQ"。若改魔术字，现场已保存的
- *   频点会整体校验失败、连频带地址一起丢，必须全部重新建链。用版本号则
- *   旧数据仍能恢复频点，只是地址按未知处理，重走一次握手学回来即可。
+ *   地址会整体校验失败、必须全部重新配置。用版本号则地址按各自引入版本
+ *   恢复（邻居自版本 1、本机自版本 2）；但 V3 起频点单位改为 0.1Hz，
+ *   旧版（Hz 单位）频点作废，需重新扫频建链。
  *
  * 为什么地址不能拿 0 当"未知"：
  *   BSW_NODE_ADDR_GROUND == 0x0 是合法地址（井上主机），且 Flash 擦除后是
@@ -54,10 +56,10 @@ void bsw_freq_storage_init(void);
 /**
  * @brief 保存上行 + 下行频对与上下级节点地址到 Flash
  *
- * @param uplink_f0_hz    上行频点 0 (Hz)
- * @param uplink_f1_hz    上行频点 1 (Hz)
- * @param downlink_f0_hz  下行频点 0 (Hz)
- * @param downlink_f1_hz  下行频点 1 (Hz)
+ * @param uplink_f0_dhz    上行频点 0 (0.1Hz 单位)
+ * @param uplink_f1_dhz    上行频点 1 (0.1Hz 单位)
+ * @param downlink_f0_dhz  下行频点 0 (0.1Hz 单位)
+ * @param downlink_f1_dhz  下行频点 1 (0.1Hz 单位)
  * @param upstream_addr   上级节点地址（未学到时传 BSW_NODE_ADDR_UNKNOWN）
  * @param downstream_addr 下级节点地址（未学到时传 BSW_NODE_ADDR_UNKNOWN）
  * @param local_addr      本机地址（1~14；传 BSW_NODE_ID_INVALID 表示不写本机地址）
@@ -67,10 +69,10 @@ void bsw_freq_storage_init(void);
  * - Flash 擦除/写入较慢（~20ms），不要在时间敏感路径调用
  * - 失败不影响系统运行，只是下次掉电无法快速恢复
  */
-int32_t bsw_freq_storage_save_all(uint16_t uplink_f0_hz,
-                                  uint16_t uplink_f1_hz,
-                                  uint16_t downlink_f0_hz,
-                                  uint16_t downlink_f1_hz,
+int32_t bsw_freq_storage_save_all(uint16_t uplink_f0_dhz,
+                                  uint16_t uplink_f1_dhz,
+                                  uint16_t downlink_f0_dhz,
+                                  uint16_t downlink_f1_dhz,
                                   uint8_t upstream_addr,
                                   uint8_t downstream_addr,
                                   uint8_t local_addr);
@@ -78,10 +80,10 @@ int32_t bsw_freq_storage_save_all(uint16_t uplink_f0_hz,
 /**
  * @brief 从 Flash 加载上行 + 下行频对与上下级节点地址
  *
- * @param[out] uplink_f0_hz    上行频点 0 (Hz)（无效时输出 0）
- * @param[out] uplink_f1_hz    上行频点 1 (Hz)（无效时输出 0）
- * @param[out] downlink_f0_hz  下行频点 0 (Hz)（无效时输出 0）
- * @param[out] downlink_f1_hz  下行频点 1 (Hz)（无效时输出 0）
+ * @param[out] uplink_f0_dhz    上行频点 0 (0.1Hz 单位)（无效时输出 0）
+ * @param[out] uplink_f1_dhz    上行频点 1 (0.1Hz 单位)（无效时输出 0）
+ * @param[out] downlink_f0_dhz  下行频点 0 (0.1Hz 单位)（无效时输出 0）
+ * @param[out] downlink_f1_dhz  下行频点 1 (0.1Hz 单位)（无效时输出 0）
  * @param[out] upstream_addr   上级节点地址（无效或旧版数据时输出 BSW_NODE_ADDR_UNKNOWN）
  * @param[out] downstream_addr 下级节点地址（无效或旧版数据时输出 BSW_NODE_ADDR_UNKNOWN）
  * @param[out] local_addr      本机地址（无效或旧版数据时输出 BSW_NODE_ID_INVALID）
@@ -89,13 +91,14 @@ int32_t bsw_freq_storage_save_all(uint16_t uplink_f0_hz,
  *
  * @note   失败时频点输出 0、地址输出 BSW_NODE_ADDR_UNKNOWN、本机地址输出
  *         BSW_NODE_ID_INVALID，便于调用方统一判定"无效"而无需额外维护标志位
- * @note   频点与地址各自独立校验：旧固件数据（版本号 <2）下频点仍可用，
- *         邻居地址退化为未知，本机地址退化为 BSW_NODE_ID_INVALID
+ * @note   频点与地址各自独立校验：V3 起旧版（Hz 单位，版本号 <3）频点作废
+ *         输出 0；地址按各自引入版本恢复（邻居自版本 1、本机自版本 2），
+ *         低于对应版本时分别退化为未知 / BSW_NODE_ID_INVALID
  */
-int32_t bsw_freq_storage_load_all(uint16_t *uplink_f0_hz,
-                                  uint16_t *uplink_f1_hz,
-                                  uint16_t *downlink_f0_hz,
-                                  uint16_t *downlink_f1_hz,
+int32_t bsw_freq_storage_load_all(uint16_t *uplink_f0_dhz,
+                                  uint16_t *uplink_f1_dhz,
+                                  uint16_t *downlink_f0_dhz,
+                                  uint16_t *downlink_f1_dhz,
                                   uint8_t *upstream_addr,
                                   uint8_t *downstream_addr,
                                   uint8_t *local_addr);

@@ -15,7 +15,6 @@
 #include <string.h>
 #include "main.h"
 #include "bsw_adc_ringbuf.h"
-#include "bsw_ad9833.h"
 #include "app_frame_handler.h"
 #include "app_msg_send.h"
 #include "app_scan.h"
@@ -231,7 +230,7 @@ static void _state_run_boot(uint32_t now_tick)
  * 
  * @details
  *  被动监听上级扫频，全部业务均由 app_scan_listen 内部按 listen_phase_t 推进：
- *  幅度表累积 → 850ms 会话超时 → 频对决选 + 写入上行频对（SWEEP）
+ *  幅度表累积 → 扫频会话超时 → 频对决选 + 写入上行频对（SWEEP）
  *  → 静默观察避让（QUIET_OBSERVE）→ 回发 1010（SELF_REPLY）
  *  → 等 ASK_FREQ_PAIR（WAIT_ASK_FREQ_PAIR）→ 回传 FREQ_PAIR（SEND_FREQ_PAIR）。
  *  状态机只消费一个需要主状态转移的事件：
@@ -446,33 +445,33 @@ const app_node_ctx_t *app_node_fsm_get_ctx(void)
 
 /**
  * @brief 扫频检测事件注入
- * @param f_hz 检测到的频率（Hz）
+ * @param f_dhz 检测到的频率（0.1Hz 单位）
  * @param amplitude 信号幅度
  * @param now_tick 当前时刻（ms）
- * 
+ *
  * @details
  *  两个主状态处理扫频检测：
- *  1. SCAN_LISTEN：下级节点监听上级的 19 频点扫频
+ *  1. SCAN_LISTEN：下级节点监听上级的 COUNT 频点扫频
  *     （子阶段门禁由 app_scan_listen 内部判定：仅 LISTEN_PHASE_SELECT_FREQ 才累积幅度表，
  *      握手期间喂幅度会污染决选结果并导致重复决选）
  *  2. SCAN       ：上级节点监听下级的 1010 交替波形
  *     （具体子阶段门禁由 app_scan 内部判定）
  */
-void app_node_fsm_on_sweep_detected(uint16_t f_hz, uint16_t amplitude, uint32_t now_tick)
+void app_node_fsm_on_sweep_detected(uint16_t f_dhz, uint16_t amplitude, uint32_t now_tick)
 {
-    // SCAN_LISTEN 状态：下级节点监听上级的 19 频点扫频
+    // SCAN_LISTEN 状态：下级节点监听上级的 COUNT 频点扫频
     if (s_ctx.state == NODE_SCAN_LISTEN)
     {
-        app_scan_listen_on_freq_detected(f_hz, amplitude, now_tick);
+        app_scan_listen_on_freq_detected(f_dhz, amplitude, now_tick);
         return;
     }
-    
+
     // SCAN 状态：上级节点监听下级的 1010 交替波形
     // 子阶段门禁（仅 SCAN_PHASE_WAIT_1010 才检测）与下行频对写入、
     // 方向设置、Flash 落盘均在 app_scan 内部完成，状态机不参与业务
     if (s_ctx.state == NODE_SCAN)
     {
-        app_scan_on_freq_detected(f_hz, amplitude, now_tick);
+        app_scan_on_freq_detected(f_dhz, amplitude, now_tick);
         return;
     }
 }

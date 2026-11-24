@@ -22,8 +22,8 @@ static uint8_t s_active_channel = 0u;
 
 /* ========== 公共 API 实现 ========== */
 
-void app_msg_receive_start(uint16_t f0_a_hz, uint16_t f1_a_hz,
-                           uint16_t f0_b_hz, uint16_t f1_b_hz,
+void app_msg_receive_start(uint16_t f0_a_dhz, uint16_t f1_a_dhz,
+                           uint16_t f0_b_dhz, uint16_t f1_b_dhz,
                            uint32_t bit_period_ms,
                            uint8_t local_addr, uint32_t now_tick)
 {
@@ -33,8 +33,8 @@ void app_msg_receive_start(uint16_t f0_a_hz, uint16_t f1_a_hz,
 
     /* ② 无条件停解调回 IDLE（兼容 DONE/RUNNING 各态），再以双频对启动 */
     (void)bsw_bfsk_demod_stop();
-    (void)bsw_bfsk_demod_start(f0_a_hz, f1_a_hz,
-                               f0_b_hz, f1_b_hz,
+    (void)bsw_bfsk_demod_start(f0_a_dhz, f1_a_dhz,
+                               f0_b_dhz, f1_b_dhz,
                                bit_period_ms,
                                local_addr, now_tick);
 }

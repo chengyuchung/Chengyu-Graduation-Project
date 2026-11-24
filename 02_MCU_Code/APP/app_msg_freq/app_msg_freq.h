@@ -4,8 +4,8 @@
  * 
  * @details
  * 功能：
- * - 定义 19 个通信频点（125Hz ~ 1025Hz，步进 50Hz）
- * - 频率到索引的映射与验证（±15Hz 容差）
+ * - 定义通信频点（START ~ END，步进 STEP，当前 20~100Hz / 10Hz，0.1Hz 单位，全部宏推导）
+ * - 频率到索引的映射与验证（容差 = STEP/2）
  * - 【唯一权威源】持有上行/下行运行时频对 + 当前活动链路方向
  * - 【唯一落盘口】封装 Flash 持久化（bsw_freq_storage）
  * 
@@ -19,7 +19,7 @@
  *   状态跳转仍由 app_node_fsm 负责
  * 
  * 模块职责：
- * 1. 维护 19 个频点的静态数据，提供频率与索引的双向转换与验证
+ * 1. 维护频点表（由宏生成），提供频率与索引的双向转换与验证
  * 2. 持有上行/下行频对与活动方向的运行时状态
  * 3. 封装 Flash 读写，提供 init() / persist() 单一出入口
  * 
@@ -29,7 +29,7 @@
  * 
  * 使用示例：
  * 1. 启动：app_msg_freq_init();
- * 2. 验证频率：app_msg_freq_is_valid(f_hz)
+ * 2. 验证频率：app_msg_freq_is_valid(f_dhz)
  * 3. 读频对：const app_freq_pair_t *p = app_msg_freq_uplink();  // 或 downlink()/tx_pair()
  * 4. 建链成功后落盘：(void)app_msg_freq_set_uplink(f0, f1); app_msg_freq_persist();
  * 
@@ -46,31 +46,38 @@ extern "C" {
 #include <stdint.h>
 #include <stdbool.h>
 
+#include "mcal_syscfg.h"   /* 扫频范围与全部时间参数单一真相（内含 mcal_dac.h 的 0.1Hz 单位宏） */
+
 /* ============================================================================ */
 /* 公开常量定义                                                                  */
 /* ============================================================================ */
 
 /**
- * @brief 通信频点数量
- * @details 19 个频点：125, 175, 225, ..., 1025 Hz
+ * @brief 通信频点起始频率（0.1Hz 单位，对应 20Hz，源自 mcal_syscfg 单一真相）
  */
-#define APP_MSG_FREQ_COUNT              (19U)
+#define APP_MSG_FREQ_START              (MCAL_SYS_CFG_SWEEP_START_DHZ)
 
 /**
- * @brief 通信频点起始频率（Hz）
+ * @brief 通信频点终止频率（0.1Hz 单位，对应 100Hz，源自 mcal_syscfg 单一真相）
  */
-#define APP_MSG_FREQ_START              (125U)
+#define APP_MSG_FREQ_END                (MCAL_SYS_CFG_SWEEP_END_DHZ)
 
 /**
- * @brief 通信频点频率步进（Hz）
+ * @brief 通信频点频率步进（0.1Hz 单位，对应 10Hz，源自 mcal_syscfg 单一真相）
  */
-#define APP_MSG_FREQ_STEP               (50U)
+#define APP_MSG_FREQ_STEP               (MCAL_SYS_CFG_SWEEP_STEP_DHZ)
 
 /**
- * @brief 通信频点频率容差（Hz）
- * @details 检测到的频率与标准频点的最大允许偏差
+ * @brief 通信频点数量（由起始/终止/步进宏推导）
+ * @details 20, 30, ..., 100 Hz（0.1Hz 单位值 200~1000），共 9 个频点
  */
-#define APP_MSG_FREQ_TOLERANCE          (15U)
+#define APP_MSG_FREQ_COUNT              (((APP_MSG_FREQ_END - APP_MSG_FREQ_START) / APP_MSG_FREQ_STEP) + 1U)
+
+/**
+ * @brief 通信频点频率容差（0.1Hz 单位，由步进推导）
+ * @details 检测频率与标准频点的最大允许偏差；取半步进 = 50（即 5Hz）
+ */
+#define APP_MSG_FREQ_TOLERANCE          (APP_MSG_FREQ_STEP / 2U)
 
 /**
  * @brief 无效索引标记
@@ -79,9 +86,9 @@ extern "C" {
 
 /**
  * @brief BFSK 调制码元周期（毫秒）
- * @details 每个比特持续的时间，用于调制器设置
+ * @details 每个比特持续的时间 = 4 × 最小频率周期（mcal_syscfg 推导，当前 200ms）
  */
-#define APP_MSG_FREQ_BIT_PERIOD_MS      (40U)
+#define APP_MSG_FREQ_BIT_PERIOD_MS      (MCAL_SYS_CFG_BIT_PERIOD_MS)
 
 /* ============================================================================ */
 /* 公开 API 声明                                                                */
@@ -97,8 +104,8 @@ int32_t app_msg_freq_get_array(const uint16_t **p_freq_array, uint8_t *p_count);
 
 /**
  * @brief 获取指定索引的频点
- * @param index 索引值（0~18）
- * @return 频点值（Hz），若索引无效则返回 0
+ * @param index 索引值（0~APP_MSG_FREQ_COUNT-1）
+ * @return 频点值（0.1Hz 单位），若索引无效则返回 0
  */
 uint16_t app_msg_freq_from_index(uint8_t index);
 
@@ -106,23 +113,23 @@ uint16_t app_msg_freq_from_index(uint8_t index);
  * @brief 频率转索引
  * @details 将检测到的频率转换为表内的索引值
  *          包含容差检查和四舍五入逻辑
- * @param f_hz 输入频率（Hz）
- * @return 索引值（0~18），若频率无效则返回 APP_MSG_FREQ_INVALID_INDEX
+ * @param f_dhz 输入频率（0.1Hz 单位）
+ * @return 索引值（0~APP_MSG_FREQ_COUNT-1），若频率无效则返回 APP_MSG_FREQ_INVALID_INDEX
  * @rationale:
  *   1. 检查频率是否在容差范围内
  *   2. 计算与起始频点的偏移
  *   3. 根据步进进行四舍五入
  *   4. 验证最终索引是否有效
  */
-uint8_t app_msg_freq_to_index(uint16_t f_hz);
+uint8_t app_msg_freq_to_index(uint16_t f_dhz);
 
 /**
  * @brief 校验频点是否在有效频点表内
- * @param f_hz 待校验的频点（Hz）
+ * @param f_dhz 待校验的频点（0.1Hz 单位）
  * @return true = 在表内且容差范围内，false = 不在表内
  * @details 内部调用 app_msg_freq_to_index() 进行验证
  */
-bool app_msg_freq_is_valid(uint16_t f_hz);
+bool app_msg_freq_is_valid(uint16_t f_dhz);
 
 /* ============================================================================ */
 /* 频对管理 —— 全工程唯一权威源                                                  */
@@ -134,13 +141,13 @@ bool app_msg_freq_is_valid(uint16_t f_hz);
 /**
  * @brief BFSK 频对
  * @note  命名契约（跨模块，勿改）：
- *        f0_hz = 低频点 = bit0，f1_hz = 高频点 = bit1
+ *        f0_dhz = 低频点 = bit0，f1_dhz = 高频点 = bit1（0.1Hz 单位）
  *        与 bsw_bfsk_mod_send() / bsw_bfsk_demod_start() 语义一致
- *        恒满足 f0_hz < f1_hz；无效值统一为 APP_FREQ_NOT_LOCKED
+ *        恒满足 f0_dhz < f1_dhz；无效值统一为 APP_FREQ_NOT_LOCKED
  */
 typedef struct {
-    uint16_t f0_hz;   /*!< 低频点（Hz），bit = 0 */
-    uint16_t f1_hz;   /*!< 高频点（Hz），bit = 1 */
+    uint16_t f0_dhz;   /*!< 低频点（0.1Hz 单位），bit = 0 */
+    uint16_t f1_dhz;   /*!< 高频点（0.1Hz 单位），bit = 1 */
 } app_freq_pair_t;
 
 /**
@@ -195,13 +202,13 @@ bool app_msg_freq_is_locked(const app_freq_pair_t *p_pair);
  * @brief 设置上行频对
  * @return 0 = 成功，-1 = 频点不在表内
  */
-int32_t app_msg_freq_set_uplink(uint16_t f0_hz, uint16_t f1_hz);
+int32_t app_msg_freq_set_uplink(uint16_t f0_dhz, uint16_t f1_dhz);
 
 /**
  * @brief 设置下行频对
  * @return 0 = 成功，-1 = 频点不在表内
  */
-int32_t app_msg_freq_set_downlink(uint16_t f0_hz, uint16_t f1_hz);
+int32_t app_msg_freq_set_downlink(uint16_t f0_dhz, uint16_t f1_dhz);
 
 /** @brief 作废上行频对（写 APP_FREQ_NOT_LOCKED，不做表内校验） */
 void app_msg_freq_clear_uplink(void);

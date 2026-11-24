@@ -10,29 +10,29 @@
  *   1. 接收字节流（已打包的帧：bsw_proto.c::proto_frame_pack 输出）
  *   2. 字节 → bit 流（MSB first，协议层定义）
  *   3. bit 流 → 频率切换序列（bit=0 → f0，bit=1 → f1）
- *   4. 通过 bsw_ad9833 切换 FREQ0/FREQ1 输出
+ *   4. 通过 bsw_dac_wave 切换 FREQ0/FREQ1 输出
  *   5. 每个 bit 持续 bit_period_ms（协议层统一配置）
  *
  * 功放硬件时序：
  *   - 发送前：开启功放 → 等待 10ms 预热 → 开始发送 bit 流
- *   - 发送中：逐 bit 切换频率（每个 bit 40ms）
+ *   - 发送中：逐 bit 切换频率（每个 bit 一个比特周期，随扫频推导，当前 200ms）
  *   - 发送后：等待 10ms 冷却 → 关闭功放 → 回到空闲
  *   时序图：
- *     PA_OFF → [10ms] → SENDING (N×40ms) → [10ms] → PA_OFF
+ *     PA_OFF → [10ms] → SENDING (N×比特周期) → [10ms] → PA_OFF
  *             PA_ON                        PA_OFF
  *
  * 频率对来源：
- *   - 从 app_node_fsm 的 s_ctx.cur_freq 注入 f0_hz / f1_hz
+ *   - 从 app_node_fsm 的 s_ctx.cur_freq 注入 f0_dhz / f1_dhz（0.1Hz 单位）
  *   - 与 bsw_bfsk_demod 使用相同的频率对
  *
- * @dependency  bsw_ad9833     (频率输出硬件抽象)
+ * @dependency  bsw_dac_wave     (频率输出硬件抽象)
  *              bsw_power_ctrl (功放电源控制)
  *              mcal_timer     (定时器，控制 bit 持续时间)
  *
  * @usage
  *   bsw_bfsk_mod_init();
  *   // 设置当前频率对（FSM 锁频后）
- *   bsw_bfsk_mod_set_freq(f0_hz, f1_hz, bit_period_ms);
+ *   bsw_bfsk_mod_set_freq(f0_dhz, f1_dhz, bit_period_ms);
  *   // 发送一帧
  *   bsw_bfsk_mod_send(tx_buf, tx_len);
  *   // 主循环中查询状态
@@ -50,6 +50,7 @@ extern "C" {
 
 #include <stdint.h>
 #include <stdbool.h>
+#include "mcal_syscfg.h"   /* 比特周期（发前监听上限推导基准） */
 
 #include "bsw_proto.h"   /* 依赖协议帧上限做发送缓冲大小的编译期约束 */
 
@@ -59,7 +60,7 @@ typedef enum
     BSW_BFSK_MOD_IDLE        = 0,   /**< 空闲，可以发送（功放已关闭）*/
     BSW_BFSK_MOD_LISTEN      = 6,   /**< 发前监听（ADC 采总线能量：安静则发，忙则等待，上限后强制）*/
     BSW_BFSK_MOD_WARMUP      = 1,   /**< 预热中（功放开启，等待 10ms 功放输出稳定）*/
-    BSW_BFSK_MOD_SENDING     = 2,   /**< 正在发送 bit 流（功放开启，逐 bit 切频率 40ms/bit）*/
+    BSW_BFSK_MOD_SENDING     = 2,   /**< 正在发送 bit 流（功放开启，逐 bit 切频率，每 bit 一个比特周期）*/
     BSW_BFSK_MOD_COOLDOWN    = 3,   /**< 冷却中（所有 bit 已发完，等待 10ms 频率稳定后关闭功放）*/
     BSW_BFSK_MOD_DONE_OK     = 4,   /**< 发送完成（已过期，现在直接回到 IDLE）*/
     BSW_BFSK_MOD_DONE_ERR    = 5,   /**< 发送失败（硬件错误）*/
@@ -70,7 +71,7 @@ typedef enum {
     BSW_BFSK_MOD_OK        =  0,
     BSW_BFSK_MOD_ERR_PARAM = -1,   /**< 参数非法（NULL / 长度溢出）*/
     BSW_BFSK_MOD_ERR_STATE = -2,   /**< 状态不允许（正在发送时重复调用）*/
-    BSW_BFSK_MOD_ERR_HW    = -3,   /**< 硬件错误（AD9833 故障）*/
+    BSW_BFSK_MOD_ERR_HW    = -3,   /**< 硬件错误（DAC 故障）*/
 } bsw_bfsk_mod_ret_t;
 
 /* ========== 发送缓冲区大小 ========== */
@@ -85,13 +86,13 @@ typedef enum {
 #endif
 
 /**
- * @brief   发前监听上限（ms）：总线仍忙则强制发送
+ * @brief   发前监听上限（ms）= 13×比特周期（当前 2600ms）：总线仍忙则强制发送
  * @details 避免无限退让导致 ACK 等应答帧被一直扣住，
- *          与对端的等待形成互相锁死。
+ *          与对端的等待形成互相锁死。随扫频范围自动推导。
  * @note    公开给上层（app_link）用于链路超时计算：
  *          任一帧发送前的最坏等待即为此值。
  */
-#define BSW_BFSK_MOD_LISTEN_MAX_MS   (500U)
+#define BSW_BFSK_MOD_LISTEN_MAX_MS   (13U * MCAL_SYS_CFG_BIT_PERIOD_MS)
 
 /* ========== 函数声明 ========== */
 
@@ -106,15 +107,15 @@ bsw_bfsk_mod_ret_t bsw_bfsk_mod_init(void);
 
 /**
  * @brief   设置调制频率对和 bit 周期
- * @param   f0_hz         低频点（Hz），对应 bit=0
- * @param   f1_hz         高频点（Hz），对应 bit=1
+ * @param   f0_dhz        低频点（0.1Hz 单位，值=Hz×10），对应 bit=0
+ * @param   f1_dhz        高频点（0.1Hz 单位，值=Hz×10），对应 bit=1
  * @param   bit_period_ms 每个 bit 持续时间（ms）
  * @retval  BSW_BFSK_MOD_OK / ERR_PARAM
  * @note    必须在 send 之前调用
- *          频率对应与 bsw_ad9833 的 FREQ0/FREQ1 寄存器
+ *          频率对应与 bsw_dac_wave 的 FREQ0/FREQ1 寄存器
  */
-bsw_bfsk_mod_ret_t bsw_bfsk_mod_set_freq(uint16_t f0_hz,
-                                         uint16_t f1_hz,
+bsw_bfsk_mod_ret_t bsw_bfsk_mod_set_freq(uint16_t f0_dhz,
+                                         uint16_t f1_dhz,
                                          uint32_t bit_period_ms);
 
 /**
@@ -179,7 +180,7 @@ bool bsw_bfsk_mod_listen_enabled(void);
  * @brief   定时器回调：每个 bit_period_ms 触发一次
  * @param   now_tick ISR 中获取的当前时刻（来自 xTaskGetTickCountFromISR() 或等效值）
  * @note    由 mcal_timer ISR 注册
- *          本函数负责：取下一个 bit → 切换 AD9833 频率 → 推进状态机
+ *          本函数负责：取下一个 bit → 切换 DAC 频率 → 推进状态机
  * 
  * @details FreeRTOS 兼容性：
  *          调用者需从 FreeRTOS API 获取时间，避免在 ISR 中调用 HAL_GetTick()

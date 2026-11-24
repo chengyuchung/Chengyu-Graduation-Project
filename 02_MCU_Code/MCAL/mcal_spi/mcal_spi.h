@@ -1,7 +1,7 @@
 /**
  * @file    mcal_spi.h
  * @brief   SPI 驱动 - MCAL 层
- * @note    用于 AD9833 DDS 芯片通信
+ * @note    预留 SPI 驱动（原 AD9833 已移除，调制改用 STM32 内置 DAC）
  */
 
 #ifndef MCAL_SPI_H
@@ -14,7 +14,7 @@ extern "C" {
 #include "main.h"
 
 /* ========== 宏定义 ========== */
-#define SPI_ID_1   1   /* AD9833 使用的 SPI 号 */
+#define SPI_ID_1   1   /* 预留 SPI 号（原 AD9833） */
 
 /* ========== 函数声明 ========== */
 

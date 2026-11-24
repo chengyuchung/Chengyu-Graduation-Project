@@ -39,8 +39,8 @@ typedef enum {
 /**
  * @brief 初始化频率检测模块
  * @return app_freq_detector_ret_t - 成功返回 APP_FREQ_DETECTOR_OK
- * @note 必须在 bsw_adc_ringbuf_init() 之后调用
- * @details 初始化内部状态、快照缓冲和 BSW 分析器模块
+ * @note 必须在 bsw_adc_ringbuf_init() 与 app_msg_freq_init() 之后调用
+ * @details 初始化内部状态、快照缓冲，并向 BSW 分析器注入 APP 频点表（0.1Hz 单位）
  */
 app_freq_detector_ret_t app_freq_detector_init(void);
 
@@ -55,7 +55,7 @@ void app_freq_detector_task(uint32_t now_tick);
 
 /**
  * @brief 获取最后检测到的频率值
- * @return uint16_t 频率（Hz），0 表示无有效检测
+ * @return uint16_t 频率（0.1Hz 单位），0 表示无有效检测
  * @note 非阻塞缓存读取
  */
 uint16_t app_freq_detector_get_last_freq(void);

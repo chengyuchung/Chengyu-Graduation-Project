@@ -5,11 +5,12 @@
  *          - TIM1: 输入捕获（IC1上升沿 + IC2下降沿）
  *          - TIM2: 基础定时器，1ms 周期（80MHz / (79+1) / (999+1) = 1kHz）
  *          - TIM3: 基础定时器，500ms 周期（80MHz / (39999+1) / (999+1) = 2Hz）
- *          - TIM6: 基础定时器，10μs 周期，TRGO 触发 ADC1
+ *          - TIM6: 基础定时器，周期 = 1/ADC采样率（mcal_syscfg 推导），TRGO 触发 ADC1
  *          - DWT 寄存器仍用于微秒级精确延时
  */
 
 #include "mcal_timer.h"
+#include "mcal_syscfg.h"   /* 扫频范围推导的采样率 / TIM1 捕获计数时钟 */
 #include "core_cm4.h"
 
 extern void Error_Handler(void);
@@ -63,10 +64,11 @@ static void _tim1_init(void)
     TIM_IC_InitTypeDef     sConfigIC     = {0};
 
     s_htim1.Instance               = TIM1;
-    s_htim1.Init.Prescaler         = 7;     /* TIM1_CLK = 80MHz / (7+1) = 10MHz
-                                             * ARR=65535 → 最大半周期 = 6.55ms
-                                             * 支持最低频率 = 1/(2×6.55ms) = 76Hz
-                                             * (覆盖协议最低频点 125Hz) */
+    s_htim1.Init.Prescaler         = (MCAL_SYS_CFG_SYSCLK_HZ / MCAL_SYS_CFG_TIM1_IC_CNT_CLK_HZ) - 1U;
+                                            /* TIM1 计数时钟 = 10000 × 最低扫频频率(Hz)
+                                             * （当前 200kHz，tick = 5μs，mcal_syscfg 推导）
+                                             * ARR=65535 → 最大半周期 ≈327ms；最低频点 20Hz
+                                             * 半周期 25ms = 5000 tick，任何扫频范围都不溢出 */
     s_htim1.Init.CounterMode       = TIM_COUNTERMODE_UP;
     s_htim1.Init.Period            = 65535;
     s_htim1.Init.ClockDivision     = TIM_CLOCKDIVISION_DIV1;
@@ -165,16 +167,18 @@ static void _tim3_init(void)
 #endif  /* TIM3 已停用 */
 
 /* ================================================================ */
-/*           原 MX_TIM6_Init 内容（10μs TRGO 触发 ADC）              */
+/*        原 MX_TIM6_Init 内容（TRGO 触发 ADC，采样率随扫频推导）      */
 /* ================================================================ */
 static void _tim6_init(void)
 {
     TIM_MasterConfigTypeDef sMasterConfig = {0};
 
     s_htim6.Instance               = TIM6;
-    s_htim6.Init.Prescaler         = 79;
+    /* 计数时钟固定 10kHz（PSC=7999），更新率 = 10kHz/(ARR+1) = ADC 采样率
+     * （当前 1000Hz → ARR=9，1ms 一点，mcal_syscfg 推导） */
+    s_htim6.Init.Prescaler         = (MCAL_SYS_CFG_SYSCLK_HZ / MCAL_SYS_CFG_ADC_TIM_CNT_CLK_HZ) - 1U;
     s_htim6.Init.CounterMode       = TIM_COUNTERMODE_UP;
-    s_htim6.Init.Period            = 99;
+    s_htim6.Init.Period            = (MCAL_SYS_CFG_ADC_TIM_CNT_CLK_HZ / MCAL_SYS_CFG_ADC_FS_HZ) - 1U;
     s_htim6.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_ENABLE;
 
     if (HAL_TIM_Base_Init(&s_htim6) != HAL_OK) {

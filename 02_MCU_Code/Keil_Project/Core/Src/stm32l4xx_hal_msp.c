@@ -86,6 +86,8 @@ void HAL_TIM_Base_MspInit(TIM_HandleTypeDef *htim_base)
         HAL_NVIC_EnableIRQ(TIM3_IRQn);
     } else if (htim_base->Instance == TIM6) {
         __HAL_RCC_TIM6_CLK_ENABLE();
+    } else if (htim_base->Instance == TIM4) {
+        __HAL_RCC_TIM4_CLK_ENABLE();   /* DAC 波形触发源（mcal_dac），TRGO 直驱无需 NVIC */
     }
 }
 
@@ -99,6 +101,8 @@ void HAL_TIM_Base_MspDeInit(TIM_HandleTypeDef *htim_base)
         HAL_NVIC_DisableIRQ(TIM3_IRQn);
     } else if (htim_base->Instance == TIM6) {
         __HAL_RCC_TIM6_CLK_DISABLE();
+    } else if (htim_base->Instance == TIM4) {
+        __HAL_RCC_TIM4_CLK_DISABLE();
     }
 }
 

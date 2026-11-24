@@ -16,6 +16,7 @@
 
 /* ========== MCAL Getter 声明（替代原 extern 全局句柄） ========== */
 #include "mcal_dma.h"      /* mcal_dma_get_handle_adc1 */
+#include "mcal_dac.h"      /* mcal_dac_get_dma_handle    */
 #include "mcal_adc.h"      /* mcal_adc_get_handle1/2   */
 #include "mcal_timer.h"    /* mcal_timer_get_handle1/2 */
 #include "mcal_uart.h"     /* mcal_uart_get_handle1    */
@@ -58,6 +59,12 @@ void DebugMon_Handler(void) { }
 void DMA1_Channel1_IRQHandler(void)
 {
     HAL_DMA_IRQHandler(mcal_dma_get_handle_adc1());
+}
+
+/* DAC1_CH1 波形输出 DMA（mcal_dac 内部句柄，循环搬运正弦表） */
+void DMA1_Channel3_IRQHandler(void)
+{
+    HAL_DMA_IRQHandler(mcal_dac_get_dma_handle());
 }
 
 /* ADC1 & ADC2 */

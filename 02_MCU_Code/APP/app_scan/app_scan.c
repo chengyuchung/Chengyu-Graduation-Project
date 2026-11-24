@@ -4,13 +4,14 @@
  *
  * @details
  * 持有 NODE_SCAN 主状态的全部业务逻辑和硬件操作，内部按子阶段推进：
- * SWEEP（向下级逐个发送 19 个扫频点）→ WAIT_1010（ADC 检测下级 1010 回应）→
+ * SWEEP（向下级逐个发送 COUNT 个扫频点）→ WAIT_1010（ADC 检测下级 1010 回应）→
  * SEND_ASK_FREQ_PAIR（发 ASK_FREQ_PAIR）→ WAIT_FREQ_PAIR（解调收下级
  * FREQ_PAIR，收到即 LINKED）。
  *
- * 超时总控（无帧级重发）：小循环 = 19s 等 1010 窗口，1010 检测到后握手段
- * 独立计时不受 19s 约束；小循环失败（等 1010 超时 / 握手预算耗尽）重开下一
- * 个小循环，小循环用尽升级大循环（重新扫频 19 点），大循环用尽 → GIVEUP。
+ * 超时总控（无帧级重发）：小循环 = SCAN_WAIT_1010_TIMEOUT_MS 等 1010 窗口，
+ * 1010 检测到后握手段独立计时不受该窗口约束；小循环失败（等 1010 超时 /
+ * 握手预算耗尽）重开下一个小循环，小循环用尽升级大循环（重新扫频 COUNT 点），
+ * 大循环用尽 → GIVEUP。
  * 子阶段跳转在本模块内完成，
  * 只有需要主状态转移的结果（LINKED / GIVEUP）才上报给 app_node_fsm。
  *
@@ -21,7 +22,7 @@
 #include <string.h>
 #include "app_msg_freq.h"
 #include "bsw_adc_ringbuf.h"
-#include "bsw_ad9833.h"
+#include "bsw_dac_wave.h"
 #include "app_msg_receive.h"
 #include "bsw_bfsk_mod.h"
 #include "bsw_led.h"
@@ -43,11 +44,12 @@
 #define SCAN_REPLY_AMP_MIN_THRESHOLD    (0U + REPLY_MIN_AMPLITUDE_MARGIN)
 
 /**
- * @brief 回应频对的最小间隔（Hz）
- * @note  取值与监听侧 APP_SCAN_LISTEN_MIN_FREQ_GAP_HZ 一致。不直接引用那个宏，
- *        否则 app_scan 要反向依赖 app_scan_listen.h；两侧必须同步修改。
+ * @brief 回应频对的最小间隔（0.1Hz 单位）
+ * @note  取值与监听侧 SWEEP_MIN_FREQ_GAP_DHZ 一致（2 步 = 20Hz）。
+ *        不直接引用那个宏，否则 app_scan 要反向依赖 app_scan_listen.h；
+ *        两侧均由 APP_MSG_FREQ_STEP×2 推导，随扫频范围自动同步。
  */
-#define SCAN_REPLY_MIN_FREQ_GAP_HZ      (150U)
+#define SCAN_REPLY_MIN_FREQ_GAP_DHZ     (APP_MSG_FREQ_STEP * 2U)
 
 /**
  * @brief 时刻哨兵值：表示计时尚未开始
@@ -65,17 +67,17 @@
 static struct
 {
     uint32_t sweep_start_tick;              /* 扫频会话开始时刻（ms） */
-    uint8_t  scan_freq_index;               /* 当前发送的频点索引（0~18） */
+    uint8_t  scan_freq_index;               /* 当前发送的频点索引（0~COUNT-1） */
     uint32_t scan_freq_next_tick;           /* 下一次频点切换时刻（ms） */
     
     uint32_t scan_wait_reply_start_tick;    /* 等待回应的开始时刻（ms） */
     scan_phase_t scan_phase;                /* 当前子阶段（见 scan_phase_t） */
     uint8_t  small_loop_count;              /* 当前大循环内已用的小循环次数 */
-    uint8_t  big_loop_count;                /* 已用大循环次数（每次 = 一轮 19 频点扫频） */
+    uint8_t  big_loop_count;                /* 已用大循环次数（每次 = 一轮 COUNT 频点扫频） */
 
-    uint16_t reply_detected_f0;             /* 检测到的低频点（Hz） */
-    uint16_t reply_detected_f1;             /* 检测到的高频点（Hz） */
-    uint16_t reply_last_freq;               /* 上一次检测的频率（Hz） */
+    uint16_t reply_detected_f0;             /* 检测到的低频点（0.1Hz 单位） */
+    uint16_t reply_detected_f1;             /* 检测到的高频点（0.1Hz 单位） */
+    uint16_t reply_last_freq;               /* 上一次检测的频率（0.1Hz 单位） */
     uint8_t  reply_toggle_count;            /* 1010 交替切换计数 */
 
     /* 各收包/发送窗口的独立截止时刻（ms）。SCAN_TICK_NOT_STARTED(0) 表示计时
@@ -119,7 +121,7 @@ static void _start_sweep_session(uint32_t now_tick)
     (void)bsw_bfsk_mod_stop();
     app_msg_send_hold();
 
-    /* 扫频/握手时序精密（850ms 会话/时隙/互发窗口），关闭发前监听机制，
+    /* 扫频/握手时序精密（会话/时隙/互发窗口均随扫频推导），关闭发前监听机制，
      * 避免监听等待打乱扫频时序 */
     bsw_bfsk_mod_enable_listen(false);
 
@@ -141,11 +143,11 @@ static void _start_sweep_session(uint32_t now_tick)
     s_ctx.scan_freq_index  = 0;
     s_ctx.scan_freq_next_tick = now_tick + SCAN_FREQ_DURATION_MS;
     
-    /* 唤醒 AD9833 并发送第一个频点 */
-    (void)bsw_ad9833_sleep(false);
+    /* 唤醒 DAC 并发送第一个频点 */
+    (void)bsw_dac_wave_sleep(false);
     uint16_t first_freq = APP_MSG_FREQ_START;
-    (void)bsw_ad9833_set_freq(BSW_AD9833_REG_0, first_freq);
-    (void)bsw_ad9833_select(BSW_AD9833_REG_0);
+    (void)bsw_dac_wave_set_freq(BSW_DAC_WAVE_REG_0, first_freq);
+    (void)bsw_dac_wave_select(BSW_DAC_WAVE_REG_0);
     
     s_ctx.is_active = 1;
     bsw_led_set_state(LED_STATE_SCAN);
@@ -164,7 +166,7 @@ void app_scan_enter(uint32_t now_tick)
 
 void app_scan_stop(void)
 {
-    (void)bsw_ad9833_sleep(true);
+    (void)bsw_dac_wave_sleep(true);
     bsw_adc_ringbuf_disable();
     mcal_timer_ic_stop(MCAL_TIMER_TIM1);
     s_ctx.is_active = 0;
@@ -201,18 +203,18 @@ static ScanEvent_t _run_sweep(uint32_t now_tick)
         if (s_ctx.scan_freq_index < APP_MSG_FREQ_COUNT)
         {
             uint16_t next_freq = APP_MSG_FREQ_START + (s_ctx.scan_freq_index * APP_MSG_FREQ_STEP);
-            (void)bsw_ad9833_set_freq(BSW_AD9833_REG_0, next_freq);
-            (void)bsw_ad9833_select(BSW_AD9833_REG_0);
+            (void)bsw_dac_wave_set_freq(BSW_DAC_WAVE_REG_0, next_freq);
+            (void)bsw_dac_wave_select(BSW_DAC_WAVE_REG_0);
             s_ctx.scan_freq_next_tick = now_tick + SCAN_FREQ_DURATION_MS;
         }
         else
         {
-            /* 19 个频点全部发送完毕，进入静默等待 */
-            (void)bsw_ad9833_sleep(true);
+            /* COUNT 个频点全部发送完毕，进入静默等待 */
+            (void)bsw_dac_wave_sleep(true);
         }
     }
     
-    /* 850ms 会话超时：子阶段推进在模块内部完成，不上报主状态转移 */
+    /* 扫频会话超时：子阶段推进在模块内部完成，不上报主状态转移 */
     if ((now_tick - s_ctx.sweep_start_tick) >= SWEEP_SESSION_TIMEOUT_MS)
     {
         _enter_wait_reply(now_tick);
@@ -226,7 +228,7 @@ static ScanEvent_t _run_sweep(uint32_t now_tick)
  */
 static void _enter_wait_reply(uint32_t now_tick)
 {
-    (void)bsw_ad9833_sleep(true);
+    (void)bsw_dac_wave_sleep(true);
     bsw_adc_ringbuf_enable();
     
     s_ctx.scan_phase                 = SCAN_PHASE_WAIT_1010;
@@ -259,10 +261,10 @@ static void _clear_reply_detect(void)
  * @return SCAN_EVENT_GIVEUP（大循环用尽）/ SCAN_EVENT_NONE（继续下一小循环或大循环）
  *
  * @details
- *  1. 小循环计数 +1；未用尽 → 重开 19s 等 1010 窗口（回 WAIT_1010），
+ *  1. 小循环计数 +1；未用尽 → 重开等 1010 窗口（回 WAIT_1010），
  *     等下级重发的 1010 信标重启握手；
  *  2. 小循环用尽 → 升级大循环：作废下行频对、恢复默认方向，退回 SWEEP
- *     重新扫频 19 点（_start_sweep_session 会累加大循环计数并清小循环计数）；
+ *     重新扫频 50 点（_start_sweep_session 会累加大循环计数并清小循环计数）；
  *  3. 大循环也用尽 → _abandon_scan() + GIVEUP。
  */
 static ScanEvent_t _small_loop_failed(uint32_t now_tick)
@@ -317,7 +319,7 @@ static void _abandon_scan(void)
     /* 解调器必须显式回 IDLE，否则残留 RUNNING 会挡住下一次 start */
     app_msg_receive_stop();
 
-    /* 停 AD9833 / ADC / 输入捕获，清活动标志 */
+    /* 停 DAC / ADC / 输入捕获，清活动标志 */
     app_scan_stop();
 }
 
@@ -344,10 +346,11 @@ static void _send_ask_freq_pair(uint32_t now_tick)
     frame.type_info.type    = PROTO_TYPE_ASK;
     frame.type_info.msg_num = PROTO_ASK_FREQ_PAIR;
     frame.payload_len       = SCAN_FREQ_PAIR_PAYLOAD_SIZE;
-    frame.payload[0]        = (uint8_t)(p_pair->f0_hz & 0xFFU);
-    frame.payload[1]        = (uint8_t)(p_pair->f0_hz >> 8);
-    frame.payload[2]        = (uint8_t)(p_pair->f1_hz & 0xFFU);
-    frame.payload[3]        = (uint8_t)(p_pair->f1_hz >> 8);
+    /* 载荷 [f0_dhz(2)][f1_dhz(2)]，0.1Hz 单位，小端 */
+    frame.payload[0]        = (uint8_t)(p_pair->f0_dhz & 0xFFU);
+    frame.payload[1]        = (uint8_t)(p_pair->f0_dhz >> 8);
+    frame.payload[2]        = (uint8_t)(p_pair->f1_dhz & 0xFFU);
+    frame.payload[3]        = (uint8_t)(p_pair->f1_dhz >> 8);
 
     (void)app_msg_send_ack(&frame);
 
@@ -378,8 +381,8 @@ static void _arm_rx(uint32_t now_tick, bool reset_deadline)
 
     /* 丢弃残留半帧后重启解调（与 app_link / app_scan_listen 一致）；
      * 扫频只收下级 downlink 一侧，另一侧传 0 禁用 */
-    app_msg_receive_start(p_pair->f0_hz,
-                          p_pair->f1_hz,
+    app_msg_receive_start(p_pair->f0_dhz,
+                          p_pair->f1_dhz,
                           0u,
                           0u,
                           APP_MSG_FREQ_BIT_PERIOD_MS,
@@ -416,11 +419,11 @@ static void _enter_send_ask_freq_pair(uint32_t now_tick)
 }
 
 /**
- * @brief SCAN_PHASE_WAIT_1010：等 1010 回应，19s 小循环窗口超时走失败计数
+ * @brief SCAN_PHASE_WAIT_1010：等 1010 回应，小循环窗口超时走失败计数
  */
 static ScanEvent_t _run_wait_reply(uint32_t now_tick)
 {
-    /* 19s 小循环窗口内无 1010（下级不存在 / 频点不匹配 / 波形未检出）→
+    /* 小循环窗口内无 1010（下级不存在 / 频点不匹配 / 波形未检出）→
      * 小循环失败：重开窗口 / 升级大循环 / GIVEUP 由 _small_loop_failed 决策 */
     if ((int32_t)(now_tick - s_ctx.scan_wait_reply_start_tick)
         >= (int32_t)SCAN_WAIT_1010_TIMEOUT_MS)
@@ -526,7 +529,7 @@ static ScanEvent_t _run_wait_freq_pair(uint32_t now_tick)
 
     /* ---- 收包窗口超时：不做帧级重发，按小循环失败处理 ----
      * 下级在自己的总控超时后会重发 1010 信标，扫频方回 WAIT_1010（重开
-     * 19s 窗口）接住它即可重启握手；若下级已放弃（退回 SWEEP），窗口内
+     * 等 1010 窗口）接住它即可重启握手；若下级已放弃（退回 SWEEP），窗口内
      * 等不到 1010 → 由 _small_loop_failed 升级大循环或 GIVEUP */
     if ((int32_t)(now_tick - s_ctx.peer_reply_deadline) >= 0)
     {
@@ -594,7 +597,7 @@ ScanEvent_t app_scan_run(uint32_t now_tick)
     }
 }
 
-void app_scan_on_freq_detected(uint16_t f_hz,
+void app_scan_on_freq_detected(uint16_t f_dhz,
                                uint16_t amplitude,
                                uint32_t now_tick)
 {
@@ -616,8 +619,8 @@ void app_scan_on_freq_detected(uint16_t f_hz,
     /* 第一次检测到频率：暂存为候选 f0 */
     if (s_ctx.reply_detected_f0 == APP_FREQ_NOT_LOCKED)
     {
-        s_ctx.reply_detected_f0  = f_hz;
-        s_ctx.reply_last_freq    = f_hz;
+        s_ctx.reply_detected_f0  = f_dhz;
+        s_ctx.reply_last_freq    = f_dhz;
         s_ctx.reply_toggle_count = 0;
         return;
     }
@@ -625,31 +628,31 @@ void app_scan_on_freq_detected(uint16_t f_hz,
     /* 第二个频率：与 f0 差得够远才认作 f1 */
     if (s_ctx.reply_detected_f1 == APP_FREQ_NOT_LOCKED)
     {
-        int32_t freq_diff = (int32_t)f_hz - (int32_t)s_ctx.reply_detected_f0;
+        int32_t freq_diff = (int32_t)f_dhz - (int32_t)s_ctx.reply_detected_f0;
 
-        if ((freq_diff <= -(int32_t)REPLY_FREQ_DIFF_MIN_HZ)
-            || (freq_diff >= (int32_t)REPLY_FREQ_DIFF_MIN_HZ))
+        if ((freq_diff <= -(int32_t)REPLY_FREQ_DIFF_MIN_DHZ)
+            || (freq_diff >= (int32_t)REPLY_FREQ_DIFF_MIN_DHZ))
         {
-            s_ctx.reply_detected_f1  = f_hz;
-            s_ctx.reply_last_freq    = f_hz;
+            s_ctx.reply_detected_f1  = f_dhz;
+            s_ctx.reply_last_freq    = f_dhz;
             s_ctx.reply_toggle_count = 1;   /* 第一次切换 */
         }
         return;
     }
 
     /* 已有候选 f0/f1：把当前频率归到最近的那个，容差外视为噪声 */
-    int32_t diff_to_f0 = (int32_t)f_hz - (int32_t)s_ctx.reply_detected_f0;
-    int32_t diff_to_f1 = (int32_t)f_hz - (int32_t)s_ctx.reply_detected_f1;
+    int32_t diff_to_f0 = (int32_t)f_dhz - (int32_t)s_ctx.reply_detected_f0;
+    int32_t diff_to_f1 = (int32_t)f_dhz - (int32_t)s_ctx.reply_detected_f1;
 
     if (diff_to_f0 < 0) diff_to_f0 = -diff_to_f0;
     if (diff_to_f1 < 0) diff_to_f1 = -diff_to_f1;
 
     uint16_t current_freq;
-    if ((diff_to_f0 < diff_to_f1) && (diff_to_f0 < (int32_t)REPLY_FREQ_TOLERANCE_HZ))
+    if ((diff_to_f0 < diff_to_f1) && (diff_to_f0 < (int32_t)REPLY_FREQ_TOLERANCE_DHZ))
     {
         current_freq = s_ctx.reply_detected_f0;
     }
-    else if (diff_to_f1 < (int32_t)REPLY_FREQ_TOLERANCE_HZ)
+    else if (diff_to_f1 < (int32_t)REPLY_FREQ_TOLERANCE_DHZ)
     {
         current_freq = s_ctx.reply_detected_f1;
     }
@@ -687,7 +690,7 @@ void app_scan_on_freq_detected(uint16_t f_hz,
 
     if ((!app_msg_freq_is_valid(f0))
         || (!app_msg_freq_is_valid(f1))
-        || ((uint16_t)(f1 - f0) < SCAN_REPLY_MIN_FREQ_GAP_HZ))
+        || ((uint16_t)(f1 - f0) < SCAN_REPLY_MIN_FREQ_GAP_DHZ))
     {
         _clear_reply_detect();   /* 不是有效频对，继续等 */
         return;

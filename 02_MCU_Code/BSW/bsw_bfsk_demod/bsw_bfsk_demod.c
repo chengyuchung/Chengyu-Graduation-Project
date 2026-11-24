@@ -5,11 +5,11 @@
  * 原理：
  *   - TIM1 CH1 捕获上升沿（时刻 t_rise）
  *   - TIM1 CH2 捕获下降沿（时刻 t_fall）
- *   - 半周期 Δt = t_fall - t_rise（单位：TIM1 tick，100ns @ 10MHz）
- *   - 频率估算：f_est ≈ 10_000_000 / (2 × Δt) Hz
- *   - 频率判定（固定 ±10Hz 容差）：
- *       |f_est - f0| ≤ 10Hz → bit = 0
- *       |f_est - f1| ≤ 10Hz → bit = 1
+ *   - 半周期 Δt = t_fall - t_rise（单位：TIM1 tick，5μs @ 200kHz，随扫频范围推导）
+ *   - 频率估算：f_est ≈ TIM1计数时钟 / (2 × Δt) Hz
+ *   - 频率判定（固定 ±5Hz 容差，频点以 0.1Hz 单位注入）：
+ *       |f_est - f0| ≤ 5Hz → bit = 0
+ *       |f_est - f1| ≤ 5Hz → bit = 1
  *       否则 → 噪声/错误，丢弃并复位
  *
  * 双流水线结构（拆流重构，逐步演进）：
@@ -35,30 +35,32 @@
 #include "task.h"      /* FreeRTOS task API */
 #include "mcal_timer.h"
 #include "mcal_gpio.h"  /* 比较器电路使能控制 */
+#include "mcal_dac.h"   /* MCAL_DAC_FREQ_DECI_PER_HZ（0.1Hz 单位换算） */
+#include "mcal_syscfg.h" /* TIM1 捕获计数时钟 / 比特周期 / 步进（扫频范围推导） */
 
 /* ========== 比较器电路控制宏 ========== */
 #define COMPARATOR_OPEN()   mcal_gpio_write(GPIO_PIN_COMP_EN, GPIO_HIGH)  /* 使能比较器电路 */
 #define COMPARATOR_CLOSE()  mcal_gpio_write(GPIO_PIN_COMP_EN, GPIO_LOW)   /* 关闭比较器电路（节省功耗） */
 
 /* ========== 解调配置参数 ========== */
-#define DEMOD_TIM1_CLK_HZ         10000000U   /* TIM1 时钟频率 (80MHz / 8 分频) */
-#define DEMOD_HALF_PERIOD_SCALE   (DEMOD_TIM1_CLK_HZ / 2U)  /* 5000000：半周期 tick = scale / f */
+#define DEMOD_TIM1_CLK_HZ         (MCAL_SYS_CFG_TIM1_IC_CNT_CLK_HZ)  /* TIM1 计数时钟（mcal_syscfg 推导，当前 200kHz，须与 mcal_timer.c TIM1 PSC 同源） */
+#define DEMOD_HALF_PERIOD_SCALE   (DEMOD_TIM1_CLK_HZ / 2U)  /* 100000：半周期 tick = scale×10 / f_dhz（0.1Hz 单位） */
 #define DEMOD_ARR_OVERFLOW        65536UL     /* TIM1 计数器回绕阈值 */
-#define DEMOD_FREQ_TOL_HZ         10U         /* 频率容差：固定 ±10Hz（替代旧百分比容差） */
+#define DEMOD_FREQ_TOL_DHZ        (MCAL_SYS_CFG_SWEEP_STEP_DHZ / 2U)  /* 频率容差：半步进 ±5Hz（与 APP_MSG_FREQ_TOLERANCE 同源） */
 #define DEMOD_PIPE_COUNT          2U          /* 解调流水线数量（上行/下行各一条） */
 #define DEMOD_BIT_BUF_SIZE        256U        /* bit 缓冲区大小（256 bit = 32 字节）*/
-#define DEMOD_MIN_BIT_DURATION_MS 25U         /* bit 最小持续时间（ms），低于此值视为噪声/偏移残留 */
+#define DEMOD_MIN_BIT_DURATION_MS (MCAL_SYS_CFG_BIT_PERIOD_MS * 5U / 8U)  /* bit 最小持续时间（ms）= 62.5% 比特周期，低于此值视为噪声/偏移残留 */
 #define DEMOD_FREQ_NOT_LOCKED     0U          /* 频率未锁定标志 */
 /* 注：
- * - bit_period = 40ms，使用 25ms 作为门槛（62.5%）
- * - 低于 25ms → 要么是噪声，要么是启动偏移的尾部残留 → 丢弃
- * - ≥ 25ms → 足够长，说明是真实的 bit → push
- * - 不再依赖周期数判据（1025Hz 一个周期才 1ms，周期数判据不可靠）
+ * - bit_period = 200ms（mcal_syscfg 推导），使用 125ms 作为门槛（62.5%）
+ * - 低于 125ms → 要么是噪声，要么是启动偏移的尾部残留 → 丢弃
+ * - ≥ 125ms → 足够长，说明是真实的 bit → push
+ * - 不再依赖周期数判据（最高频点 100Hz 一个周期 10ms，周期数判据不可靠）
  *
- * f0/f1 最小间距由 app_scan_listen._select_freq_pair() 保证 ≥ 150Hz。
- * 固定 ±10Hz 容差远小于 150Hz 最小间距，故两频点不会误判。
- * TX 侧为 AD9833（25MHz/28bit，分辨率 0.093Hz），晶振 MCLK 下 1025Hz 处
- * 偏差 < 0.1Hz，±10Hz 余量充足。 */
+ * f0/f1 最小间距由 app_scan_listen._select_freq_pair() 保证 ≥ 20Hz（2 步）。
+ * 固定 ±5Hz 容差（50 个 0.1Hz）小于 20Hz 最小间距，故两频点不会误判。
+ * TX 侧为 STM32 内置 DAC（TIM4 80MHz 晶振分频 + 100 点正弦表），频点处
+ * 频率偏差 < 1Hz，±5Hz 余量充足。 */
 
 /* ========== 静态上下文 ========== */
 
@@ -83,12 +85,12 @@ typedef enum {
  */
 typedef struct {
     /* 频率配置（从 app_msg_freq 注入本频道频对） */
-    uint16_t f0_hz;             /* 低频点（bit = 0） */
-    uint16_t f1_hz;             /* 高频点（bit = 1） */
-    uint32_t f0_lo_ticks;       /* f0 +10Hz 对应的半周期 tick（下界） */
-    uint32_t f0_hi_ticks;       /* f0 -10Hz 对应的半周期 tick（上界） */
-    uint32_t f1_lo_ticks;       /* f1 +10Hz 对应的半周期 tick（下界） */
-    uint32_t f1_hi_ticks;       /* f1 -10Hz 对应的半周期 tick（上界） */
+    uint16_t f0_dhz;            /* 低频点（bit = 0，0.1Hz 单位） */
+    uint16_t f1_dhz;            /* 高频点（bit = 1，0.1Hz 单位） */
+    uint32_t f0_lo_ticks;       /* f0 +5Hz 对应的半周期 tick（下界） */
+    uint32_t f0_hi_ticks;       /* f0 -5Hz 对应的半周期 tick（上界） */
+    uint32_t f1_lo_ticks;       /* f1 +5Hz 对应的半周期 tick（下界） */
+    uint32_t f1_hi_ticks;       /* f1 -5Hz 对应的半周期 tick（上界） */
     bool     enabled;           /* 该流水线是否启用（建链期可能只锁定一侧频对） */
 
     /* 时间窗口解调（基于 bit_period_ms + 频率切换同步，每流水线独立） */
@@ -167,7 +169,7 @@ static void _reset_all(uint32_t now_tick)
 }
 
 /**
- * @brief   依据固定 ±10Hz 容差，把实测半周期分到 f0 / f1 / 未知
+ * @brief   依据固定 ±5Hz 容差，把实测半周期分到 f0 / f1 / 未知
  * @param   pipe        目标流水线（取其 f0/f1 tick 界）
  * @param   half_period 实测半周期（TIM1 tick）
  * @return  freq_id_t 分类结果
@@ -186,22 +188,25 @@ static freq_id_t _classify_freq(const demod_pipe_t *pipe, uint32_t half_period)
 }
 
 /**
- * @brief   计算单条流水线的频点半周期 tick 上/下界（固定 ±10Hz）
+ * @brief   计算单条流水线的频点半周期 tick 上/下界（固定 ±5Hz）
  * @param   pipe 目标流水线（写入 f0/f1 的 lo/hi tick 界）
  *
- * @details half_period_tick(f) = 5_000_000 / f；
- *          频率上偏 10Hz → tick 变小（lo），下偏 10Hz → tick 变大（hi）。
- *          故窗口为 [scale/(f+10), scale/(f-10)]。
+ * @details 频点为 0.1Hz 单位：half_period_tick(f_dhz) = (TIM1时钟/2)×10 / f_dhz；
+ *          频率上偏 5Hz（50 个 0.1Hz）→ tick 变小（lo），下偏 5Hz → tick 变大（hi）。
+ *          故窗口为 [ticks_per_dhz/(f+tol), ticks_per_dhz/(f-tol)]。
  */
 static void _compute_pipe_bounds(demod_pipe_t *pipe)
 {
-    uint32_t f0 = (uint32_t)pipe->f0_hz;
-    uint32_t f1 = (uint32_t)pipe->f1_hz;
+    uint32_t f0 = (uint32_t)pipe->f0_dhz;
+    uint32_t f1 = (uint32_t)pipe->f1_dhz;
 
-    pipe->f0_lo_ticks = DEMOD_HALF_PERIOD_SCALE / (f0 + DEMOD_FREQ_TOL_HZ);
-    pipe->f0_hi_ticks = DEMOD_HALF_PERIOD_SCALE / (f0 - DEMOD_FREQ_TOL_HZ);
-    pipe->f1_lo_ticks = DEMOD_HALF_PERIOD_SCALE / (f1 + DEMOD_FREQ_TOL_HZ);
-    pipe->f1_hi_ticks = DEMOD_HALF_PERIOD_SCALE / (f1 - DEMOD_FREQ_TOL_HZ);
+    /* 半周期 tick / 0.1Hz：(TIM1时钟/2) × 10 = 1_000_000（当前配置，uint32 安全） */
+    uint32_t ticks_per_dhz = DEMOD_HALF_PERIOD_SCALE * MCAL_DAC_FREQ_DECI_PER_HZ;
+
+    pipe->f0_lo_ticks = ticks_per_dhz / (f0 + DEMOD_FREQ_TOL_DHZ);
+    pipe->f0_hi_ticks = ticks_per_dhz / (f0 - DEMOD_FREQ_TOL_DHZ);
+    pipe->f1_lo_ticks = ticks_per_dhz / (f1 + DEMOD_FREQ_TOL_DHZ);
+    pipe->f1_hi_ticks = ticks_per_dhz / (f1 - DEMOD_FREQ_TOL_DHZ);
 }
 
 /**
@@ -212,15 +217,15 @@ static void _compute_pipe_bounds(demod_pipe_t *pipe)
  *
  * @note    双重保底机制（解决时序对齐问题）：
  *
- *          机制 1：40ms 时间窗口到期
- *            - 窗口内持续 ≥25ms 同一频率 → push bit
+ *          机制 1：bit_period（200ms）时间窗口到期
+ *            - 窗口内持续 ≥125ms 同一频率 → push bit
  *            - 重置窗口，继续下一个 bit
  *
  *          机制 2：频率切换检测（时序同步触发器）
  *            - 检测到频率从 f0→f1 或 f1→f0
  *            - 说明前面的窗口起点偏移了（波形早到了）
  *            - 立即：
- *              1) 如果前面频率持续 ≥25ms → push 该 bit
+ *              1) 如果前面频率持续 ≥125ms → push 该 bit
  *              2) 重置窗口起点为当前时刻（重新对齐）
  *              3) 开始新频率的计时
  *
@@ -265,7 +270,7 @@ static void _process_freq_result(demod_pipe_t *pipe, freq_id_t freq, uint32_t no
         ++pipe->window_stable_count;
     }
 
-    /* ---- 机制 1：40ms 时间窗口到期 ---- */
+    /* ---- 机制 1：bit_period 时间窗口到期 ---- */
     uint32_t window_elapsed = now_tick - pipe->window_start_tick;
 
     if (window_elapsed >= s_ctx.bit_period_ms) {
@@ -314,40 +319,46 @@ bsw_bfsk_demod_ret_t bsw_bfsk_demod_init(void)
 /**
  * @brief   配置单条频点流水线的频对与启停态
  * @param   pipe   目标流水线
- * @param   f0_hz  低频点（bit 0）
- * @param   f1_hz  高频点（bit 1）
+ * @param   f0_dhz 低频点（bit 0，0.1Hz 单位）
+ * @param   f1_dhz 高频点（bit 1，0.1Hz 单位）
  * @return  true = 频对已锁定并写入，false = 频对未锁定（该侧禁用）
  *
  * @note    f0/f1 任一为 0（DEMOD_FREQ_NOT_LOCKED）即视为未锁定，禁用该流水线；
  *          否则强制 f0 < f1 后写入并置 enabled=true。f0 == f1 也视为无效并禁用。
  */
-static bool _config_pipe(demod_pipe_t *pipe, uint16_t f0_hz, uint16_t f1_hz)
+static bool _config_pipe(demod_pipe_t *pipe, uint16_t f0_dhz, uint16_t f1_dhz)
 {
-    if ((f0_hz == DEMOD_FREQ_NOT_LOCKED) || (f1_hz == DEMOD_FREQ_NOT_LOCKED)) {
+    if ((f0_dhz == DEMOD_FREQ_NOT_LOCKED) || (f1_dhz == DEMOD_FREQ_NOT_LOCKED)) {
         pipe->enabled = false;
         return false;
     }
-    if (f0_hz == f1_hz) {
+    /* 频率下限守卫：频点必须大于容差，否则 tick 界计算中 f-tol 非正，
+     * 导致除零/下溢；过低频对按无效处理，禁用该侧（两侧均无效时 start 返回 -1） */
+    if ((f0_dhz <= DEMOD_FREQ_TOL_DHZ) || (f1_dhz <= DEMOD_FREQ_TOL_DHZ)) {
+        pipe->enabled = false;
+        return false;
+    }
+    if (f0_dhz == f1_dhz) {
         /* 频点不能相同，否则无法区分 bit 0/1 */
         pipe->enabled = false;
         return false;
     }
-    if (f0_hz > f1_hz) {
+    if (f0_dhz > f1_dhz) {
         /* 强制 f0 < f1（协议约定：f0 低频 = bit 0，f1 高频 = bit 1） */
-        uint16_t tmp = f0_hz;
-        f0_hz = f1_hz;
-        f1_hz = tmp;
+        uint16_t tmp = f0_dhz;
+        f0_dhz = f1_dhz;
+        f1_dhz = tmp;
     }
-    pipe->f0_hz = f0_hz;
-    pipe->f1_hz = f1_hz;
+    pipe->f0_dhz = f0_dhz;
+    pipe->f1_dhz = f1_dhz;
     pipe->enabled = true;
     return true;
 }
 
-bsw_bfsk_demod_ret_t bsw_bfsk_demod_start(uint16_t f0_a_hz,
-                                         uint16_t f1_a_hz,
-                                         uint16_t f0_b_hz,
-                                         uint16_t f1_b_hz,
+bsw_bfsk_demod_ret_t bsw_bfsk_demod_start(uint16_t f0_a_dhz,
+                                         uint16_t f1_a_dhz,
+                                         uint16_t f0_b_dhz,
+                                         uint16_t f1_b_dhz,
                                          uint32_t bit_period_ms,
                                          uint8_t local_addr,
                                          uint32_t now_tick)
@@ -363,10 +374,10 @@ bsw_bfsk_demod_ret_t bsw_bfsk_demod_start(uint16_t f0_a_hz,
 
     /* 两条频点流水线各自独立配置：任一侧频对未锁定则该侧禁用（enabled=false），
      * 至少一侧锁定才算有效启动，否则解调器无从调谐。
-     * 注：f0/f1 最小间距由 app_scan_listen._select_freq_pair() 保证 ≥ 150Hz，
+     * 注：f0/f1 最小间距由 app_scan_listen._select_freq_pair() 保证 ≥ 20Hz（2 步），
      *     解调器不再重复校验。 */
-    bool a_locked = _config_pipe(&s_ctx.pipe[0], f0_a_hz, f1_a_hz);
-    bool b_locked = _config_pipe(&s_ctx.pipe[1], f0_b_hz, f1_b_hz);
+    bool a_locked = _config_pipe(&s_ctx.pipe[0], f0_a_dhz, f1_a_dhz);
+    bool b_locked = _config_pipe(&s_ctx.pipe[1], f0_b_dhz, f1_b_dhz);
     if (!a_locked && !b_locked) {
         return BSW_BFSK_DEMOD_ERR_PARAM;
     }
@@ -386,7 +397,7 @@ bsw_bfsk_demod_ret_t bsw_bfsk_demod_start(uint16_t f0_a_hz,
  */
 static void _launch(uint32_t now_tick)
 {
-    /* 计算每条启用流水线的频点半周期 tick 上/下界（固定 ±10Hz） */
+    /* 计算每条启用流水线的频点半周期 tick 上/下界（固定 ±5Hz） */
     for (uint8_t i = 0; i < DEMOD_PIPE_COUNT; ++i)
     {
         if (s_ctx.pipe[i].enabled)

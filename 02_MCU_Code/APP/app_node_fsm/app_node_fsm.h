@@ -79,17 +79,18 @@ typedef struct {
 // ============================================================================
 // 频点对结构体（已迁移到 app_msg_freq.h）
 // ============================================================================
-// 统一使用 app_freq_pair_t 作为全工程唯一频对类型：
-//   f0_hz = 低频点 = bit0，f1_hz = 高频点 = bit1，恒满足 f0 < f1
+// 统一使用 app_freq_pair_t 作为全工程唯一频对类型（0.1Hz 单位）：
+//   f0_dhz = 低频点 = bit0，f1_dhz = 高频点 = bit1，恒满足 f0 < f1
 
 // ============================================================================
 // 扫频参数宏定义（已迁移到 app_msg_freq.h）
 // ============================================================================
-// 使用 app_msg_freq.h 中的常量：
-//   APP_MSG_FREQ_COUNT         (19)
-//   APP_MSG_FREQ_START         (125)
-//   APP_MSG_FREQ_STEP          (50)
-//   APP_MSG_FREQ_TOLERANCE     (15)
+// 使用 app_msg_freq.h 中的常量（均为 0.1Hz 单位）：
+//   APP_MSG_FREQ_START         (200，即 20Hz)
+//   APP_MSG_FREQ_END           (1000，即 100Hz)
+//   APP_MSG_FREQ_STEP          (100，即 10Hz)
+//   APP_MSG_FREQ_COUNT         (9，宏推导)
+//   APP_MSG_FREQ_TOLERANCE     (STEP/2 = 50，即 5Hz，宏推导)
 //   APP_MSG_FREQ_INVALID_INDEX (0xFF)
 
 // ============================================================================
@@ -97,20 +98,20 @@ typedef struct {
 // ============================================================================
 // 
 // 以下常量已不再使用，保留作为参考：
-// - SWEEP_MIN_FREQ_GAP_HZ → 使用 APP_SCAN_LISTEN_MIN_FREQ_GAP_HZ (150Hz)
-// - SWEEP_MIN_VALID_FREQ_CNT → 内部使用 (10)
+// - SWEEP_MIN_FREQ_GAP_DHZ → 使用 app_scan_listen.c 内部宏 (20Hz，2 步)
+// - SWEEP_MIN_VALID_FREQ_CNT → 内部使用 (COUNT/2 = 4)
 // - SWEEP_AMP_STRENGTH_THRESHOLD_PERCENT → 内部使用 (70%)
 
 // ============================================================================
 // 扫频时间常量（已迁移到 app_scan.h）
 // ============================================================================
 // 使用 app_scan.h 中的常量：
-//   SWEEP_SESSION_TIMEOUT_MS  (850)   扫频会话超时
-//   SCAN_FREQ_DURATION_MS     (40)    单个频点发送时长
-//   SCAN_WAIT_1010_TIMEOUT_MS(19000) 小循环等 1010 窗口（总控超时）
-//   SCAN_TX_ASK_FREQ_PAIR_DONE_MAX_MS   (6000)  等 ASK_FREQ_PAIR 发完的兜底
+//   SWEEP_SESSION_TIMEOUT_MS  ((COUNT×DWELL_BITS+1)×BIT = 3800)  扫频会话超时
+//   SCAN_FREQ_DURATION_MS     (SWEEP_DWELL_MS = 400)  单个频点发送时长（扫频驻留）
+//   SCAN_WAIT_1010_TIMEOUT_MS (宏推导 ≈93s)          小循环等 1010 窗口（总控超时）
+//   SCAN_TX_ASK_FREQ_PAIR_DONE_MAX_MS (150×BIT = 30000) 等 ASK_FREQ_PAIR 发完的兜底
 
-#define ADC_CHECK_PERIOD_MS         (40U)    // ADC 检查周期（ms）
+#define ADC_CHECK_PERIOD_MS         (APP_MSG_FREQ_BIT_PERIOD_MS)    // ADC 检查周期（ms）= 1 个比特周期
 
 // ============================================================================
 // 节点角色枚举
@@ -153,7 +154,7 @@ typedef enum {
 // 1010 检测参数宏定义（已迁移到 app_scan.h）
 // ============================================================================
 // 使用 app_scan.h 中的 REPLY_1010_MIN_BIT_COUNT / REPLY_1010_MIN_TOGGLE_COUNT /
-// REPLY_MIN_AMPLITUDE_MARGIN / REPLY_FREQ_DIFF_MIN_HZ / REPLY_FREQ_TOLERANCE_HZ
+// REPLY_MIN_AMPLITUDE_MARGIN / REPLY_FREQ_DIFF_MIN_DHZ / REPLY_FREQ_TOLERANCE_DHZ
 
 // ============================================================================
 // 协议级共享参数
@@ -161,20 +162,20 @@ typedef enum {
 
 /**
  * @brief BFSK 码元周期（ms）
- * @details 全工程唯一码元周期定义：app_link 启动解调器、app_scan_listen 握手回发
- *          都要用，属协议级参数，故留在本头文件而非某个专职模块。
+ * @details 协议级共享别名：源自 mcal_syscfg 的 BIT_PERIOD_MS（4 × 最小频率周期，
+ *          当前 200ms）。app_link 启动解调器、app_scan_listen 握手回发都要用。
  */
-#define APP_BFSK_BIT_PERIOD_MS   (40U)
+#define APP_BFSK_BIT_PERIOD_MS   (APP_MSG_FREQ_BIT_PERIOD_MS)
 
 // 握手（原 PRE_LINKED）时序参数已随主状态折叠下沉到 app_scan_listen.h：
-//   LISTEN_QUIET_OBSERVE_MAX_MS(4000) / LISTEN_REPLY_1010_MS(1000)
-//   LISTEN_HANDSHAKE_TOTAL_TIMEOUT_MS(14000)
+//   LISTEN_QUIET_OBSERVE_MAX_MS(100×BIT = 20000) / LISTEN_REPLY_1010_MS(25×BIT = 5000)
+//   LISTEN_HANDSHAKE_TOTAL_TIMEOUT_MS(350×BIT = 70000)
 //   LISTEN_RESEND_1010_MAX_RETRY(1)
-//   LISTEN_SEND_FREQ_PAIR_TX_DONE_MAX_MS(6000)
+//   LISTEN_SEND_FREQ_PAIR_TX_DONE_MAX_MS(150×BIT = 30000)
 
 // LISTEN_SEND_FREQ_PAIR_TX_DONE_MAX_MS 的推导（定义见 app_scan_listen.h）：
-//   FREQ_PAIR 回复帧无转义 11 字节 = 88bit × 40ms ≈ 3540ms，最坏转义 17 字节
-//   = 136bit × 40ms = 5460ms，加预热/冷却余量取整 6000ms。
+//   FREQ_PAIR 回复帧无转义 11 字节 = 88bit × 200ms = 17600ms，最坏转义 17 字节
+//   = 136bit × 200ms = 27200ms，加预热/冷却余量取整 150bit = 30000ms。
 //   为什么需要兜底：调制器状态机靠 bsw_bfsk_mod_run() 推进，若周期任务尚未接线，
 //   get_state() 永远不会回到 IDLE，没兜底就会把握手卡死在这里。
 
@@ -303,16 +304,16 @@ bool app_node_fsm_has_downlink(void);
 
 /**
  * @brief 扫频检测事件注入
- * @param f_hz 检测到的频率（Hz）
+ * @param f_dhz 检测到的频率（0.1Hz 单位）
  * @param amplitude 信号幅度
  * @param now_tick 当前时刻（ms）
- * 
+ *
  * @details
  *  当 ADC 检测到有效频率时调用，用于：
  *  - SCAN_LISTEN 状态：累积幅度表
  *  - SCAN_WAIT_REPLY 状态：检测 1010 波形
  */
-void app_node_fsm_on_sweep_detected(uint16_t f_hz, uint16_t amplitude, uint32_t now_tick);
+void app_node_fsm_on_sweep_detected(uint16_t f_dhz, uint16_t amplitude, uint32_t now_tick);
 
 // ============================================================================
 // 事件注入 API - 标志位操作

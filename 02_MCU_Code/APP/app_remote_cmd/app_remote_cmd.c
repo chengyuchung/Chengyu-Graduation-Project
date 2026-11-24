@@ -33,14 +33,14 @@ static uint8_t s_line_len = 0;
  *   - BSW_ADC_RINGBUF_SIGNAL_THRESHOLD（50000，忙/静判决门限）
  *   - 噪声基线（典型 < 10000）
  *
- * 机制：每 1000ms 在"LINKED 态 + 调制器 IDLE"窗口开 ADC 采 40ms+ 总线能量，
+ * 机制：每 1000ms 在"LINKED 态 + 调制器 IDLE"窗口开 ADC 采一个比特窗口+ 总线能量，
  *       打印 rms_sq 后关 ADC。采样期间若调制器起发（进 LISTEN），ADC 归属
  *       让给调制器，本轮放弃打印，不与任何收发业务冲突。
  *       仅井上节点开放此命令（串口控制台只接井上）。
  */
 
-#define NOISE_MON_INTERVAL_MS   (1000U)   /* 打印间隔 */
-#define NOISE_MON_SAMPLE_MS     (50U)     /* 采样等待（> 40ms 窗口填满） */
+#define NOISE_MON_INTERVAL_MS   (1000U)   /* 打印间隔（固定 1s，不随扫频挂钩） */
+#define NOISE_MON_SAMPLE_MS     (APP_BFSK_BIT_PERIOD_MS + 10U)   /* 采样等待（> 一个分析窗口填满，当前 410ms） */
 
 typedef enum {
     NOISE_MON_IDLE = 0,      /* 等下一个采样点 */
@@ -415,7 +415,7 @@ static void _parse_line(uint32_t now_tick)
  * 其后为业务数据：
  *   TEMP_PRESS: [source(1)][temp_centi_c(2)][pressure_kpa(2)]
  *   BATTERY   : [source(1)][batt_pct(1)]
- *   FREQ      : [source(1)][up_f0(2)][up_f1(2)][dn_f0(2)][dn_f1(2)]
+ *   FREQ      : [source(1)][up_f0(2)][up_f1(2)][dn_f0(2)][dn_f1(2)]（0.1Hz 单位）
  */
 static void _print_query_response(const proto_frame_t *p_frame)
 {
@@ -446,17 +446,20 @@ static void _print_query_response(const proto_frame_t *p_frame)
     case PROTO_RESPOND_FREQ:
         if (p_frame->payload_len >= PROTO_RESPOND_FREQ_PAYLOAD_SIZE)
         {
-            uint16_t up_f0 = (uint16_t)((uint16_t)p_frame->payload[1]
-                                      | ((uint16_t)p_frame->payload[2] << 8));
-            uint16_t up_f1 = (uint16_t)((uint16_t)p_frame->payload[3]
-                                      | ((uint16_t)p_frame->payload[4] << 8));
-            uint16_t dn_f0 = (uint16_t)((uint16_t)p_frame->payload[5]
-                                      | ((uint16_t)p_frame->payload[6] << 8));
-            uint16_t dn_f1 = (uint16_t)((uint16_t)p_frame->payload[7]
-                                      | ((uint16_t)p_frame->payload[8] << 8));
-            bsw_log("FREQ src=%u up=%u,%u dn=%u,%u\r\n",
-                    (unsigned)src, (unsigned)up_f0, (unsigned)up_f1,
-                    (unsigned)dn_f0, (unsigned)dn_f1);
+            uint16_t up_f0_dhz = (uint16_t)((uint16_t)p_frame->payload[1]
+                                          | ((uint16_t)p_frame->payload[2] << 8));
+            uint16_t up_f1_dhz = (uint16_t)((uint16_t)p_frame->payload[3]
+                                          | ((uint16_t)p_frame->payload[4] << 8));
+            uint16_t dn_f0_dhz = (uint16_t)((uint16_t)p_frame->payload[5]
+                                          | ((uint16_t)p_frame->payload[6] << 8));
+            uint16_t dn_f1_dhz = (uint16_t)((uint16_t)p_frame->payload[7]
+                                          | ((uint16_t)p_frame->payload[8] << 8));
+            bsw_log("FREQ src=%u up=%u.%uHz,%u.%uHz dn=%u.%uHz,%u.%uHz\r\n",
+                    (unsigned)src,
+                    (unsigned)(up_f0_dhz / 10U), (unsigned)(up_f0_dhz % 10U),
+                    (unsigned)(up_f1_dhz / 10U), (unsigned)(up_f1_dhz % 10U),
+                    (unsigned)(dn_f0_dhz / 10U), (unsigned)(dn_f0_dhz % 10U),
+                    (unsigned)(dn_f1_dhz / 10U), (unsigned)(dn_f1_dhz % 10U));
         }
         break;
 
@@ -531,18 +534,18 @@ void app_remote_cmd_on_frame(const proto_frame_t *p_frame)
         if ((p_frame->type_info.msg_num == PROTO_ALARM_LINK_FAIL)
             && (p_frame->payload_len >= PROTO_ALARM_LINK_FAIL_PAYLOAD_SIZE))
         {
-            /* 链路失败告警：载荷 1 字节打包断点位置 (上报节点<<4)|其下级 */
-            uint8_t node_addr = (uint8_t)((p_frame->payload[0] >> 4) & PROTO_ADDR_NIBBLE_MASK);
-            uint8_t dn_addr   = (uint8_t)(p_frame->payload[0] & PROTO_ADDR_NIBBLE_MASK);
+            /* 链路失败告警：载荷 2 字节 [上报节点(1)][其下级(1)] */
+            uint8_t node_addr = p_frame->payload[0];
+            uint8_t dn_addr   = p_frame->payload[1];
             bsw_log("LINK FAIL between node %u and %u\r\n",
                     (unsigned)node_addr, (unsigned)dn_addr);
         }
         else if ((p_frame->type_info.msg_num == PROTO_ALARM_LINK_RESTORE)
                  && (p_frame->payload_len >= PROTO_ALARM_LINK_RESTORE_PAYLOAD_SIZE))
         {
-            /* 链路恢复告警：曾报死的下游重新建链 (重建节点<<4)|其下游 */
-            uint8_t node_addr = (uint8_t)((p_frame->payload[0] >> 4) & PROTO_ADDR_NIBBLE_MASK);
-            uint8_t dn_addr   = (uint8_t)(p_frame->payload[0] & PROTO_ADDR_NIBBLE_MASK);
+            /* 链路恢复告警：曾报死的下游重新建链 [重建节点(1)][其下游(1)] */
+            uint8_t node_addr = p_frame->payload[0];
+            uint8_t dn_addr   = p_frame->payload[1];
             bsw_log("LINK RESTORE between node %u and %u\r\n",
                     (unsigned)node_addr, (unsigned)dn_addr);
         }

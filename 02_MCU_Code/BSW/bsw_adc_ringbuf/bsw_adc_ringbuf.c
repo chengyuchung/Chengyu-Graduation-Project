@@ -2,11 +2,12 @@
  * @file    bsw_adc_ringbuf.c
  * @brief   ADC1 环形缓冲区 - BSW 层实现
  *
- * 模块自带的 512 点环形 buffer 直接作为 ADC1 DMA 的目标地址：
+ * 模块自带的 512 点环形 buffer（POW2_CEIL(窗口)，mcal_syscfg 推导）
+ * 直接作为 ADC1 DMA 的目标地址：
  *
  *   HAL_ADC_Start_DMA(s_buf, 512)
  *   ↓
- *   硬件按 TIM6 TRGO 节奏（10 kHz）持续写：
+ *   硬件按 TIM6 TRGO 节奏（采样率 = 最大扫频频率×10，当前 1000 Hz）持续写：
  *     s_buf[0..255]   → ConvHalfCplt 中断 → _dma_half_cb → s_write_idx = 256
  *     s_buf[256..511] → ConvCplt 中断     → _dma_cplt_cb → s_write_idx = 0 (wrap)
  *   ↓
@@ -17,7 +18,7 @@
  *   - s_write_idx 是 volatile，但不互斥：写者唯一（DMA 中断），
  *     读者关中断独享拷贝临界区。
  *   - s_data_ready 在首次 cplt_cb 时置 1，表示 buffer 内至少有过一次
- *     完整 512 点有效数据（本版本暂未对 reader 暴露，仅用于未来扩展）。
+ *     完整 CAPACITY 点有效数据（本版本暂未对 reader 暴露，仅用于未来扩展）。
  *
  * @dependency   mcal_adc, bsw_log
  */
@@ -40,7 +41,7 @@
 #endif
 
 #if ((BSW_ADC_RINGBUF_CAPACITY) > (2u * (BSW_ADC_RINGBUF_WINDOW_LEN)))
-#error "snapshot() assumes CAPACITY <= 2*WINDOW (single wrap covered by 2 memcpy)"
+#error "default WINDOW_LEN should be >= CAPACITY/2 (POW2_CEIL guarantees this; design sanity)"
 #endif
 
 /* ========== 私有状态 ========== */
@@ -73,15 +74,15 @@ static void _dma_half_cb(uint16_t *buf, uint32_t len)
 {
     (void)buf;
     (void)len;
-    /* DMA 已写到 s_buf[256]，下一个待写位置就是 256。 */
-    s_write_idx = (uint16_t)(BSW_ADC_RINGBUF_CAPACITY >> 1);   /* = 256 */
+    /* DMA 已写到半容量处，下一个待写位置就是 CAPACITY/2。 */
+    s_write_idx = (uint16_t)(BSW_ADC_RINGBUF_CAPACITY >> 1);   /* = 256（当前配置） */
 }
 
 static void _dma_cplt_cb(uint16_t *buf, uint32_t len)
 {
     (void)buf;
     (void)len;
-    /* DMA 已写完 s_buf[511] 并回环到 s_buf[0]，下一个待写位置 0。 */
+    /* DMA 已写完 s_buf[CAPACITY-1] 并回环到 s_buf[0]，下一个待写位置 0。 */
     s_write_idx = 0;
     s_data_ready = 1;
 }
@@ -155,11 +156,12 @@ bsw_adc_ringbuf_ret_t bsw_adc_ringbuf_enable(void)
         return BSW_ADC_RINGBUF_ERR_STATE;
     }
 
-    /* 启动 TIM6 触发源（10 kHz TRGO → ADC1） */
+    /* 启动 TIM6 触发源（TRGO → ADC1，采样率随扫频推导，当前 1000 Hz） */
     mcal_timer_base_start(MCAL_TIMER_TIM6);
 
     s_running = 1;
-    bsw_log("[ADC_RINGBUF] enabled (DMA + TIM6 started, fs=10 kHz)\r\n");
+    bsw_log("[ADC_RINGBUF] enabled (DMA + TIM6 started, fs=%u Hz)\r\n",
+            (unsigned)MCAL_SYS_CFG_ADC_FS_HZ);
     return BSW_ADC_RINGBUF_OK;
 }
 
@@ -181,7 +183,7 @@ bsw_adc_ringbuf_ret_t bsw_adc_ringbuf_disable(void)
     return BSW_ADC_RINGBUF_OK;
 }
 
-bsw_adc_ringbuf_ret_t bsw_adc_ringbuf_snapshot(uint16_t *out)
+bsw_adc_ringbuf_ret_t bsw_adc_ringbuf_snapshot_n(uint16_t *out, uint16_t len)
 {
     if (!s_inited) {
         return BSW_ADC_RINGBUF_ERR_STATE;
@@ -189,35 +191,38 @@ bsw_adc_ringbuf_ret_t bsw_adc_ringbuf_snapshot(uint16_t *out)
     if (out == NULL) {
         return BSW_ADC_RINGBUF_ERR_PARAM;
     }
+    if (len == 0u || len > (uint16_t)BSW_ADC_RINGBUF_CAPACITY) {
+        return BSW_ADC_RINGBUF_ERR_PARAM;
+    }
 
     /* 关中断拷贝临界区。
-     * 拷贝量：最多 800 字节（单段）或 800 字节（双段）。
-     * STM32L4 @ 80 MHz memcpy 实测 < 5 μs，对 10 kHz 采样节奏无感。 */
+     * 拷贝量：最多 800 字节（400 点 × uint16，单段或双段合计）。
+     * STM32L4 @ 80 MHz memcpy 实测 < 5 μs，对采样节奏（当前 1000 Hz）无感。 */
     uint32_t primask = __get_PRIMASK();
     __disable_irq();
 
     /* write_idx 指向"下一个待写"位置 → 最新一点是 write_idx - 1
-     * 起点（最旧一点）= write_idx - WINDOW_LEN */
+     * 起点（最旧一点）= write_idx - len */
     const uint16_t write_idx = s_write_idx;
     const uint16_t start     = (uint16_t)((write_idx
                                           + (uint16_t)BSW_ADC_RINGBUF_CAPACITY
-                                          - (uint16_t)BSW_ADC_RINGBUF_WINDOW_LEN)
+                                          - len)
                                          & BSW_ADC_RINGBUF_CAPACITY_MASK);
 
-    /* 拷贝 [start, start+WINDOW_LEN) 区间，按时间正序 → out[0..WINDOW_LEN)
-     * CAPACITY=512, WINDOW_LEN=400：起点到 buffer 末尾最多 512，WINDOW_LEN=400，
-     * 故最多跨一次 wrap，用最多两段 memcpy 即可。 */
+    /* 拷贝 [start, start+len) 区间，按时间正序 → out[0..len)
+     * len ≤ CAPACITY：窗口至多跨一次回绕边界，用最多两段 memcpy 即可
+     * （对任意 len 成立，不限于默认窗口）。 */
     const uint32_t dist_to_end = (uint32_t)BSW_ADC_RINGBUF_CAPACITY - (uint32_t)start;
-    const uint16_t first_chunk = (dist_to_end < (uint32_t)BSW_ADC_RINGBUF_WINDOW_LEN)
+    const uint16_t first_chunk = (dist_to_end < (uint32_t)len)
                                  ? (uint16_t)dist_to_end
-                                 : (uint16_t)BSW_ADC_RINGBUF_WINDOW_LEN;
+                                 : len;
 
     memcpy(out,
            &s_buf[start],
            (size_t)first_chunk * sizeof(uint16_t));
 
-    if (first_chunk < (uint16_t)BSW_ADC_RINGBUF_WINDOW_LEN) {
-        const uint16_t second_chunk = (uint16_t)BSW_ADC_RINGBUF_WINDOW_LEN - first_chunk;
+    if (first_chunk < len) {
+        const uint16_t second_chunk = (uint16_t)(len - first_chunk);
         memcpy(out + first_chunk,
                &s_buf[0],
                (size_t)second_chunk * sizeof(uint16_t));
@@ -226,6 +231,11 @@ bsw_adc_ringbuf_ret_t bsw_adc_ringbuf_snapshot(uint16_t *out)
     __set_PRIMASK(primask);
 
     return BSW_ADC_RINGBUF_OK;
+}
+
+bsw_adc_ringbuf_ret_t bsw_adc_ringbuf_snapshot(uint16_t *out)
+{
+    return bsw_adc_ringbuf_snapshot_n(out, (uint16_t)BSW_ADC_RINGBUF_WINDOW_LEN);
 }
 
 bsw_adc_ringbuf_ret_t bsw_adc_ringbuf_read(uint32_t index_back, uint16_t *out)
@@ -264,24 +274,27 @@ uint32_t bsw_adc_ringbuf_calc_rms_sq(void)
         return 0;
     }
 
-    /* 栈上 800 字节：FSM run() 上下文，调频约 25 Hz，安全 */
-    uint16_t snapshot[BSW_ADC_RINGBUF_WINDOW_LEN];
-    if (bsw_adc_ringbuf_snapshot(snapshot) != BSW_ADC_RINGBUF_OK) {
+    /* 能量/LBT 判据用单比特窗（200 点 = 200ms），与扫频频率分析窗（400 点）解耦：
+     * 总线检查间隔 = 1 比特，恰好覆盖一个完整窗口；发前监听填充等待 LISTEN_FILL_MS 亦按此窗。
+     * 栈上 400 字节（200 点 × uint16）：FSM run() 上下文，安全。 */
+    const uint16_t len = (uint16_t)MCAL_SYS_CFG_ADC_WINDOW_1BIT_LEN;
+    uint16_t snapshot[MCAL_SYS_CFG_ADC_WINDOW_1BIT_LEN];
+    if (bsw_adc_ringbuf_snapshot_n(snapshot, len) != BSW_ADC_RINGBUF_OK) {
         return 0;
     }
 
     /* 1) 估 DC（窗口均值） */
     uint64_t sum = 0;
-    for (uint32_t i = 0; i < BSW_ADC_RINGBUF_WINDOW_LEN; ++i) {
+    for (uint32_t i = 0; i < len; ++i) {
         sum += snapshot[i];
     }
-    uint32_t mean = (uint32_t)(sum / BSW_ADC_RINGBUF_WINDOW_LEN);
+    uint32_t mean = (uint32_t)(sum / len);
 
     /* 2) 去 DC 后均方值（不开方） */
     uint64_t sum_sq = 0;
-    for (uint32_t i = 0; i < BSW_ADC_RINGBUF_WINDOW_LEN; ++i) {
+    for (uint32_t i = 0; i < len; ++i) {
         int32_t dev = (int32_t)snapshot[i] - (int32_t)mean;
         sum_sq += (uint64_t)((int64_t)dev * dev);
     }
-    return (uint32_t)(sum_sq / BSW_ADC_RINGBUF_WINDOW_LEN);
+    return (uint32_t)(sum_sq / len);
 }

@@ -13,7 +13,7 @@
 #include "bsw_ds18b20.h"
 #include "bsw_bmp280.h"
 #include "bsw_power_ctrl.h"
-#include "bsw_ad9833.h"
+#include "bsw_dac_wave.h"
 #include "bsw_adc_ringbuf.h"
 #include "bsw_bfsk_mod.h"
 #include "bsw_bfsk_demod.h"
@@ -35,15 +35,15 @@ void bsw_init_all(void)
     /* BMP280 初始化（地址 0x76，SDO 拉低；如硬件 SDO 接 VDD 改为 0x77） */
     bsw_bmp280_init(I2C_ID_1, BSW_BMP280_I2C_ADDR_0x76);
 
-    /* AD9833 初始化（板上 MCLK = 25 MHz，FSYNC = PC4）
-     * 必须在 mcal_spi_init(SPI_ID_1) 之后调用（依赖 SPI1 句柄） */
-    bsw_ad9833_init(25000000U);
+    /* DAC 波形发生器初始化（STM32L476 内置 DAC1_CH1/PA4，替代外置 AD9833）
+     * 必须在 mcal_dac_init() 之后调用（依赖 DAC/TIM4/DMA 句柄） */
+    (void)bsw_dac_wave_init();
 
     /* 5V 母线上电（此时外设全部初始化完毕） */
     bsw_power_ctrl_on(POWER_CH_RELAY);
 
-    /* ADC1 环形缓冲区采集启动（必须在 5V 稳态下开始，避免上电尖峰污染前 40 ms 窗口）
-     * 启动后 ~51 ms 环形 buffer 一圈采样满（约 4 次协议窗口叠加），
+    /* ADC1 环形缓冲区采集启动（必须在 5V 稳态下开始，避免上电尖峰污染首个分析窗口）
+     * 启动后约一个容量时长（当前 512 点 / 1000Hz = 512ms）环形 buffer 一圈采样满，
      * 之后上层方可信任 snapshot() 返回值。 */
     bsw_adc_ringbuf_init();
 

@@ -68,7 +68,7 @@
 /** 单次调度最多组装的回复帧数（数据回复帧） */
 #define APP_FRAME_HANDLER_MAX_REPLY_FRAMES  (2U)
 
-/** ASK_FREQ_PAIR 载荷长度：f0_hz(2) + f1_hz(2)，小端 */
+/** ASK_FREQ_PAIR 载荷长度：f0_dhz(2) + f1_dhz(2)，小端，0.1Hz 单位 */
 #define APP_FRAME_FREQ_PAIR_PAYLOAD_SIZE    (4U)
 
 /* ========== 内部类型定义 ========== */
@@ -405,8 +405,8 @@ frame_handler_ret_t app_frame_handler_dispatch(const proto_frame_t *frame,
                     && (frame->type_info.type == PROTO_TYPE_ALARM)
                     && (frame->payload_len >= PROTO_ALARM_LINK_FAIL_PAYLOAD_SIZE))
                 {
-                    uint8_t f_node = (uint8_t)((frame->payload[0] >> 4) & PROTO_ADDR_NIBBLE_MASK);
-                    uint8_t f_down = (uint8_t)(frame->payload[0] & PROTO_ADDR_NIBBLE_MASK);
+                    uint8_t f_node = frame->payload[0];
+                    uint8_t f_down = frame->payload[1];
 
                     if (frame->type_info.msg_num == PROTO_ALARM_LINK_FAIL)
                     {
@@ -685,14 +685,14 @@ static frame_handler_ret_t _handle_query_freq(const proto_frame_t *frame,
 
     /* 打包频对（小端）：[source(1)][up_f0][up_f1][dn_f0][dn_f1] */
     p_data_frame->payload[0] = bsw_node_id_get();   /* 真实来源节点 */
-    p_data_frame->payload[1] = (uint8_t)((p_up->f0_hz >> 0) & 0xFFU);
-    p_data_frame->payload[2] = (uint8_t)((p_up->f0_hz >> 8) & 0xFFU);
-    p_data_frame->payload[3] = (uint8_t)((p_up->f1_hz >> 0) & 0xFFU);
-    p_data_frame->payload[4] = (uint8_t)((p_up->f1_hz >> 8) & 0xFFU);
-    p_data_frame->payload[5] = (uint8_t)((p_dn->f0_hz >> 0) & 0xFFU);
-    p_data_frame->payload[6] = (uint8_t)((p_dn->f0_hz >> 8) & 0xFFU);
-    p_data_frame->payload[7] = (uint8_t)((p_dn->f1_hz >> 0) & 0xFFU);
-    p_data_frame->payload[8] = (uint8_t)((p_dn->f1_hz >> 8) & 0xFFU);
+    p_data_frame->payload[1] = (uint8_t)((p_up->f0_dhz >> 0) & 0xFFU);
+    p_data_frame->payload[2] = (uint8_t)((p_up->f0_dhz >> 8) & 0xFFU);
+    p_data_frame->payload[3] = (uint8_t)((p_up->f1_dhz >> 0) & 0xFFU);
+    p_data_frame->payload[4] = (uint8_t)((p_up->f1_dhz >> 8) & 0xFFU);
+    p_data_frame->payload[5] = (uint8_t)((p_dn->f0_dhz >> 0) & 0xFFU);
+    p_data_frame->payload[6] = (uint8_t)((p_dn->f0_dhz >> 8) & 0xFFU);
+    p_data_frame->payload[7] = (uint8_t)((p_dn->f1_dhz >> 0) & 0xFFU);
+    p_data_frame->payload[8] = (uint8_t)((p_dn->f1_dhz >> 8) & 0xFFU);
 
     *p_reply_count = 1;  /* 仅数据帧 */
     return FRAME_HANDLER_OK;
@@ -837,24 +837,24 @@ static frame_handler_ret_t _handle_ask_frame(const proto_frame_t *frame,
 
 /**
  * @brief 把带传输误差的频点归一到频点表内的标准值
- * @param rx_hz 帧里收到的频点（可能因干扰偏移，如 1020Hz）
- * @param[out] p_out_hz 归一后的标准频点（如 1025Hz）
+ * @param rx_dhz 帧里收到的频点（0.1Hz 单位，可能因干扰偏移，如 19.8Hz）
+ * @param[out] p_out_dhz 归一后的标准频点（0.1Hz 单位，如 20.0Hz）
  * @return true = 在表内容差范围内，false = 超出容差（无效频点）
  *
  * @details 复用监听决选用的同一套容差逻辑（app_msg_freq_to_index 内含
  *          ±APP_MSG_FREQ_TOLERANCE 容差 + 四舍五入），保证“能收下的频点”
  *          与“能决选出的频点”判定标准完全一致，不引入第二份容差真相。
  */
-static bool _normalize_freq(uint16_t rx_hz, uint16_t *p_out_hz)
+static bool _normalize_freq(uint16_t rx_dhz, uint16_t *p_out_dhz)
 {
-    uint8_t idx = app_msg_freq_to_index(rx_hz);
+    uint8_t idx = app_msg_freq_to_index(rx_dhz);
 
     if (idx == APP_MSG_FREQ_INVALID_INDEX)
     {
         return false;
     }
 
-    *p_out_hz = app_msg_freq_from_index(idx);
+    *p_out_dhz = app_msg_freq_from_index(idx);
     return true;
 }
 
@@ -866,7 +866,7 @@ static bool _normalize_freq(uint16_t rx_hz, uint16_t *p_out_hz)
  * @return 处理结果
  * 
  * @design 校验顺序（任一步不过即丢帧，不做任何写入）：
- * 1. 载荷长度 == 4（f0_hz(2) + f1_hz(2)，小端）
+ * 1. 载荷长度 == 4（f0_dhz(2) + f1_dhz(2)，小端，0.1Hz 单位）
  * 2. SRC 是表内单播地址（0x0~0xE）且非本机；广播地址 0xF 只允许出现在 DST
  * 3. 频点归一：把传输误差消除成表内标准值，后续比较一律用标准值
  * 4. 状态门禁：只受理 NODE_LINKED。握手期（NODE_SCAN / NODE_SCAN_LISTEN）的
@@ -891,7 +891,7 @@ static frame_handler_ret_t _handle_ask_freq_pair(const proto_frame_t *frame,
     /* 本帧一律不回复：LINKED 期频点与地址已协商完成，只做一致性确认与地址刷新 */
     *p_reply_count = 0;
 
-    /* 1. 载荷长度校验：必须正好 4 字节（f0_hz(2) + f1_hz(2)） */
+    /* 1. 载荷长度校验：必须正好 4 字节（f0_dhz(2) + f1_dhz(2)，0.1Hz 单位） */
     if (frame->payload_len != APP_FRAME_FREQ_PAIR_PAYLOAD_SIZE)
     {
         return FRAME_HANDLER_ERR_PARAM;
@@ -911,14 +911,14 @@ static frame_handler_ret_t _handle_ask_freq_pair(const proto_frame_t *frame,
         return FRAME_HANDLER_ERR_ADDR_MISMATCH;  /* 自环帧 */
     }
 
-    /* 3. 频点归一：小端解析后先消除传输误差（如 1020Hz → 1025Hz），
+    /* 3. 频点归一：小端解析后先消除传输误差（如 19.8Hz → 20.0Hz），
      *    后续比较与存储一律用表内标准值 */
     uint16_t rx_f0 = (uint16_t)((frame->payload[1] << 8) | frame->payload[0]);
     uint16_t rx_f1 = (uint16_t)((frame->payload[3] << 8) | frame->payload[2]);
-    uint16_t f0_hz = APP_FREQ_NOT_LOCKED;
-    uint16_t f1_hz = APP_FREQ_NOT_LOCKED;
+    uint16_t f0_dhz = APP_FREQ_NOT_LOCKED;
+    uint16_t f1_dhz = APP_FREQ_NOT_LOCKED;
 
-    if (!_normalize_freq(rx_f0, &f0_hz) || !_normalize_freq(rx_f1, &f1_hz))
+    if (!_normalize_freq(rx_f0, &f0_dhz) || !_normalize_freq(rx_f1, &f1_dhz))
     {
         return FRAME_HANDLER_ERR_PARAM;  /* 频点超出容差，不在频点表内 */
     }
@@ -946,10 +946,10 @@ static frame_handler_ret_t _handle_ask_freq_pair(const proto_frame_t *frame,
         }
 
         /* 被动监听方决选出频点后，期望与上级广播的频对一致。
-         * 比较用归一后的标准值：传输误差（如 1020Hz→1025Hz）已在入口消化。
+         * 比较用归一后的标准值：传输误差（如 19.8Hz→20.0Hz）已在入口消化。
          * 频对匹配本身就是寻址手段：握手帧是广播，只有频点对得上的节点才认领。*/
         const app_freq_pair_t *p_uplink = app_msg_freq_uplink();
-        if (p_uplink->f0_hz != f0_hz || p_uplink->f1_hz != f1_hz)
+        if (p_uplink->f0_dhz != f0_dhz || p_uplink->f1_dhz != f1_dhz)
         {
             return FRAME_HANDLER_ERR_PARAM;  /* 频点不匹配，非当前会话的帧 */
         }
@@ -997,7 +997,7 @@ static frame_handler_ret_t _handle_ask_freq_pair(const proto_frame_t *frame,
             /* peer 是下级 */
             if (!app_node_fsm_has_downlink())
                 return FRAME_HANDLER_ERR_ADDR_MISMATCH;
-            if (app_msg_freq_set_downlink(f0_hz, f1_hz) != 0)
+            if (app_msg_freq_set_downlink(f0_dhz, f1_dhz) != 0)
                 return FRAME_HANDLER_ERR_PARAM;
             bsw_node_id_set_downstream(peer_addr);
         }
@@ -1006,7 +1006,7 @@ static frame_handler_ret_t _handle_ask_freq_pair(const proto_frame_t *frame,
             /* peer 是上级 */
             if (!app_node_fsm_has_uplink())
                 return FRAME_HANDLER_ERR_ADDR_MISMATCH;
-            if (app_msg_freq_set_uplink(f0_hz, f1_hz) != 0)
+            if (app_msg_freq_set_uplink(f0_dhz, f1_dhz) != 0)
                 return FRAME_HANDLER_ERR_PARAM;
             bsw_node_id_set_upstream(peer_addr);
         }
@@ -1038,10 +1038,10 @@ static frame_handler_ret_t _handle_ask_freq_pair(const proto_frame_t *frame,
         p_reply->payload_len       = APP_FRAME_FREQ_PAIR_PAYLOAD_SIZE;
         /* 回传归一后的标准频对（小端）：传输误差已在入口消化，
          * 回标准值可避免把误差二次传播给扫频方 */
-        p_reply->payload[0] = (uint8_t)(f0_hz & 0xFFU);
-        p_reply->payload[1] = (uint8_t)(f0_hz >> 8);
-        p_reply->payload[2] = (uint8_t)(f1_hz & 0xFFU);
-        p_reply->payload[3] = (uint8_t)(f1_hz >> 8);
+        p_reply->payload[0] = (uint8_t)(f0_dhz & 0xFFU);
+        p_reply->payload[1] = (uint8_t)(f0_dhz >> 8);
+        p_reply->payload[2] = (uint8_t)(f1_dhz & 0xFFU);
+        p_reply->payload[3] = (uint8_t)(f1_dhz >> 8);
 
         *p_reply_count = 1;
     }
@@ -1107,7 +1107,7 @@ static frame_handler_ret_t _handle_alarm_frame(const proto_frame_t *frame,
  * @return 处理结果
  * 
  * @details
- * 载荷格式：1 字节打包双地址 (上报节点<<4)|其下级节点
+ * 载荷格式：2 字节 [上报节点(1)][其下级节点(1)]
  *
  * 主路径说明：ALARM 帧通常不经本函数——中继由跨侧透传分支逐跳转发
  * （fire-and-forget），井上由角色门禁交 app_remote_cmd_on_frame 回显。
@@ -1124,8 +1124,8 @@ static frame_handler_ret_t _handle_alarm_link_fail(const proto_frame_t *frame,
 
     if (frame->payload_len >= PROTO_ALARM_LINK_FAIL_PAYLOAD_SIZE)
     {
-        unsigned node_addr = (unsigned)((frame->payload[0] >> 4) & PROTO_ADDR_NIBBLE_MASK);
-        unsigned dn_addr   = (unsigned)(frame->payload[0] & PROTO_ADDR_NIBBLE_MASK);
+        unsigned node_addr = (unsigned)frame->payload[0];
+        unsigned dn_addr   = (unsigned)frame->payload[1];
         bsw_log("LINK_FAIL: between node %u and %u\r\n", node_addr, dn_addr);
     }
 
@@ -1140,7 +1140,7 @@ static frame_handler_ret_t _handle_alarm_link_fail(const proto_frame_t *frame,
  * @return 处理结果
  * 
  * @details
- * 载荷格式：1 字节打包双地址 (重建节点<<4)|其重建的下游节点
+ * 载荷格式：2 字节 [重建节点(1)][其重建的下游节点(1)]
  *
  * 主路径说明：中继在透传分支向上转发并清除本地故障缓存，井上经角色门禁
  * 交 app_remote_cmd_on_frame 回显。本实现为兜底：解析并记录日志。
@@ -1156,8 +1156,8 @@ static frame_handler_ret_t _handle_alarm_link_restore(const proto_frame_t *frame
 
     if (frame->payload_len >= PROTO_ALARM_LINK_RESTORE_PAYLOAD_SIZE)
     {
-        unsigned node_addr = (unsigned)((frame->payload[0] >> 4) & PROTO_ADDR_NIBBLE_MASK);
-        unsigned dn_addr   = (unsigned)(frame->payload[0] & PROTO_ADDR_NIBBLE_MASK);
+        unsigned node_addr = (unsigned)frame->payload[0];
+        unsigned dn_addr   = (unsigned)frame->payload[1];
         bsw_log("LINK_RESTORE: between node %u and %u\r\n", node_addr, dn_addr);
     }
 
@@ -1215,8 +1215,8 @@ static bool _is_forwardable_frame(const proto_frame_t *p_frame)
  * @param p_alarm 输出：帧对象
  * @param dst_addr 发送目标（直接上级）
  * @param src_addr 本机地址
- * @param node_addr 判死发起节点（载荷高 4 位）
- * @param down_addr 其坏死的直接下级（载荷低 4 位）
+ * @param node_addr 判死发起节点（载荷字节 0）
+ * @param down_addr 其坏死的直接下级（载荷字节 1）
  */
 static void _build_link_fail_alarm(proto_frame_t *p_alarm, uint8_t dst_addr,
                                    uint8_t src_addr, uint8_t node_addr,
@@ -1227,8 +1227,8 @@ static void _build_link_fail_alarm(proto_frame_t *p_alarm, uint8_t dst_addr,
     p_alarm->type_info.type = PROTO_TYPE_ALARM;
     p_alarm->type_info.msg_num = PROTO_ALARM_LINK_FAIL;
     p_alarm->payload_len = PROTO_ALARM_LINK_FAIL_PAYLOAD_SIZE;
-    p_alarm->payload[0] = (uint8_t)(((uint8_t)(node_addr << 4) & (uint8_t)0xF0u)
-                                    | (down_addr & PROTO_ADDR_NIBBLE_MASK));
+    p_alarm->payload[0] = node_addr;
+    p_alarm->payload[1] = down_addr;
 }
 
 /**

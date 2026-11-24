@@ -2,8 +2,8 @@
  * @file    bsw_bfsk_demod.h
  * @brief   BFSK 解调器 - BSW 层
  *
- * @note    与 bsw_ad9833（信号发生）配对，构成井下节点的双向通信：
- *              bsw_ad9833      ── 上行回发 / 自载波回显
+ * @note    与 bsw_dac_wave（信号发生）配对，构成井下节点的双向通信：
+ *              bsw_dac_wave      ── 上行回发 / 自载波回显
  *              bsw_bfsk_demod  ── 下行 ACK 接收 / 后续上行数据帧
  *
  * 解调链路（重构后）：
@@ -14,8 +14,8 @@
  *   5. 帧对象交给 app_frame_handler 处理业务（应用层职责）
  *
  * 频率对来源：
- *   - 从 s_ctx.cur_freq (app_node_fsm) 注入 f0_hz / f1_hz
- *   - 与 bsw_ad9833 已写入的 FREQ0 / FREQ1 对称
+ *   - 从 s_ctx.cur_freq (app_node_fsm) 注入 f0_dhz / f1_dhz（0.1Hz 单位）
+ *   - 与 bsw_dac_wave 已写入的 FREQ0 / FREQ1 对称
  *
  * @dependency  mcal_timer    (TIM1 输入捕获硬件抽象)
  *              bsw_proto     (bit 流 → 帧对象)
@@ -30,7 +30,7 @@
  *   uint8_t bits[BSW_BFSK_DEMOD_BIT_BUF_SIZE];
  *   uint16_t n = 0;
  *   bsw_bfsk_demod_drain_bits(0, bits, sizeof(bits), &n);
- *   if (n) proto_rx_feed_bits(0, bits, n);   // 帧收齐由 proto 用 TAIL 判定
+ *   if (n) proto_rx_feed_bits(0, bits, n);   // 帧收齐由 proto 按 TYPE_INFO 定长 + CRC 计数判定
  */
 
 #ifndef BSW_BFSK_DEMOD_H
@@ -74,10 +74,10 @@ bsw_bfsk_demod_ret_t bsw_bfsk_demod_init(void);
 
 /**
  * @brief   启动一次 BFSK 解调监听（上行/下行两套频对并行解调）
- * @param   f0_a_hz        频对 A 低频点（Hz，bit=0），未锁定传 0 表示禁用该侧
- * @param   f1_a_hz        频对 A 高频点（Hz，bit=1）
- * @param   f0_b_hz        频对 B 低频点（Hz，bit=0），未锁定传 0 表示禁用该侧
- * @param   f1_b_hz        频对 B 高频点（Hz，bit=1）
+ * @param   f0_a_dhz       频对 A 低频点（0.1Hz 单位，bit=0），未锁定传 0 表示禁用该侧
+ * @param   f1_a_dhz       频对 A 高频点（0.1Hz 单位，bit=1）
+ * @param   f0_b_dhz       频对 B 低频点（0.1Hz 单位，bit=0），未锁定传 0 表示禁用该侧
+ * @param   f1_b_dhz       频对 B 高频点（0.1Hz 单位，bit=1）
  * @param   bit_period_ms 每个 bit 持续时间（ms），协议层统一配置
  * @param   local_addr    本机地址（用于 ADDR 域早期过滤，物理层不使用）
  * @param   now_tick      当前系统时刻（ms），来自 xTaskGetTickCount()
@@ -94,10 +94,10 @@ bsw_bfsk_demod_ret_t bsw_bfsk_demod_init(void);
  *                          addr, xTaskGetTickCount());
  *          任一频对未锁定（f0/f1 == 0）即禁用该侧流水线，至少一侧锁定才有效。
  */
-bsw_bfsk_demod_ret_t bsw_bfsk_demod_start(uint16_t f0_a_hz,
-                                         uint16_t f1_a_hz,
-                                         uint16_t f0_b_hz,
-                                         uint16_t f1_b_hz,
+bsw_bfsk_demod_ret_t bsw_bfsk_demod_start(uint16_t f0_a_dhz,
+                                         uint16_t f1_a_dhz,
+                                         uint16_t f0_b_dhz,
+                                         uint16_t f1_b_dhz,
                                          uint32_t bit_period_ms,
                                          uint8_t local_addr,
                                          uint32_t now_tick);
@@ -137,7 +137,7 @@ bsw_bfsk_demod_state_t bsw_bfsk_demod_get_state(void);
  *          BSW_BFSK_DEMOD_ERR_PARAM    入参 NULL / pipe_idx 越界
  *
  * @note    物理层只负责累加 bit 流；帧是否收齐由协议层 proto_rx_feed_bits 用
- *          HEAD/TAIL 判定。上层在解调 RUNNING 期间周期性 drain 并喂给 proto。
+ *          HEAD + TYPE_INFO 定长 + CRC 计数判定。上层在解调 RUNNING 期间周期性 drain 并喂给 proto。
  */
 bsw_bfsk_demod_ret_t bsw_bfsk_demod_drain_bits(uint8_t pipe_idx,
                                                uint8_t *bit_buf,

@@ -19,7 +19,7 @@
  *       | proto_frame_pack
  *   bsw_proto
  *       | bsw_bfsk_mod_send
- *   bsw_bfsk_mod -> AD9833
+ *   bsw_bfsk_mod -> DAC
  *
  * 用法：
  *   1. app_msg_send_init()      - 启动时调用一次

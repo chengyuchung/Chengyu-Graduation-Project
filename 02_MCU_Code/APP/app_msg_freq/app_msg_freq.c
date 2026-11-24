@@ -3,7 +3,7 @@
  * @brief   消息频率管理模块实现
  * 
  * @details
- * 负责管理 19 个通信频点的静态数据，并提供频率验证和转换工具。
+ * 负责管理通信频点表（由 app_msg_freq.h 宏生成），并提供频率验证和转换工具。
  */
 
 #include "app_msg_freq.h"
@@ -12,18 +12,15 @@
 #include "bsw_node_id.h"   /* 邻居地址随频对一起落盘/恢复 */
 
 /* ============================================================================ */
-/* 静态数据 - 19 个频点表                                                        */
+/* 频点表 - 由 app_msg_freq.h 宏（START/STEP/COUNT）在 init 时生成               */
 /* ============================================================================ */
 
 /**
- * @brief 通信频点静态表
- * @details 19 个频点：125, 175, 225, ..., 1025 Hz
- * @rationale: 使用静态表避免运行时计算，提升查表性能
+ * @brief 通信频点表
+ * @details 等差数列 START + i*STEP（0.1Hz 单位），共 COUNT 个；改宏即改表，无需手维护字面量。
+ *          在 app_msg_freq_init() 中填充，供 get_array() 返回。
  */
-static const uint16_t s_freq_table[APP_MSG_FREQ_COUNT] = {
-    125,  175,  225,  275,  325,  375,  425,  475,  525,  575,
-    625,  675,  725,  775,  825,  875,  925,  975,  1025
-};
+static uint16_t s_freq_table[APP_MSG_FREQ_COUNT];
 
 /* ============================================================================ */
 /* 公开 API 实现                                                                 */
@@ -48,20 +45,20 @@ uint16_t app_msg_freq_from_index(uint8_t index)
     {
         return 0;
     }
-    
-    return s_freq_table[index];
+
+    return (uint16_t)(APP_MSG_FREQ_START + (uint32_t)index * APP_MSG_FREQ_STEP);
 }
 
-uint8_t app_msg_freq_to_index(uint16_t f_hz)
+uint8_t app_msg_freq_to_index(uint16_t f_dhz)
 {
     /* 下界检查：频率不能低于 (起始频点 - 容差) */
-    if (f_hz < (uint16_t)(APP_MSG_FREQ_START - APP_MSG_FREQ_TOLERANCE))
+    if (f_dhz < (uint16_t)(APP_MSG_FREQ_START - APP_MSG_FREQ_TOLERANCE))
     {
         return APP_MSG_FREQ_INVALID_INDEX;
     }
 
     /* 计算相对起始频点的偏移 */
-    int32_t delta = (int32_t)f_hz - (int32_t)APP_MSG_FREQ_START;
+    int32_t delta = (int32_t)f_dhz - (int32_t)APP_MSG_FREQ_START;
     if (delta < 0)
     {
         delta = 0;
@@ -92,9 +89,9 @@ uint8_t app_msg_freq_to_index(uint16_t f_hz)
     return (uint8_t)idx;
 }
 
-bool app_msg_freq_is_valid(uint16_t f_hz)
+bool app_msg_freq_is_valid(uint16_t f_dhz)
 {
-    return (app_msg_freq_to_index(f_hz) != APP_MSG_FREQ_INVALID_INDEX);
+    return (app_msg_freq_to_index(f_dhz) != APP_MSG_FREQ_INVALID_INDEX);
 }
 
 /* ============================================================================ */
@@ -106,8 +103,8 @@ bool app_msg_freq_is_valid(uint16_t f_hz)
  * @details 初始化为无效状态（APP_FREQ_NOT_LOCKED）
  */
 static app_freq_pair_t s_uplink_freq = {
-    .f0_hz = APP_FREQ_NOT_LOCKED,
-    .f1_hz = APP_FREQ_NOT_LOCKED,
+    .f0_dhz = APP_FREQ_NOT_LOCKED,
+    .f1_dhz = APP_FREQ_NOT_LOCKED,
 };
 
 /**
@@ -115,8 +112,8 @@ static app_freq_pair_t s_uplink_freq = {
  * @details 初始化为无效状态（APP_FREQ_NOT_LOCKED）
  */
 static app_freq_pair_t s_downlink_freq = {
-    .f0_hz = APP_FREQ_NOT_LOCKED,
-    .f1_hz = APP_FREQ_NOT_LOCKED,
+    .f0_dhz = APP_FREQ_NOT_LOCKED,
+    .f1_dhz = APP_FREQ_NOT_LOCKED,
 };
 
 /**
@@ -132,6 +129,12 @@ static app_freq_dir_t s_tx_dir = APP_FREQ_DIR_UPLINK;
 
 void app_msg_freq_init(void)
 {
+    /* 由宏生成频点表（等差数列，0.1Hz 单位），改 START/STEP/COUNT 即自动更新 */
+    for (uint16_t i = 0; i < APP_MSG_FREQ_COUNT; ++i)
+    {
+        s_freq_table[i] = (uint16_t)(APP_MSG_FREQ_START + i * APP_MSG_FREQ_STEP);
+    }
+
     bsw_freq_storage_init();
 
     uint16_t uf0 = APP_FREQ_NOT_LOCKED;
@@ -143,30 +146,30 @@ void app_msg_freq_init(void)
     uint8_t  local_addr = BSW_NODE_ID_INVALID;   /* 本机地址不在此恢复，仅承接输出 */
     (void)bsw_freq_storage_load_all(&uf0, &uf1, &df0, &df1, &up_addr, &dn_addr, &local_addr);
 
-    /* load_all 内部只做范围校验（100~2000Hz），这里再做精确表内校验，防 Flash 垃圾数据 */
+    /* load_all 内部只做粗范围校验，这里再做精确表内校验，防 Flash 垃圾数据 */
     /* 频对的两个频点都必须在表内才认为有效，否则整对作废 */
     bool uplink_locked = (app_msg_freq_is_valid(uf0) && app_msg_freq_is_valid(uf1));
     if (uplink_locked)
     {
-        s_uplink_freq.f0_hz = uf0;
-        s_uplink_freq.f1_hz = uf1;
+        s_uplink_freq.f0_dhz = uf0;
+        s_uplink_freq.f1_dhz = uf1;
     }
     else
     {
-        s_uplink_freq.f0_hz = APP_FREQ_NOT_LOCKED;
-        s_uplink_freq.f1_hz = APP_FREQ_NOT_LOCKED;
+        s_uplink_freq.f0_dhz = APP_FREQ_NOT_LOCKED;
+        s_uplink_freq.f1_dhz = APP_FREQ_NOT_LOCKED;
     }
 
     bool downlink_locked = (app_msg_freq_is_valid(df0) && app_msg_freq_is_valid(df1));
     if (downlink_locked)
     {
-        s_downlink_freq.f0_hz = df0;
-        s_downlink_freq.f1_hz = df1;
+        s_downlink_freq.f0_dhz = df0;
+        s_downlink_freq.f1_dhz = df1;
     }
     else
     {
-        s_downlink_freq.f0_hz = APP_FREQ_NOT_LOCKED;
-        s_downlink_freq.f1_hz = APP_FREQ_NOT_LOCKED;
+        s_downlink_freq.f0_dhz = APP_FREQ_NOT_LOCKED;
+        s_downlink_freq.f1_dhz = APP_FREQ_NOT_LOCKED;
     }
 
     /* 邻居地址与频对成对恢复：只在对应频对有效时才认这个地址。
@@ -236,10 +239,10 @@ int32_t app_msg_freq_persist(void)
      * - 下次上电时，完整的一侧会恢复，不完整的一侧则等待重新建链
      * - 这样可以避免"一侧损坏导致整个配置丢失"的问题
      */
-    uint16_t save_uf0 = uplink_complete ? s_uplink_freq.f0_hz : APP_FREQ_NOT_LOCKED;
-    uint16_t save_uf1 = uplink_complete ? s_uplink_freq.f1_hz : APP_FREQ_NOT_LOCKED;
-    uint16_t save_df0 = downlink_complete ? s_downlink_freq.f0_hz : APP_FREQ_NOT_LOCKED;
-    uint16_t save_df1 = downlink_complete ? s_downlink_freq.f1_hz : APP_FREQ_NOT_LOCKED;
+    uint16_t save_uf0 = uplink_complete ? s_uplink_freq.f0_dhz : APP_FREQ_NOT_LOCKED;
+    uint16_t save_uf1 = uplink_complete ? s_uplink_freq.f1_dhz : APP_FREQ_NOT_LOCKED;
+    uint16_t save_df0 = downlink_complete ? s_downlink_freq.f0_dhz : APP_FREQ_NOT_LOCKED;
+    uint16_t save_df1 = downlink_complete ? s_downlink_freq.f1_dhz : APP_FREQ_NOT_LOCKED;
     uint8_t  save_up_addr = uplink_complete ? bsw_node_id_get_upstream() : BSW_NODE_ADDR_UNKNOWN;
     uint8_t  save_dn_addr = downlink_complete ? bsw_node_id_get_downstream() : BSW_NODE_ADDR_UNKNOWN;
     
@@ -261,48 +264,48 @@ int32_t app_msg_freq_persist(void)
 /* 上行频对管理接口                                                              */
 /* ============================================================================ */
 
-int32_t app_msg_freq_set_uplink(uint16_t f0_hz, uint16_t f1_hz)
+int32_t app_msg_freq_set_uplink(uint16_t f0_dhz, uint16_t f1_dhz)
 {
     /* 校验两个频率都在有效频点表内 */
-    if (!app_msg_freq_is_valid(f0_hz) || !app_msg_freq_is_valid(f1_hz))
+    if (!app_msg_freq_is_valid(f0_dhz) || !app_msg_freq_is_valid(f1_dhz))
     {
         return -1;
     }
 
-    s_uplink_freq.f0_hz = f0_hz;
-    s_uplink_freq.f1_hz = f1_hz;
+    s_uplink_freq.f0_dhz = f0_dhz;
+    s_uplink_freq.f1_dhz = f1_dhz;
 
     return 0;
 }
 
 void app_msg_freq_clear_uplink(void)
 {
-    s_uplink_freq.f0_hz = APP_FREQ_NOT_LOCKED;
-    s_uplink_freq.f1_hz = APP_FREQ_NOT_LOCKED;
+    s_uplink_freq.f0_dhz = APP_FREQ_NOT_LOCKED;
+    s_uplink_freq.f1_dhz = APP_FREQ_NOT_LOCKED;
 }
 
 /* ============================================================================ */
 /* 下行频对管理接口                                                              */
 /* ============================================================================ */
 
-int32_t app_msg_freq_set_downlink(uint16_t f0_hz, uint16_t f1_hz)
+int32_t app_msg_freq_set_downlink(uint16_t f0_dhz, uint16_t f1_dhz)
 {
     /* 校验两个频率都在有效范围内 */
-    if (!app_msg_freq_is_valid(f0_hz) || !app_msg_freq_is_valid(f1_hz))
+    if (!app_msg_freq_is_valid(f0_dhz) || !app_msg_freq_is_valid(f1_dhz))
     {
         return -1;
     }
 
-    s_downlink_freq.f0_hz = f0_hz;
-    s_downlink_freq.f1_hz = f1_hz;
+    s_downlink_freq.f0_dhz = f0_dhz;
+    s_downlink_freq.f1_dhz = f1_dhz;
 
     return 0;
 }
 
 void app_msg_freq_clear_downlink(void)
 {
-    s_downlink_freq.f0_hz = APP_FREQ_NOT_LOCKED;
-    s_downlink_freq.f1_hz = APP_FREQ_NOT_LOCKED;
+    s_downlink_freq.f0_dhz = APP_FREQ_NOT_LOCKED;
+    s_downlink_freq.f1_dhz = APP_FREQ_NOT_LOCKED;
 }
 
 /* ============================================================================ */
@@ -332,8 +335,8 @@ bool app_msg_freq_is_locked(const app_freq_pair_t *p_pair)
         return false;
     }
 
-    return (p_pair->f0_hz != APP_FREQ_NOT_LOCKED)
-           && (p_pair->f1_hz != APP_FREQ_NOT_LOCKED);
+    return (p_pair->f0_dhz != APP_FREQ_NOT_LOCKED)
+           && (p_pair->f1_dhz != APP_FREQ_NOT_LOCKED);
 }
 
 /* ============================================================================ */

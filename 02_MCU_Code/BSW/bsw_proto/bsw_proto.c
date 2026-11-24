@@ -8,11 +8,11 @@
  *   - CRC-16/CCITT-FALSE：poly=0x1021, init=0xFFFF, refin/refout=false, xorout=0x0000
  *     按位计算，0 ROM 开销。
  *   - 转义：仅对 PAYLOAD 和 CRC16 字段做 0xFE / 01/02/03 替换；
- *     HEAD/ADDR/TYPE_INFO/SEQ/LEN/TAIL 直接原样写入。
- *   - pack 顺序：HEAD → ADDR → TYPE_INFO → LEN → 转义 PAYLOAD
- *                → 转义 CRC16(低字节先) → TAIL
- *   - unpack：校验 HEAD → 读固定 3 字节 → 解转义 PAYLOAD+CRC16（按 LEN 切分）
- *             → 计算 CRC16 校验 → 校验 TAIL
+ *     HEAD/DST/SRC/TYPE_INFO 直接原样写入。
+ *   - pack 顺序：HEAD → DST → SRC → TYPE_INFO → 转义 PAYLOAD → 转义 CRC16(低字节先)
+ *     （无 LEN、无 TAIL；PAYLOAD 字节数由 TYPE_INFO 查表定长）
+ *   - unpack：校验 HEAD → 读 DST/SRC/TYPE_INFO → 查表得定长 → 按计数解转义
+ *             PAYLOAD+CRC16 → 计算 CRC16 校验（CRC 收满即整帧结束）
  *
  * @dependency  bsw_proto.h, bsw_node_id.h
  */
@@ -29,7 +29,7 @@
  *  0x03 → 0xFE
  */
 #define PROTO_ESC_MARK_HEAD  0x01u
-#define PROTO_ESC_MARK_TAIL  0x02u
+#define PROTO_ESC_MARK_ZERO  0x02u
 #define PROTO_ESC_MARK_ESC   0x03u
 
 /* ========== CRC-16/CCITT-FALSE（按位计算版）========== */
@@ -54,25 +54,8 @@ uint16_t proto_crc_calc(const uint8_t *data, uint32_t len)
     return crc;
 }
 
-/* ========== 地址 / TYPE_INFO 编码 ========== */
-
-uint8_t proto_addr_pack(const proto_addr_t *a)
-{
-    if (a == NULL) {
-        return 0;
-    }
-    return (uint8_t)(((a->dst & PROTO_ADDR_NIBBLE_MASK) << 4)
-                    | (a->src & PROTO_ADDR_NIBBLE_MASK));
-}
-
-void proto_addr_unpack(uint8_t packed, proto_addr_t *a)
-{
-    if (a == NULL) {
-        return;
-    }
-    a->dst = (uint8_t)((packed >> 4) & PROTO_ADDR_NIBBLE_MASK);
-    a->src = (uint8_t)(packed & PROTO_ADDR_NIBBLE_MASK);
-}
+/* ========== TYPE_INFO 编码 ========== */
+/* DST/SRC 各占 1 字节（8 bit 字段），线缆上直接按字节读写，不再 nibble 打包。 */
 
 uint8_t proto_type_info_pack(const proto_type_info_t *t)
 {
@@ -80,7 +63,7 @@ uint8_t proto_type_info_pack(const proto_type_info_t *t)
         return 0;
     }
     return (uint8_t)(((uint8_t)t->type << 4)
-                    | (t->msg_num & PROTO_ADDR_NIBBLE_MASK));
+                    | (t->msg_num & PROTO_MSG_NUM_MASK));
 }
 
 void proto_type_info_unpack(uint8_t packed, proto_type_info_t *t)
@@ -88,8 +71,101 @@ void proto_type_info_unpack(uint8_t packed, proto_type_info_t *t)
     if (t == NULL) {
         return;
     }
-    t->type    = (proto_type_t)((packed >> 4) & PROTO_ADDR_NIBBLE_MASK);
-    t->msg_num = (uint8_t)(packed & PROTO_ADDR_NIBBLE_MASK);
+    t->type    = (proto_type_t)((packed >> 4) & PROTO_MSG_NUM_MASK);
+    t->msg_num = (uint8_t)(packed & PROTO_MSG_NUM_MASK);
+}
+
+/* ========== TYPE_INFO → PAYLOAD 定长查表 ========== */
+/*
+ * 删除 LEN 字段后，PAYLOAD 字节数的唯一来源。显式枚举每个合法 (TYPE,MSG_NUM)，
+ * 长度全部引用 bsw_proto.h 的 *_PAYLOAD_SIZE 宏（单一事实源）；废弃/未知 ID 拒收。
+ * 接收状态机 / unpack / validate / pack 共用此表，确保帧边界一致。
+ */
+proto_err_t proto_payload_len_lookup(uint8_t type_info, uint8_t *p_len)
+{
+    proto_type_info_t t;
+    uint8_t len;
+
+    if (p_len == NULL) {
+        return PROTO_ERR_BUF_TOO_SMALL;
+    }
+    proto_type_info_unpack(type_info, &t);
+
+    switch (t.type) {
+        case PROTO_TYPE_QUERY:
+            switch (t.msg_num) {
+                case PROTO_QUERY_TEMP_PRESS:
+                case PROTO_QUERY_BATTERY:
+                case PROTO_QUERY_FREQ:
+                case PROTO_QUERY_HEARTBEAT:
+                    len = PROTO_CMD_PAYLOAD_SIZE;
+                    break;
+                default:
+                    return PROTO_ERR_UNKNOWN_MSG;
+            }
+            break;
+
+        case PROTO_TYPE_CONTROL:
+            switch (t.msg_num) {
+                case PROTO_CONTROL_SCAN:
+                    len = PROTO_CONTROL_SCAN_PAYLOAD_SIZE;
+                    break;
+                default:
+                    return PROTO_ERR_UNKNOWN_MSG;
+            }
+            break;
+
+        case PROTO_TYPE_ASK:
+            switch (t.msg_num) {
+                case PROTO_ASK_FREQ_PAIR:
+                    len = PROTO_ASK_FREQ_PAIR_PAYLOAD_SIZE;
+                    break;
+                default:
+                    return PROTO_ERR_UNKNOWN_MSG;
+            }
+            break;
+
+        case PROTO_TYPE_RESPOND:
+            switch (t.msg_num) {
+                case PROTO_RESPOND_TEMP_PRESS:
+                    len = PROTO_RESPOND_TEMP_PRESS_PAYLOAD_SIZE;
+                    break;
+                case PROTO_RESPOND_BATTERY:
+                    len = PROTO_RESPOND_BATTERY_PAYLOAD_SIZE;
+                    break;
+                case PROTO_RESPOND_FREQ:
+                    len = PROTO_RESPOND_FREQ_PAYLOAD_SIZE;
+                    break;
+                case PROTO_RESPOND_HEARTBEAT:
+                    len = PROTO_RESPOND_HEARTBEAT_PAYLOAD_SIZE;
+                    break;
+                case PROTO_RESPOND_HEARTBEAT_ALIVE:
+                    len = PROTO_RESPOND_HEARTBEAT_ALIVE_PAYLOAD_SIZE;
+                    break;
+                default:
+                    return PROTO_ERR_UNKNOWN_MSG;
+            }
+            break;
+
+        case PROTO_TYPE_ALARM:
+            switch (t.msg_num) {
+                case PROTO_ALARM_LINK_FAIL:
+                    len = PROTO_ALARM_LINK_FAIL_PAYLOAD_SIZE;
+                    break;
+                case PROTO_ALARM_LINK_RESTORE:
+                    len = PROTO_ALARM_LINK_RESTORE_PAYLOAD_SIZE;
+                    break;
+                default:
+                    return PROTO_ERR_UNKNOWN_MSG;
+            }
+            break;
+
+        default:
+            return PROTO_ERR_UNKNOWN_TYPE;
+    }
+
+    *p_len = len;
+    return PROTO_ERR_OK;
 }
 
 /* ========== 转义（内部）========== */
@@ -107,9 +183,9 @@ static uint32_t proto_escape_byte(uint8_t in, uint8_t *out)
             out[0] = PROTO_ESC;
             out[1] = PROTO_ESC_MARK_HEAD;
             return 2u;
-        case PROTO_TAIL:                                    /* 0x00 */
+        case 0x00u:                                         /* 0x00（数据字节，仍转义）*/
             out[0] = PROTO_ESC;
-            out[1] = PROTO_ESC_MARK_TAIL;
+            out[1] = PROTO_ESC_MARK_ZERO;
             return 2u;
         case PROTO_ESC:                                     /* 0xFE */
             out[0] = PROTO_ESC;
@@ -129,7 +205,7 @@ static proto_err_t proto_unescape_byte(uint8_t marker, uint8_t *out)
 {
     switch (marker) {
         case PROTO_ESC_MARK_HEAD: *out = PROTO_HEAD; return PROTO_ERR_OK;
-        case PROTO_ESC_MARK_TAIL: *out = PROTO_TAIL; return PROTO_ERR_OK;
+        case PROTO_ESC_MARK_ZERO: *out = 0x00u;      return PROTO_ERR_OK;
         case PROTO_ESC_MARK_ESC:  *out = PROTO_ESC;  return PROTO_ERR_OK;
         default:                        return PROTO_ERR_BAD_ESCAPE;
     }
@@ -152,12 +228,23 @@ proto_err_t proto_frame_pack(uint8_t *buf, uint32_t buf_size,
         return PROTO_ERR_PAYLOAD_TOO_LONG;
     }
 
-    /* 计算 CRC16（基于"原始未转义"字节，ADDR 起算，含 SEQ/LEN/PAYLOAD）*/
+    /* TYPE_INFO 定长查表：payload_len 必须与查表一致（无 LEN 字段，接收端靠此定长）*/
+    uint8_t type_info_b = proto_type_info_pack(&frame->type_info);
+    uint8_t need_len    = 0u;
+    proto_err_t le = proto_payload_len_lookup(type_info_b, &need_len);
+    if (le != PROTO_ERR_OK) {
+        return le;
+    }
+    if (frame->payload_len != need_len) {
+        return PROTO_ERR_LEN_MISMATCH;
+    }
+
+    /* 计算 CRC16（基于"原始未转义"字节：DST + SRC + TYPE_INFO + PAYLOAD）*/
     uint8_t crc_buf[PROTO_FRAME_MAX];
     uint32_t crc_len = 0u;
-    crc_buf[crc_len++] = proto_addr_pack(&frame->addr);
-    crc_buf[crc_len++] = proto_type_info_pack(&frame->type_info);
-    crc_buf[crc_len++] = frame->payload_len;
+    crc_buf[crc_len++] = frame->addr.dst;
+    crc_buf[crc_len++] = frame->addr.src;
+    crc_buf[crc_len++] = type_info_b;
     for (uint8_t i = 0; i < frame->payload_len; ++i) {
         crc_buf[crc_len++] = frame->payload[i];
     }
@@ -170,17 +257,14 @@ proto_err_t proto_frame_pack(uint8_t *buf, uint32_t buf_size,
     if (idx >= buf_size) { return PROTO_ERR_BUF_TOO_SMALL; }
     buf[idx++] = PROTO_HEAD;
 
-    /* ADDR */
-    if (idx >= buf_size) { return PROTO_ERR_BUF_TOO_SMALL; }
-    buf[idx++] = proto_addr_pack(&frame->addr);
+    /* DST / SRC（各 1 字节，8 bit 字段，不转义）*/
+    if (idx + 2u > buf_size) { return PROTO_ERR_BUF_TOO_SMALL; }
+    buf[idx++] = frame->addr.dst;
+    buf[idx++] = frame->addr.src;
 
-    /* TYPE_INFO */
+    /* TYPE_INFO（不转义）*/
     if (idx >= buf_size) { return PROTO_ERR_BUF_TOO_SMALL; }
-    buf[idx++] = proto_type_info_pack(&frame->type_info);
-
-    /* LEN（原始 PAYLOAD 字节数，不含转义）*/
-    if (idx >= buf_size) { return PROTO_ERR_BUF_TOO_SMALL; }
-    buf[idx++] = frame->payload_len;
+    buf[idx++] = type_info_b;
 
     /* PAYLOAD（转义后）*/
     for (uint8_t i = 0; i < frame->payload_len; ++i) {
@@ -195,10 +279,6 @@ proto_err_t proto_frame_pack(uint8_t *buf, uint32_t buf_size,
     idx += proto_escape_byte(crc_l, &buf[idx]);
     if (idx + PROTO_CRC16_SIZE > buf_size) { return PROTO_ERR_BUF_TOO_SMALL; }
     idx += proto_escape_byte(crc_h, &buf[idx]);
-
-    /* TAIL */
-    if (idx >= buf_size) { return PROTO_ERR_BUF_TOO_SMALL; }
-    buf[idx++] = PROTO_TAIL;
 
     *out_len = idx;
     return PROTO_ERR_OK;
@@ -228,46 +308,43 @@ proto_err_t proto_frame_unpack(const uint8_t *buf, uint32_t buf_len,
     }
     idx++;
 
-    /* ADDR / TYPE_INFO / LEN（这 3 字节不转义，连续读 3 字节）*/
+    /* DST / SRC / TYPE_INFO（这 3 字节不转义，连续读 3 字节）*/
     if (idx + 3u > buf_len) {
         return PROTO_ERR_LEN_MISMATCH;
     }
-    uint8_t addr_b       = buf[idx++];
-    uint8_t type_info_b  = buf[idx++];
-    uint8_t len_b        = buf[idx++];
+    uint8_t dst_b       = buf[idx++];
+    uint8_t src_b       = buf[idx++];
+    uint8_t type_info_b = buf[idx++];
 
-    proto_addr_unpack(addr_b, &frame->addr);
+    frame->addr.dst = dst_b;
+    frame->addr.src = src_b;
     proto_type_info_unpack(type_info_b, &frame->type_info);
-    uint8_t need_len   = len_b;
 
-    /* TYPE 合法性校验 */
-    if (!PROTO_TYPE_IS_VALID(frame->type_info.type)) {
-        return PROTO_ERR_UNKNOWN_TYPE;
-    }
-    if (!PROTO_MSG_NUM_IN_RANGE(frame->type_info.msg_num)) {
-        return PROTO_ERR_UNKNOWN_MSG;
+    /* 地址合法性校验 */
+    if (!PROTO_ADDR_IS_VALID(dst_b) || !PROTO_ADDR_IS_VALID(src_b)) {
+        return PROTO_ERR_ADDR_OUT_OF_RANGE;
     }
 
-    /* 扫描到 TAIL，确定 PAYLOAD+CRC16 字段范围 */
-    uint32_t scan = idx;
-    while (scan < buf_len && buf[scan] != PROTO_TAIL) {
-        scan++;
+    /* TYPE_INFO 定长查表（替代 LEN）：同时校验 TYPE/MSG_NUM 合法性 */
+    uint8_t need_len = 0u;
+    proto_err_t le = proto_payload_len_lookup(type_info_b, &need_len);
+    if (le != PROTO_ERR_OK) {
+        return le;
     }
-    if (scan >= buf_len) {
-        return PROTO_ERR_BAD_TAIL;   /* 找不到 TAIL */
-    }
-    uint32_t esc_field_end = scan;   /* [idx, esc_field_end) = PAYLOAD+CRC16 转义后区间 */
 
-    /* 解转义 PAYLOAD（先填 need_len 字节）和 CRC16（再读 2 字节）*/
+    /* 按计数解转义：先填 need_len 个 PAYLOAD，再填 2 字节 CRC16（无 TAIL 定界）*/
     uint32_t payload_filled = 0u;
     uint8_t  crc_decoded[2]  = { 0u, 0u };
     uint32_t crc_filled      = 0u;
     uint32_t s               = idx;
 
-    while (s < esc_field_end) {
+    while (payload_filled < need_len || crc_filled < PROTO_CRC16_SIZE) {
         uint8_t decoded;
+        if (s >= buf_len) {
+            return PROTO_ERR_LEN_MISMATCH;   /* 字节不足，凑不齐定长 PAYLOAD+CRC */
+        }
         if (buf[s] == PROTO_ESC) {
-            if (s + 1u >= esc_field_end) {
+            if (s + 1u >= buf_len) {
                 return PROTO_ERR_BAD_ESCAPE;
             }
             proto_err_t e = proto_unescape_byte(buf[s + 1u], &decoded);
@@ -281,18 +358,9 @@ proto_err_t proto_frame_unpack(const uint8_t *buf, uint32_t buf_len,
 
         if (payload_filled < need_len) {
             frame->payload[payload_filled++] = decoded;
-        } else if (crc_filled < PROTO_CRC16_SIZE) {
-            crc_decoded[crc_filled++] = decoded;
         } else {
-            return PROTO_ERR_PAYLOAD_TOO_LONG;
+            crc_decoded[crc_filled++] = decoded;
         }
-    }
-
-    if (payload_filled != need_len) {
-        return PROTO_ERR_LEN_MISMATCH;
-    }
-    if (crc_filled != PROTO_CRC16_SIZE) {
-        return PROTO_ERR_LEN_MISMATCH;
     }
     frame->payload_len = (uint8_t)payload_filled;
 
@@ -300,12 +368,12 @@ proto_err_t proto_frame_unpack(const uint8_t *buf, uint32_t buf_len,
     uint16_t received_crc = (uint16_t)((uint16_t)crc_decoded[0]
                                       | ((uint16_t)crc_decoded[1] << 8));
 
-    /* 重新构造 CRC 覆盖的"原始字节"序列：ADDR + TYPE_INFO + SEQ + LEN + PAYLOAD */
+    /* 重新构造 CRC 覆盖的"原始字节"序列：DST + SRC + TYPE_INFO + PAYLOAD */
     uint8_t crc_buf[PROTO_FRAME_MAX];
     uint32_t crc_len = 0u;
-    crc_buf[crc_len++] = addr_b;
+    crc_buf[crc_len++] = dst_b;
+    crc_buf[crc_len++] = src_b;
     crc_buf[crc_len++] = type_info_b;
-    crc_buf[crc_len++] = len_b;
     for (uint32_t i = 0; i < payload_filled; ++i) {
         crc_buf[crc_len++] = frame->payload[i];
     }
@@ -313,11 +381,6 @@ proto_err_t proto_frame_unpack(const uint8_t *buf, uint32_t buf_len,
 
     if (computed_crc != received_crc) {
         return PROTO_ERR_BAD_CRC;
-    }
-
-    /* TAIL 校验（scan 已经在前面确认是 TAIL 了，这里再次显式）*/
-    if (buf[scan] != PROTO_TAIL) {
-        return PROTO_ERR_BAD_TAIL;
     }
 
     return PROTO_ERR_OK;
@@ -336,20 +399,17 @@ proto_err_t proto_frame_validate(const uint8_t *buf, uint32_t buf_len)
     if (buf[0] != PROTO_HEAD) {
         return PROTO_ERR_BAD_HEAD;
     }
-    if (buf[buf_len - 1u] != PROTO_TAIL) {
-        return PROTO_ERR_BAD_TAIL;
+
+    /* DST=buf[1], SRC=buf[2], TYPE_INFO=buf[3]（均不转义）*/
+    if (!PROTO_ADDR_IS_VALID(buf[1]) || !PROTO_ADDR_IS_VALID(buf[2])) {
+        return PROTO_ERR_ADDR_OUT_OF_RANGE;
     }
 
-    /* TYPE_INFO 大类合法性（buf[2]）*/
-    uint8_t type_nibble = (uint8_t)((buf[2] >> 4) & PROTO_ADDR_NIBBLE_MASK);
-    if (!PROTO_TYPE_IS_VALID((proto_type_t)type_nibble)) {
-        return PROTO_ERR_UNKNOWN_TYPE;
-    }
-
-    /* LEN 范围（buf[3]）*/
-    uint8_t len = buf[3];
-    if (len > PROTO_PAYLOAD_MAX) {
-        return PROTO_ERR_PAYLOAD_TOO_LONG;
+    /* TYPE_INFO 定长查表：校验 TYPE/MSG_NUM 合法性（替代旧 TYPE/LEN 检查）*/
+    uint8_t need_len = 0u;
+    proto_err_t e = proto_payload_len_lookup(buf[3], &need_len);
+    if (e != PROTO_ERR_OK) {
+        return e;
     }
 
     /* 注意：完整 CRC 校验交给 proto_frame_unpack */
@@ -368,12 +428,11 @@ proto_err_t proto_frame_validate(const uint8_t *buf, uint32_t buf_len)
  */
 typedef enum {
     RX_PHASE_SEEK_HEAD = 0,   /* 逐 bit 搜 0xFF（连续 8 个 1）*/
-    RX_PHASE_ADDR,            /* 1 字节 ADDR：高 4 位 DST 早期过滤 */
-    RX_PHASE_TYPE_INFO,       /* 1 字节 TYPE_INFO：TYPE/MSG_NUM 早期过滤 */
-    RX_PHASE_LEN,             /* 1 字节 LEN：载荷长度上限过滤 */
+    RX_PHASE_DST,             /* 1 字节 DST：早期过滤（本机/广播）*/
+    RX_PHASE_SRC,             /* 1 字节 SRC：地址合法性过滤 */
+    RX_PHASE_TYPE_INFO,       /* 1 字节 TYPE_INFO：查表定长 + TYPE/MSG_NUM 过滤 */
     RX_PHASE_PAYLOAD,         /* need_len 字节 PAYLOAD（转义展开）*/
-    RX_PHASE_CRC,             /* 2 字节 CRC16（转义展开，低字节先）*/
-    RX_PHASE_TAIL,            /* 1 字节 TAIL（裸 0x00）*/
+    RX_PHASE_CRC,             /* 2 字节 CRC16（转义展开，低字节先）；收满即整帧结束 */
 } rx_phase_t;
 
 /**
@@ -389,16 +448,16 @@ typedef struct {
     uint8_t  head_ones;           /* SEEK_HEAD 阶段连续 1 的计数 */
 
     /* 字段处理状态 */
-    uint8_t  need_len;            /* LEN 声明的原始 PAYLOAD 字节数 */
+    uint8_t  need_len;            /* TYPE_INFO 查表得到的原始 PAYLOAD 字节数 */
     uint8_t  payload_filled;      /* 已解出的 PAYLOAD 字节数 */
     uint8_t  crc_filled;          /* 已解出的 CRC 字节数 */
     uint8_t  crc_decoded[2];      /* 收到的 CRC16（低字节先）*/
     uint8_t  esc_pending;         /* 转义：上一字节是 ESC，等待 marker */
 
-    /* 原始头部字节（CRC 覆盖 ADDR + TYPE_INFO + LEN + PAYLOAD）*/
-    uint8_t  addr_byte;
+    /* 原始头部字节（CRC 覆盖 DST + SRC + TYPE_INFO + PAYLOAD）*/
+    uint8_t  dst_byte;
+    uint8_t  src_byte;
     uint8_t  type_byte;
-    uint8_t  len_byte;
 
     proto_frame_t frame;          /* 解析结果 */
     proto_err_t last_error;       /* 最后一次错误码 */
@@ -474,8 +533,11 @@ static void _rx_accum_bit(proto_rx_ctx_t *p, uint8_t bit)
     p->bit_cnt++;
 }
 
+/* 前向声明：_rx_feed_escaped_byte 在 CRC 收满时直接调用整帧收尾（无 TAIL 阶段）*/
+static void _rx_finish_and_check_crc(proto_rx_ctx_t *p);
+
 /**
- * @brief   把去转义后的原始字节归入 PAYLOAD 或 CRC（按 LEN 精确推进）
+ * @brief   把去转义后的原始字节归入 PAYLOAD 或 CRC（按 TYPE_INFO 定长精确推进）
  * @param   decoded  原始未转义字节
  */
 static void _rx_put_decoded_byte(proto_rx_ctx_t *p, uint8_t decoded)
@@ -488,14 +550,14 @@ static void _rx_put_decoded_byte(proto_rx_ctx_t *p, uint8_t decoded)
         p->crc_decoded[p->crc_filled++] = decoded;
         return;
     }
-    /* 超出 LEN + CRC16 预期长度：噪声/位错导致 → 弃帧 */
+    /* 超出定长 PAYLOAD + CRC16 预期长度：噪声/位错导致 → 弃帧 */
     _rx_seek_head(p, PROTO_ERR_PAYLOAD_TOO_LONG);
 }
 
 /**
  * @brief   对 PAYLOAD/CRC 字段中的"线缆字节"做去转义并推进字段阶段
  * @param   byte  刚凑齐的线缆字节（可能为 ESC 或 ESC 后的 marker）
- * @note    只有 PAYLOAD/CRC16 转义；HEAD/ADDR/TYPE_INFO/LEN/TAIL 原样，不经本函数。
+ * @note    只有 PAYLOAD/CRC16 转义；HEAD/DST/SRC/TYPE_INFO 原样，不经本函数。
  */
 static void _rx_feed_escaped_byte(proto_rx_ctx_t *p, uint8_t byte)
 {
@@ -516,14 +578,14 @@ static void _rx_feed_escaped_byte(proto_rx_ctx_t *p, uint8_t byte)
         _rx_put_decoded_byte(p, byte);
     }
 
-    /* 推进字段阶段：PAYLOAD 填满 need_len → CRC；CRC 2 字节填满 → TAIL */
+    /* 推进字段阶段：PAYLOAD 填满 need_len → CRC；CRC 2 字节填满 → 整帧结束校验 CRC */
     if ((p->phase == RX_PHASE_PAYLOAD)
         && (p->payload_filled >= p->need_len)) {
         p->phase = RX_PHASE_CRC;
     }
     if ((p->phase == RX_PHASE_CRC)
         && (p->crc_filled >= PROTO_CRC16_SIZE)) {
-        p->phase = RX_PHASE_TAIL;
+        _rx_finish_and_check_crc(p);   /* 无 TAIL：CRC 收满即整帧结束 */
     }
 }
 
@@ -545,12 +607,12 @@ static void _rx_feed_escaped_bit(proto_rx_ctx_t *p, uint8_t bit)
  */
 static void _rx_finish_and_check_crc(proto_rx_ctx_t *p)
 {
-    /* CRC 覆盖 ADDR + TYPE_INFO + LEN + PAYLOAD（原始未转义字节）*/
+    /* CRC 覆盖 DST + SRC + TYPE_INFO + PAYLOAD（原始未转义字节）*/
     uint8_t crc_buf[PROTO_FRAME_MAX];
     uint32_t crc_len = 0u;
-    crc_buf[crc_len++] = p->addr_byte;
+    crc_buf[crc_len++] = p->dst_byte;
+    crc_buf[crc_len++] = p->src_byte;
     crc_buf[crc_len++] = p->type_byte;
-    crc_buf[crc_len++] = p->len_byte;
     for (uint8_t i = 0; i < p->payload_filled; ++i) {
         crc_buf[crc_len++] = p->frame.payload[i];
     }
@@ -560,6 +622,10 @@ static void _rx_finish_and_check_crc(proto_rx_ctx_t *p)
                                   | ((uint16_t)p->crc_decoded[1] << 8));
 
     if (computed == received) {
+        /* 回填头部字段到帧对象（DST/SRC/TYPE_INFO 此前仅存于 ctx 供 CRC 计算）*/
+        p->frame.addr.dst = p->dst_byte;
+        p->frame.addr.src = p->src_byte;
+        proto_type_info_unpack(p->type_byte, &p->frame.type_info);
         p->frame.payload_len = p->payload_filled;
         _rx_clear_accum(p);
         _rx_clear_frame(p);
@@ -575,9 +641,9 @@ proto_err_t proto_rx_init(uint8_t channel, uint8_t local_addr)
 {
     proto_rx_ctx_t *p = &s_rx_ctx[channel];
 
-    /* 为什么不对 local_addr 做 & PROTO_ADDR_NIBBLE_MASK 截断：
-     * 地址未烧写时 bsw_node_id_get() 返回 BSW_NODE_ADDR_UNKNOWN(0xFF)，截断后
-     * 正好等于广播地址 0xF，会让本机把所有广播帧当成“发给我的单播”收下，同时
+    /* 为什么不对 local_addr 做截断：
+     * 地址未烧写时 bsw_node_id_get() 返回 BSW_NODE_ADDR_UNKNOWN(0xFF)，若截断到
+     * 4 位正好等于广播地址 0xF，会让本机把所有广播帧当成“发给我的单播”收下，同时
      * 收不到任何真正的单播帧。保留原值：0xFF 与任何合法地址都不相等，等价于
      * “一帧都不收”，故障可见。*/
     memset(p, 0, sizeof(*p));
@@ -600,9 +666,9 @@ proto_err_t proto_rx_take_failed_src(uint8_t channel, uint8_t *p_src)
         return PROTO_ERR_LEN_MISMATCH;  /* 状态不对 */
     }
 
-    /* addr_byte 在 CRC 失败后未被清除，取低 4 位 SRC（尽力而为：
+    /* src_byte 在 CRC 失败后未被清除（尽力而为：
      * 帧本身 CRC 失败，SRC 字段也可能被噪声打坏） */
-    *p_src = (uint8_t)(p->addr_byte & PROTO_ADDR_NIBBLE_MASK);
+    *p_src = p->src_byte;
 
     /* 复位状态，准备接收下一帧 */
     p->state = PROTO_RX_IDLE;
@@ -642,28 +708,41 @@ void proto_rx_feed_bit(uint8_t channel, uint8_t bit)
         /* 逐 bit 搜 8 个连续 1（帧头 0xFF），遇到 0 打断连续计数 */
         if (bit != 0u) {
             if (++p->head_ones >= 8u) {
-                /* 帧头锁定，字节边界确定；起始新帧，进入 ADDR 字段 */
+                /* 帧头锁定，字节边界确定；起始新帧，进入 DST 字段 */
                 _rx_clear_accum(p);
                 _rx_clear_frame(p);
-                p->phase = RX_PHASE_ADDR;
+                p->phase = RX_PHASE_DST;
             }
         } else {
             p->head_ones = 0u;
         }
         break;
 
-    case RX_PHASE_ADDR:
+    case RX_PHASE_DST:
         _rx_accum_bit(p, bit);
         if (p->bit_cnt == 8u) {
             uint8_t byte = p->bit_accum;
-            uint8_t dst  = (uint8_t)(byte >> 4);
-            bool accept = (dst == p->local_addr)
-                       || (dst == BSW_NODE_ADDR_BROADCAST);
+            bool accept = (byte == p->local_addr)
+                       || (byte == BSW_NODE_ADDR_BROADCAST);
             if (!accept) {
                 _rx_seek_head(p, PROTO_ERR_OK);  /* 他人帧，静默弃帧继续搜头 */
                 break;
             }
-            p->addr_byte = byte;
+            p->dst_byte = byte;
+            _rx_clear_accum(p);
+            p->phase = RX_PHASE_SRC;
+        }
+        break;
+
+    case RX_PHASE_SRC:
+        _rx_accum_bit(p, bit);
+        if (p->bit_cnt == 8u) {
+            uint8_t byte = p->bit_accum;
+            if (!PROTO_ADDR_IS_VALID(byte)) {
+                _rx_seek_head(p, PROTO_ERR_ADDR_OUT_OF_RANGE);
+                break;
+            }
+            p->src_byte = byte;
             _rx_clear_accum(p);
             p->phase = RX_PHASE_TYPE_INFO;
         }
@@ -673,48 +752,25 @@ void proto_rx_feed_bit(uint8_t channel, uint8_t bit)
         _rx_accum_bit(p, bit);
         if (p->bit_cnt == 8u) {
             uint8_t byte = p->bit_accum;
-            uint8_t type = (uint8_t)(byte >> 4);
-            if (!PROTO_TYPE_IS_VALID((proto_type_t)type)) {
-                _rx_seek_head(p, PROTO_ERR_UNKNOWN_TYPE);
+            uint8_t need = 0u;
+            proto_err_t e = proto_payload_len_lookup(byte, &need);
+            if (e != PROTO_ERR_OK) {
+                _rx_seek_head(p, e);   /* 未知 TYPE/MSG_NUM 或废弃 ID，弃帧 */
                 break;
             }
-            p->type_byte = byte;
-            _rx_clear_accum(p);
-            p->phase = RX_PHASE_LEN;
-        }
-        break;
-
-    case RX_PHASE_LEN:
-        _rx_accum_bit(p, bit);
-        if (p->bit_cnt == 8u) {
-            uint8_t byte = p->bit_accum;
-            if (byte > PROTO_PAYLOAD_MAX) {
-                _rx_seek_head(p, PROTO_ERR_PAYLOAD_TOO_LONG);
-                break;
-            }
-            p->len_byte       = byte;
-            p->need_len       = byte;
+            p->type_byte      = byte;
+            p->need_len       = need;
             p->payload_filled = 0u;
             p->crc_filled     = 0u;
             _rx_clear_accum(p);
-            p->phase = RX_PHASE_PAYLOAD;
+            /* 定长查表保证 need>=1；need==0 时直接进 CRC（防御） */
+            p->phase = (need == 0u) ? RX_PHASE_CRC : RX_PHASE_PAYLOAD;
         }
         break;
 
     case RX_PHASE_PAYLOAD:
     case RX_PHASE_CRC:
         _rx_feed_escaped_bit(p, bit);
-        break;
-
-    case RX_PHASE_TAIL:
-        _rx_accum_bit(p, bit);
-        if (p->bit_cnt == 8u) {
-            if (p->bit_accum != PROTO_TAIL) {
-                _rx_seek_head(p, PROTO_ERR_BAD_TAIL);
-                break;
-            }
-            _rx_finish_and_check_crc(p);
-        }
         break;
 
     default:

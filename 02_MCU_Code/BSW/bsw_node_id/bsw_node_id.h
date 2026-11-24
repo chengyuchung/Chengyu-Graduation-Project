@@ -9,7 +9,8 @@
  *   1111         广播地址（用于握手阶段，目的地址未知时）
  *
  * 应答槽时序（用户描述协议）：
- *   槽间距 = 200 ms    →  本节点槽起点 = my_id × 200
+ *   槽间距 = 5 × 比特周期（mcal_syscfg 推导，当前 2000 ms）
+ *   本节点槽起点 = my_id × 槽间距
  *
  * 本机地址：默认取 LOCAL_ADDRESS，上电时优先从 Flash 恢复（串口 id 命令设置）。
  */
@@ -19,6 +20,7 @@
 
 #include <stdint.h>
 #include <stdbool.h>
+#include "mcal_syscfg.h"   /* 比特周期（应答槽间距推导基准） */
 
 #ifdef __cplusplus
 extern "C" {
@@ -59,8 +61,8 @@ extern "C" {
 
 /* ========== 应答槽时序常量 ========== */
 
-/** 槽间距：本节点槽起点 = my_id × BSW_NODE_REPLY_STEP_MS (单位 ms) */
-#define BSW_NODE_REPLY_STEP_MS   200u
+/** 槽间距（ms）= 5×比特周期（当前 2000ms）：本节点槽起点 = my_id × BSW_NODE_REPLY_STEP_MS */
+#define BSW_NODE_REPLY_STEP_MS   (5U * MCAL_SYS_CFG_BIT_PERIOD_MS)
 
 /* ========== API ========== */
 

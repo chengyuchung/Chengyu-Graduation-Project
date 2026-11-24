@@ -139,8 +139,8 @@ void app_link_notify_downstream_relinked(void);
 
 /**
  * @brief 缓存下游故障对（自检发现或从告警中学习）
- * @param node_addr 检测到故障的节点地址（告警载荷高 4 位）
- * @param down_addr 其失效的直接下级地址（低 4 位）
+ * @param node_addr 检测到故障的节点地址（告警载荷字节 0）
+ * @param down_addr 其失效的直接下级地址（告警载荷字节 1）
  */
 void app_link_fault_cache_set(uint8_t node_addr, uint8_t down_addr);
 
