@@ -108,8 +108,8 @@ typedef struct {
 // 使用 app_scan.h 中的常量：
 //   SWEEP_SESSION_TIMEOUT_MS  ((COUNT×DWELL_BITS+1)×BIT = 3800)  扫频会话超时
 //   SCAN_FREQ_DURATION_MS     (SWEEP_DWELL_MS = 400)  单个频点发送时长（扫频驻留）
-//   SCAN_WAIT_1010_TIMEOUT_MS (宏推导 ≈93s)          小循环等 1010 窗口（总控超时）
-//   SCAN_TX_ASK_FREQ_PAIR_DONE_MAX_MS (150×BIT = 30000) 等 ASK_FREQ_PAIR 发完的兜底
+//   SCAN_WAIT_1010_TIMEOUT_MS (宏推导 = 52500ms)      小循环等 1010 窗口（总控超时）
+//   SCAN_TX_ASK_FREQ_PAIR_DONE_MAX_MS (= SCAN_HANDSHAKE_FRAME_MS = 13000) 等 ASK_FREQ_PAIR 发完的兜底
 
 #define ADC_CHECK_PERIOD_MS         (APP_MSG_FREQ_BIT_PERIOD_MS)    // ADC 检查周期（ms）= 1 个比特周期
 
@@ -168,14 +168,14 @@ typedef enum {
 #define APP_BFSK_BIT_PERIOD_MS   (APP_MSG_FREQ_BIT_PERIOD_MS)
 
 // 握手（原 PRE_LINKED）时序参数已随主状态折叠下沉到 app_scan_listen.h：
-//   LISTEN_QUIET_OBSERVE_MAX_MS(100×BIT = 20000) / LISTEN_REPLY_1010_MS(25×BIT = 5000)
-//   LISTEN_HANDSHAKE_TOTAL_TIMEOUT_MS(350×BIT = 70000)
+//   LISTEN_QUIET_OBSERVE_MAX_MS(49×STEP+10×BIT = 16700) / LISTEN_REPLY_1010_MS(= SCAN_1010_WAVE_MS = 4000)
+//   LISTEN_HANDSHAKE_TOTAL_TIMEOUT_MS(= SCAN_HANDSHAKE_TOTAL_TIMEOUT_MS = 30000)
 //   LISTEN_RESEND_1010_MAX_RETRY(1)
-//   LISTEN_SEND_FREQ_PAIR_TX_DONE_MAX_MS(150×BIT = 30000)
+//   LISTEN_SEND_FREQ_PAIR_TX_DONE_MAX_MS(= SCAN_HANDSHAKE_FRAME_MS = 13000)
 
 // LISTEN_SEND_FREQ_PAIR_TX_DONE_MAX_MS 的推导（定义见 app_scan_listen.h）：
-//   FREQ_PAIR 回复帧无转义 11 字节 = 88bit × 200ms = 17600ms，最坏转义 17 字节
-//   = 136bit × 200ms = 27200ms，加预热/冷却余量取整 150bit = 30000ms。
+//   取握手帧线缆时长 SCAN_HANDSHAKE_FRAME_MS：去载荷后名义 6 字节 = 48bit，
+//   CRC 两字节都转义时最坏 8 字节 = 64bit × 200ms = 12800ms，向上取整整秒 = 13000ms。
 //   为什么需要兜底：调制器状态机靠 bsw_bfsk_mod_run() 推进，若周期任务尚未接线，
 //   get_state() 永远不会回到 IDLE，没兜底就会把握手卡死在这里。
 

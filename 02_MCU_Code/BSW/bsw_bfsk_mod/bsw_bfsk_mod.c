@@ -54,11 +54,12 @@
 #define BSW_BFSK_MOD_PA_COOLDOWN_MS  (10U)
 
 /**
- * 发前监听窗口填满所需时长（ms）= 1 个比特周期（当前 200ms）
- * @details ADC 采样率 1000Hz、分析窗口 200 点 = 200ms（随扫频范围推导）；
- *          开启 ADC 后必须等新鲜采样填满窗口，否则测到的是陈旧数据
+ * 发前监听窗口填满所需时长（ms）= 能量窗长（当前 100ms）
+ * @details ADC 采样率 1000Hz、能量窗 100 点 = 100ms（随扫频步进推导）；
+ *          开启 ADC 后必须等新鲜采样填满窗口，否则测到的是陈旧数据。
+ *          与比特周期解耦（与 calc_rms_sq 能量窗一致）。
  */
-#define BSW_BFSK_MOD_LISTEN_FILL_MS  (MCAL_SYS_CFG_BIT_PERIOD_MS)
+#define BSW_BFSK_MOD_LISTEN_FILL_MS  (MCAL_SYS_CFG_ENERGY_WINDOW_MS)
 
 /* ========== 内部状态 ========== */
 

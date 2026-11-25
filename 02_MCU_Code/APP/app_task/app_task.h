@@ -57,7 +57,7 @@ extern "C" {
 #endif
 
 /** 任务栈大小（字节）。噪声底调试监测（命令 n）调用 bsw_adc_ringbuf_calc_rms_sq()，
- *  其栈上快照约 800B（400 点 × uint16，随扫频推导），1536B 留足余量。 */
+ *  其栈上快照约 200B（100 点 × uint16，能量窗），1536B 留足余量。 */
 #ifndef APP_TASK_CMD_STACK_BYTES
 #define APP_TASK_CMD_STACK_BYTES    1536U
 #endif
@@ -97,7 +97,7 @@ extern "C" {
 #endif
 
 /** 任务栈大小（字节）。调制器发前监听调用 bsw_adc_ringbuf_calc_rms_sq()，
- *  其栈上快照约 800B（400 点 × uint16，随扫频推导），1536B 留足余量。 */
+ *  其栈上快照约 200B（100 点 × uint16，能量窗），1536B 留足余量。 */
 #ifndef APP_TASK_TX_STACK_BYTES
 #define APP_TASK_TX_STACK_BYTES     1536U
 #endif

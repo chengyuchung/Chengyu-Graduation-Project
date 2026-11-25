@@ -423,11 +423,12 @@ proto_err_t proto_frame_validate(const uint8_t *buf, uint32_t buf_len)
  *
  * @details
  *   异步 BFSK 没有字节对齐信号，demod 从任意 bit 开始输出，因此不能先把 bit 硬
- *   凑成字节再搜 0xFF（错位时永远搜不到）。必须逐 bit 搜索 8 个连续 1，锁定
- *   帧头的那一刻字节边界才确定，此后每个字段按 MSB first 逐 bit 累积。
+ *   凑成字节再搜 0xFF（错位时永远搜不到）。必须逐 bit 搜索帧头 0xFF：在"≥8 个
+ *   连续 1 之后的首个 0"处锁定字节边界（DST 值域 0..0x7F，MSB 恒 0，该 0 即 DST
+ *   第 1 位），帧头前噪声 1 不影响对齐；此后每个字段按 MSB first 逐 bit 累积。
  */
 typedef enum {
-    RX_PHASE_SEEK_HEAD = 0,   /* 逐 bit 搜 0xFF（连续 8 个 1）*/
+    RX_PHASE_SEEK_HEAD = 0,   /* 逐 bit 搜 0xFF：≥8 连 1 后的首个 0 处锁定 */
     RX_PHASE_DST,             /* 1 字节 DST：早期过滤（本机/广播）*/
     RX_PHASE_SRC,             /* 1 字节 SRC：地址合法性过滤 */
     RX_PHASE_TYPE_INFO,       /* 1 字节 TYPE_INFO：查表定长 + TYPE/MSG_NUM 过滤 */
@@ -641,11 +642,12 @@ proto_err_t proto_rx_init(uint8_t channel, uint8_t local_addr)
 {
     proto_rx_ctx_t *p = &s_rx_ctx[channel];
 
-    /* 为什么不对 local_addr 做截断：
-     * 地址未烧写时 bsw_node_id_get() 返回 BSW_NODE_ADDR_UNKNOWN(0xFF)，若截断到
-     * 4 位正好等于广播地址 0xF，会让本机把所有广播帧当成“发给我的单播”收下，同时
-     * 收不到任何真正的单播帧。保留原值：0xFF 与任何合法地址都不相等，等价于
-     * “一帧都不收”，故障可见。*/
+    /* 为什么不对 local_addr 做掩码/截断：
+     * 地址未烧写时 bsw_node_id_get() 返回 BSW_NODE_ADDR_UNKNOWN(0xFF)。
+     * 0xFF 与任何合法地址（单播 0..49 / 广播 0x7F）都不相等，等价于
+     * “一帧都不收”，故障可见。若截断到更窄位宽可能撞上合法地址
+     * （旧 4 位方案下 0xFF 截断成 0xF 恰等于广播），会让本机把广播帧
+     * 误当成“发给我的单播”收下。保留原值。*/
     memset(p, 0, sizeof(*p));
     p->state      = PROTO_RX_IDLE;
     p->phase      = RX_PHASE_SEEK_HEAD;
@@ -705,15 +707,25 @@ void proto_rx_feed_bit(uint8_t channel, uint8_t bit)
 
     switch (p->phase) {
     case RX_PHASE_SEEK_HEAD:
-        /* 逐 bit 搜 8 个连续 1（帧头 0xFF），遇到 0 打断连续计数 */
+        /* 搜帧头 0xFF（8 个连续 1），在"1-run 结束的 0"处锁定字节边界。
+         * 同步边界不变量：DST 值域 0..0x7F（单播 0..49 / 广播 0x7F，均 < 0x80），
+         * MSB-first 首位恒为 0，故帧头 1-run 必在 DST 第 1 位（0）处终止。
+         * 取 run 的最后 8 个 1 为 HEAD，并把该终止 0 作为 DST 第 1 位喂入累加器。
+         * 这样帧头前任意噪声 1 只会
+         * 延长 run，不会造成字节错位（修复"数到 8 连 1 即提前锁定"在帧头含
+         * 前导噪声 1 时错位 1 bit、整帧静默丢弃的同步边界缺陷）。*/
         if (bit != 0u) {
-            if (++p->head_ones >= 8u) {
+            if (p->head_ones < 8u) {
+                p->head_ones++;
+            }
+        } else {
+            if (p->head_ones >= 8u) {
                 /* 帧头锁定，字节边界确定；起始新帧，进入 DST 字段 */
                 _rx_clear_accum(p);
                 _rx_clear_frame(p);
                 p->phase = RX_PHASE_DST;
+                _rx_accum_bit(p, 0u);   /* 终止 0 = DST MSB（恒 0），作为第 1 位 */
             }
-        } else {
             p->head_ones = 0u;
         }
         break;

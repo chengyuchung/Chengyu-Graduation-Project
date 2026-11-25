@@ -42,6 +42,8 @@ extern "C" {
 #include <stdbool.h>
 
 #include "app_msg_freq.h"   /* APP_MSG_FREQ_BIT_PERIOD_MS / APP_MSG_FREQ_STEP（时间宏推导基准） */
+#include "bsw_node_id.h"    /* BSW_NODE_ADDR_UNDERGROUND / BSW_NODE_REPLY_STEP_MS（静默观察上限推导） */
+#include "app_scan.h"       /* SCAN_1010_WAVE_MS / SWEEP_SESSION_TIMEOUT_MS（1010 波形时长共享推导） */
 
 /* 子状态定义与数据同处本模块，不再反向依赖 app_node_fsm.h（打破循环 include） */
 
@@ -49,30 +51,30 @@ extern "C" {
 /* 握手参数（原 app_node_fsm.h 的 PRE_* 宏，随子状态下沉到本模块）                 */
 /* ============================================================================ */
 
-#define LISTEN_QUIET_OBSERVE_MAX_MS   (100U * APP_MSG_FREQ_BIT_PERIOD_MS) /* 静默观察最大时长（ms）= 100×BIT，当前 20000ms */
-#define LISTEN_REPLY_1010_MS      (25U * APP_MSG_FREQ_BIT_PERIOD_MS) /* 回应发送时长（ms）= 25×BIT，当前 5000ms */
+#define LISTEN_QUIET_OBSERVE_MAX_MS   ((BSW_NODE_ADDR_UNDERGROUND * BSW_NODE_REPLY_STEP_MS) + (10U * APP_MSG_FREQ_BIT_PERIOD_MS)) /* 静默观察最大时长（ms）= 最大槽偏移(49×BSW_NODE_REPLY_STEP_MS=300ms) + 10×BIT 余量，当前 16700ms */
+#define LISTEN_REPLY_1010_MS      (SCAN_1010_WAVE_MS) /* 回应发送时长（ms）= 1010 波形持续时间 = 扫频会话向上取整整秒，当前 4000ms（与扫描方 SCAN_1010_TAIL_MS 同源） */
 
 /**
- * @brief 握手总控超时（ms）：每次发完 1010 波形起算的建链总预算 = 350×BIT（当前 70000ms）
- * @note  推导（与扫频方总窗口对齐）：本预算须与扫频方握手预算
- *        SCAN_HANDSHAKE_TOTAL_TIMEOUT_MS 同值（25 收尾 + 150 发 ASK + 175 收包
- *        = 350 bit），两侧均随扫频范围自动推导。
- *        到期未建链 → 回 QUIET_OBSERVE 重发 1010（走静默，与首次路径一致）；
- *        重发用尽（LISTEN_RESEND_1010_MAX_RETRY）→ _reset_to_sweep() 放弃。
+ * @brief 握手总控超时（ms）：每次发完 1010 波形起算的建链总预算 = SCAN_HANDSHAKE_TOTAL_TIMEOUT_MS（当前 30000ms）
+ * @note  推导（与扫频方总窗口对齐）：本预算直接取扫频方握手预算
+ *        SCAN_HANDSHAKE_TOTAL_TIMEOUT_MS（TAIL + 2×帧时长 = 4000 + 13000 + 13000），
+ *        两侧对称同值，均随扫频范围/比特周期自动推导。
+ *        到期未建链 → 直接重发 1010（跳过静默观察，发完重新起算本预算）；
+ *        重发用尽（LISTEN_RESEND_1010_MAX_RETRY，首次 + 1 重发 = 共 2 次尝试）→ _reset_to_sweep() 放弃。
  */
-#define LISTEN_HANDSHAKE_TOTAL_TIMEOUT_MS (350U * APP_MSG_FREQ_BIT_PERIOD_MS)
+#define LISTEN_HANDSHAKE_TOTAL_TIMEOUT_MS (SCAN_HANDSHAKE_TOTAL_TIMEOUT_MS)
 
 /** @brief 握手总控超时后重发 1010 的最大次数（1 次重发 + 首次 = 共 2 次 1010） */
 #define LISTEN_RESEND_1010_MAX_RETRY  (1U)
 
 /**
- * @brief 回传 FREQ_PAIR 后，等调制器回到 IDLE 的兜底时限（ms）= 150×BIT（当前 30000ms）
- * @details 握手帧无转义 11 字节 = 88bit × 200ms = 17600ms，最坏转义 17 字节 =
- *          136bit × 200ms = 27200ms，加预热/冷却余量取整 150bit。
+ * @brief 回传 FREQ_PAIR 后，等调制器回到 IDLE 的兜底时限（ms）= SCAN_HANDSHAKE_FRAME_MS（当前 13000ms）
+ * @details 取握手帧线缆时长 SCAN_HANDSHAKE_FRAME_MS（去载荷后名义 6 字节=48bit，
+ *          CRC 两字节都转义时最坏 8 字节=64bit，向上取整整秒）。
  *          为什么需要兜底：调制器状态机靠 bsw_bfsk_mod_run() 推进，若周期任务
  *          尚未接线，get_state() 永远不会回 IDLE，没兜底握手会卡死在这里。
  */
-#define LISTEN_SEND_FREQ_PAIR_TX_DONE_MAX_MS (150U * APP_MSG_FREQ_BIT_PERIOD_MS)
+#define LISTEN_SEND_FREQ_PAIR_TX_DONE_MAX_MS (SCAN_HANDSHAKE_FRAME_MS)
 
 /**
  * @brief NODE_SCAN_LISTEN 子阶段
@@ -153,7 +155,7 @@ listen_phase_t app_scan_listen_get_phase(void);
  */
 typedef enum {
     SCAN_LISTEN_EVENT_NONE = 0, /*!< 继续推进当前子阶段 */
-    SCAN_LISTEN_EVENT_LINKED,   /*!< 收到上级确认且频对匹配 → NODE_LINKED */
+    SCAN_LISTEN_EVENT_LINKED,   /*!< 收到上级确认帧（解调成功即频点正确）→ NODE_LINKED */
 } ScanListenEvent_t;
 
 /* 五个子阶段驱动函数（quiet_observe / self_reply / wait_ask_freq_pair / send_freq_pair）
@@ -175,7 +177,7 @@ typedef enum {
  *  SELF_REPLY        : 回发 1010 波形 LISTEN_REPLY_1010_MS 后启动解调器转
  *                      WAIT_ASK_FREQ_PAIR
  *  WAIT_ASK_FREQ_PAIR: 校验频对回复 FREQ_PAIR 发完后转 SEND_FREQ_PAIR；
- *                      总控超时（发完 1010 起 350×BIT）回静默重发 1010，用尽放弃
+ *                      总控超时（发完 1010 起 SCAN_HANDSHAKE_TOTAL_TIMEOUT_MS）直接重发 1010，用尽放弃
  *  SEND_FREQ_PAIR   : 等 FREQ_PAIR 发完（调制器回 IDLE）→ LINKED
  */
 ScanListenEvent_t app_scan_listen_run(uint32_t now_tick);

@@ -15,16 +15,16 @@
  *   [8-9]   : 下行 f0_dhz (uint16_t, 0.1Hz 单位, 小端序)
  *   [10-11] : 下行 f1_dhz (uint16_t, 0.1Hz 单位, 小端序)
  *   [12]    : 配置版本号（0 = 旧固件仅频点，1 = 含上下级地址，2 = 含本机地址，
- *             3 = 频点改 0.1Hz 单位，旧版 Hz 频点作废）
- *   [13]    : 上级节点地址（0x0~0xE 有效，其余按未知处理）
- *   [14]    : 下级节点地址（0x0~0xE 有效，其余按未知处理）
- *   [15]    : 本机地址（0x1~0xE 有效；0、0xF 及版本 <2 时判无效）
+ *             3 = 频点改 0.1Hz 单位，旧版 Hz 频点作废，4 = 地址扩位 8 位/50 节点）
+ *   [13]    : 上级节点地址（0x0~0x31 有效，其余按未知处理）
+ *   [14]    : 下级节点地址（0x0~0x31 有效，其余按未知处理）
+ *   [15]    : 本机地址（0x1~0x31 有效；0、>0x31 及版本 <4 时判无效）
  *
  * 为什么用版本号而不是升魔术字：
  *   旧固件把 [12-15] 整块写 0，魔术字仍是 "FRQQ"。若改魔术字，现场已保存的
- *   地址会整体校验失败、必须全部重新配置。用版本号则地址按各自引入版本
- *   恢复（邻居自版本 1、本机自版本 2）；但 V3 起频点单位改为 0.1Hz，
- *   旧版（Hz 单位）频点作废，需重新扫频建链。
+ *   频点会整体校验失败、必须全部重新扫频。用版本号则各类数据按各自门禁版本
+ *   独立恢复：频点自版本 3（0.1Hz 单位）保留；地址自版本 4（8 位扩位）恢复，
+ *   旧 4 位时代地址（版本 <4）作废重新握手学习。V3 起旧版（Hz 单位）频点作废。
  *
  * 为什么地址不能拿 0 当"未知"：
  *   BSW_NODE_ADDR_GROUND == 0x0 是合法地址（井上主机），且 Flash 擦除后是
@@ -62,7 +62,7 @@ void bsw_freq_storage_init(void);
  * @param downlink_f1_dhz  下行频点 1 (0.1Hz 单位)
  * @param upstream_addr   上级节点地址（未学到时传 BSW_NODE_ADDR_UNKNOWN）
  * @param downstream_addr 下级节点地址（未学到时传 BSW_NODE_ADDR_UNKNOWN）
- * @param local_addr      本机地址（1~14；传 BSW_NODE_ID_INVALID 表示不写本机地址）
+ * @param local_addr      本机地址（1~49；传 BSW_NODE_ID_INVALID 表示不写本机地址）
  * @return 0 成功，-1 失败
  *
  * 注意：
@@ -92,8 +92,8 @@ int32_t bsw_freq_storage_save_all(uint16_t uplink_f0_dhz,
  * @note   失败时频点输出 0、地址输出 BSW_NODE_ADDR_UNKNOWN、本机地址输出
  *         BSW_NODE_ID_INVALID，便于调用方统一判定"无效"而无需额外维护标志位
  * @note   频点与地址各自独立校验：V3 起旧版（Hz 单位，版本号 <3）频点作废
- *         输出 0；地址按各自引入版本恢复（邻居自版本 1、本机自版本 2），
- *         低于对应版本时分别退化为未知 / BSW_NODE_ID_INVALID
+ *         输出 0；地址自版本 4（8 位扩位）恢复，低于版本 4 的旧 4 位地址
+ *         分别退化为未知 / BSW_NODE_ID_INVALID，需重新握手学习
  */
 int32_t bsw_freq_storage_load_all(uint16_t *uplink_f0_dhz,
                                   uint16_t *uplink_f1_dhz,
@@ -115,7 +115,7 @@ int32_t bsw_freq_storage_clear(void);
 /**
  * @brief 独立保存本机地址到 Flash（不依赖频点是否锁定）
  *
- * @param local_addr 本机地址（1~14）
+ * @param local_addr 本机地址（1~49）
  * @return 0 成功，-1 失败
  *
  * @details
@@ -129,7 +129,7 @@ int32_t bsw_freq_storage_save_local_addr(uint8_t local_addr);
 /**
  * @brief 读取 Flash 中的本机地址
  *
- * @param[out] local_addr 本机地址（1~14）；无效时输出 BSW_NODE_ID_INVALID
+ * @param[out] local_addr 本机地址（1~49）；无效时输出 BSW_NODE_ID_INVALID
  * @return 0 成功，-1 失败（Flash 未初始化或数据损坏/未配置）
  */
 int32_t bsw_freq_storage_load_local_addr(uint8_t *local_addr);

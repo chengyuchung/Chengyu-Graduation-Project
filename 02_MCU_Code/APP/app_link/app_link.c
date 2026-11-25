@@ -47,12 +47,13 @@
 #define LINK_MOD_TX_DONE_MAX_MS    (650U * APP_BFSK_BIT_PERIOD_MS)
 
 /**
- * @brief 发命令前总线能量检测的采样窗口（ms）= BIT + 10ms 余量（当前 210ms）
- * @details 临时开 ADC 采样，等待超过一个完整分析窗口（200 点 × 1ms = 200ms）
+ * @brief 发命令前总线能量检测的采样窗口（ms）= 能量窗 + 10ms 余量（当前 110ms）
+ * @details 临时开 ADC 采样，等待超过一个完整能量窗（100 点 × 1ms = 100ms）
  *          后测量，确保窗口内全是真实采样（enable() 会先 memset 缓冲，
  *          窗口不足会混入残留 0 拉低能量，误判为静默）。
+ *          与比特周期解耦（与 calc_rms_sq 能量窗一致）。
  */
-#define APP_LINK_TX_GUARD_WINDOW_MS  (APP_BFSK_BIT_PERIOD_MS + 10U)
+#define APP_LINK_TX_GUARD_WINDOW_MS  (MCAL_SYS_CFG_ENERGY_WINDOW_MS + 10U)
 
 /* ========================================================================== */
 /* 心跳逐跳 alive 确认：帧时预算与超时                                            */
@@ -124,6 +125,7 @@ typedef struct {
     bool          downstream_alive_armed;    /* 逐跳存活定时器已武装：等待下游 ALIVE */
     uint32_t      downstream_alive_deadline; /* 逐跳存活定时器 deadline（ms） */
     bool          downstream_relinked;       /* SCAN 刚重建下行链路，作为链路恢复上报的触发源 */
+    bool          scan_gave_up;              /* SCAN 小循环用尽放弃，作为链路失败上报的触发源 */
 } link_ctx_t;
 
 static link_ctx_t s_ctx;
@@ -619,8 +621,8 @@ void app_link_enter(uint32_t now_tick)
         break;
     }
 
-    /* SCAN 刚重建下行链路：若该下游曾被本机报死，进 LINKED 即向上报
-     * ALARM_LINK_RESTORE（上游中继转发时同步清除各自故障缓存） */
+    /* SCAN 刚建链成功：每次扫频成功都向上报 ALARM_LINK_RESTORE[本机][下级]
+     * （上游中继转发时同步清除各自故障缓存）；若该下游曾被本机报死，顺带清缓存 */
     if (s_ctx.downstream_relinked)
     {
         s_ctx.downstream_relinked = false;
@@ -635,8 +637,19 @@ void app_link_enter(uint32_t now_tick)
                 && (fn == bsw_node_id_get()) && (fd == dn))
             {
                 app_link_fault_cache_clear_match(fn, fd);
-                (void)app_msg_send_report_downlink_restore(dn);
             }
+            (void)app_msg_send_report_downlink_restore(dn);
+        }
+    }
+
+    /* SCAN 小循环用尽放弃：向上报 ALARM_LINK_FAIL[本机][下级]（上游中继转发时学习故障缓存） */
+    if (s_ctx.scan_gave_up)
+    {
+        s_ctx.scan_gave_up = false;
+
+        if (app_node_fsm_is_relay() && bsw_node_id_has_downstream())
+        {
+            (void)app_msg_send_report_downlink_fail(bsw_node_id_get_downstream());
         }
     }
 
@@ -681,8 +694,8 @@ static uint8_t s_fault_cache_down  = 0U;
 void app_link_fault_cache_set(uint8_t node_addr, uint8_t down_addr)
 {
     s_fault_cache_valid = true;
-    s_fault_cache_node  = node_addr & BSW_NODE_ID_ADDR_MAX;
-    s_fault_cache_down  = down_addr & BSW_NODE_ID_ADDR_MAX;
+    s_fault_cache_node  = node_addr;
+    s_fault_cache_down  = down_addr;
 }
 
 bool app_link_fault_cache_get(uint8_t *p_node_addr, uint8_t *p_down_addr)
@@ -707,14 +720,14 @@ bool app_link_fault_cache_blocks(uint8_t target_addr)
 {
     /* 断链 (node, down) 位于本机下方：地址 >= down 的目标都不可达 */
     return s_fault_cache_valid
-        && ((target_addr & BSW_NODE_ID_ADDR_MAX) >= s_fault_cache_down);
+        && (target_addr >= s_fault_cache_down);
 }
 
 void app_link_fault_cache_clear_match(uint8_t node_addr, uint8_t down_addr)
 {
     if (s_fault_cache_valid
-        && (s_fault_cache_node == (node_addr & BSW_NODE_ID_ADDR_MAX))
-        && (s_fault_cache_down == (down_addr & BSW_NODE_ID_ADDR_MAX)))
+        && (s_fault_cache_node == node_addr)
+        && (s_fault_cache_down == down_addr))
     {
         s_fault_cache_valid = false;
     }
@@ -740,6 +753,12 @@ void app_link_notify_downstream_relinked(void)
 {
     /* SCAN 状态机握手成功时调用；由 app_link_enter() 消费并触发恢复上报 */
     s_ctx.downstream_relinked = true;
+}
+
+void app_link_notify_scan_gave_up(void)
+{
+    /* SCAN 小循环用尽放弃时调用；由 app_link_enter() 消费并触发失败上报 */
+    s_ctx.scan_gave_up = true;
 }
 
 /* ============================================================================ */

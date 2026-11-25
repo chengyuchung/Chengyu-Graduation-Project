@@ -14,8 +14,8 @@
  *      └──────┴──────┴──────┴────────────┴──────────────┴──────────┘
  *
  *      - HEAD       = 0xFF（固定，起始标记，不转义）
- *      - DST        = 目的地址（8 bit 字段，1 字节，不转义；值仍 0..15）
- *      - SRC        = 源地址  （8 bit 字段，1 字节，不转义；值仍 0..15）
+ *      - DST        = 目的地址（8 bit 字段，1 字节，不转义；单播 0..49 或广播 0x7F）
+ *      - SRC        = 源地址  （8 bit 字段，1 字节，不转义；单播 0..49）
  *      - TYPE_INFO  = TYPE(4 bit) << 4 | MSG_NUM(4 bit)（不转义）
  *      - PAYLOAD    = 载荷（按 §3 转义规则）；字节数由 TYPE_INFO 查表定长，
  *                     不再携带 LEN 字段
@@ -223,7 +223,7 @@ typedef enum
 {
     /* 询问子类型 (0x0 - 0x7)：已无，旧 HEARTBEAT(0x0) 已移除 */
     /* 应答子类型 (0x8 - 0xF)：旧 ALIVE(0x8)/ACK(0x9)/NACK(0xA) 已移除 */
-    PROTO_ASK_FREQ_PAIR    = 0xB,   /* 载荷 [f0_dhz(2)][f1_dhz(2)]（0.1Hz 单位）：频点确认应答（扫频建链） */
+    PROTO_ASK_FREQ_PAIR    = 0xB,   /* 无载荷：频点确认应答（扫频建链）。半周期法用扫频确认频点解调，解出合法帧即频点正确 */
 } proto_ask_msg_t;
 
 /**
@@ -255,7 +255,7 @@ typedef enum
     PROTO_ERR_BAD_ESCAPE        = 0x05,     /* 转义序列非法（ESC 后续字节不是 01/02/03）*/
     PROTO_ERR_UNKNOWN_TYPE      = 0x06,     /* TYPE 字段未知 */
     PROTO_ERR_UNKNOWN_MSG       = 0x07,     /* MSG_NUM 字段未知（TYPE 已知）*/
-    PROTO_ERR_ADDR_OUT_OF_RANGE = 0x08,     /* DST/SRC 字段 > 0x0F */
+    PROTO_ERR_ADDR_OUT_OF_RANGE = 0x08,     /* DST/SRC 字段超出合法值域（单播 0..49 / 广播 0x7F） */
     PROTO_ERR_PAYLOAD_TOO_LONG  = 0x09,     /* 载荷超过 PROTO_PAYLOAD_MAX 或解出的字节数超限 */
     PROTO_ERR_BUF_TOO_SMALL     = 0x0A,     /* 缓冲过小或入参 NULL */
     PROTO_ERR_TOO_SHORT         = 0x0B,     /* 整帧字节数 < PROTO_FRAME_MIN */
@@ -363,8 +363,8 @@ typedef struct
  * 端到端不丢失。命令 / 数据的语义由帧类型区分：QUERY/CONTROL = 命令，RESPOND = 数据回复。
  *
  * 布局约定（payload 首 1 字节）：
- *   - 命令帧（QUERY/CONTROL）：payload[0] = 真实目标节点，0..14，其后无业务数据
- *   - 响应帧（RESPOND）      ：payload[0] = 真实来源节点，0..14，其后跟业务数据
+ *   - 命令帧（QUERY/CONTROL）：payload[0] = 真实目标节点，0..49，其后无业务数据
+ *   - 响应帧（RESPOND）      ：payload[0] = 真实来源节点，0..49，其后跟业务数据
  *
  * 兼容性约定：
  *   - 仅 QUERY/CONTROL/RESPOND 业务帧携带端到端地址；ASK 帧不携带
@@ -392,8 +392,8 @@ typedef struct
 /** 控制帧 SCAN 载荷大小：端到端目标地址 [target(1)]（与命令帧一致） */
 #define PROTO_CONTROL_SCAN_PAYLOAD_SIZE       (PROTO_E2E_ADDR_SIZE)                                 /* 1 */
 
-/** 握手频对应答载荷大小：[f0_dhz(2)][f1_dhz(2)]（0.1Hz 单位） */
-#define PROTO_ASK_FREQ_PAIR_PAYLOAD_SIZE      (4u)
+/** 握手频对应答载荷大小：无载荷。半周期法用扫频确认频点解调，解出合法帧即频点正确，无需附带频对 */
+#define PROTO_ASK_FREQ_PAIR_PAYLOAD_SIZE      (0u)
 
 /** 链路故障告警载荷大小：2 字节 [node_addr(1)][downstream_addr(1)] */
 #define PROTO_ALARM_LINK_FAIL_PAYLOAD_SIZE    (2u)
@@ -410,8 +410,8 @@ typedef struct
  */
 typedef struct
 {
-    uint8_t dst;       /* 目的地址 0..15（见 bsw_node_id.h） */
-    uint8_t src;       /* 源地址   0..15 */
+    uint8_t dst;       /* 目的地址 单播 0..49 或广播 0x7F（见 bsw_node_id.h） */
+    uint8_t src;       /* 源地址   单播 0..49 */
 } proto_addr_t;
 
 /**
@@ -543,8 +543,8 @@ proto_err_t proto_payload_len_lookup(uint8_t type_info, uint8_t *p_len);
      (t) == PROTO_TYPE_ASK    || (t) == PROTO_TYPE_RESPOND || \
      (t) == PROTO_TYPE_ALARM)
 
-/** 判断某地址值是否合法（8 bit 字段，但编号表仍 0..15，见 bsw_node_id.h） */
-#define PROTO_ADDR_IS_VALID(a)  ((a) <= BSW_NODE_ID_ADDR_MAX)
+/** 判断某地址值是否合法（单播 0..ADDR_MAX 或广播 0x7F，见 bsw_node_id.h） */
+#define PROTO_ADDR_IS_VALID(a)  (((a) <= BSW_NODE_ID_ADDR_MAX) || ((a) == BSW_NODE_ADDR_BROADCAST))
 
 /** 按已知 TYPE 校验 MSG_NUM 是否在该 TYPE 的子表内（不做强类型检查，仅范围） */
 #define PROTO_MSG_NUM_IN_RANGE(m)  ((m) <= 0x0Fu)
@@ -578,7 +578,7 @@ typedef enum
  * 
  * @note    接收条件：
  *            1. 目的地址 == local_addr（单播）
- *            2. 目的地址 == 0xF（广播）且 上级或下级地址未知
+ *            2. 目的地址 == 0x7F（广播）且 上级或下级地址未知
  *          通过 bsw_node_id_set_upstream/downstream() 设置邻居地址后，
  *          当上下级地址都已知时，将拒绝接收广播帧，避免干扰其他链路。
  */
@@ -590,7 +590,8 @@ proto_err_t proto_rx_init(uint8_t channel, uint8_t local_addr);
  * @param   bit      单个 bit（0 或 1）
  *
  * @note    位级状态机（MSB first，与调制器发送一致）：
- *          - 逐 bit 搜索 8 个连续 1（0xFF 帧头），错位时自动重新搜索
+ *          - 搜帧头 0xFF：在"≥8 个连续 1 之后的首个 0"处锁定字节边界
+ *            （DST 值域 0..0x7F，MSB 恒 0，该 0 即 DST 第 1 位），帧头前噪声 1 不影响对齐
  *          - 帧头锁定后按 DST → SRC → TYPE_INFO → PAYLOAD → CRC16 依次累积
  *          - DST/SRC/TYPE_INFO 边收边早期过滤，不匹配即弃帧重新搜头
  *          - PAYLOAD 字节数由 TYPE_INFO 查表定长；PAYLOAD/CRC16 走转义（ESC + marker）

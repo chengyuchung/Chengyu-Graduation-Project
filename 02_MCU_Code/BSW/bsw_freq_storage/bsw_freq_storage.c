@@ -4,6 +4,8 @@
  *
  * V2 改动：存储结构从 8 字节扩展为 16 字节，同时保存上行 + 下行两对频点
  * V3 改动：频点单位由 Hz 改为 0.1Hz（deci-Hz），旧版 Hz 频点数据作废
+ * V4 改动：节点地址扩位 4→8 位（整链 50 节点，广播 0xF→0x7F），旧 4 位时代
+ *          地址作废需重新握手学习；频点仍 0.1Hz 单位，予以保留
  */
 
 #include "bsw_freq_storage.h"
@@ -28,14 +30,20 @@
 #define FREQ_MAGIC              0x46525151U
 
 /* 存储结构版本：0=旧固件仅频点；1=含上下级地址；2=含本机地址；
- * 3=频点改 0.1Hz 单位（旧版 Hz 频点作废，需重新扫频建链） */
-#define FREQ_CONFIG_VERSION     3u
+ * 3=频点改 0.1Hz 单位（旧版 Hz 频点作废，需重新扫频建链）；
+ * 4=节点地址扩位 4→8 位（整链 50 节点），旧 4 位时代地址作废需重新学习 */
+#define FREQ_CONFIG_VERSION     4u
 
-/* 邻居地址自该版本起有效（版本 1 引入，早于当前版本） */
-#define FREQ_NEIGHBOR_ADDR_VERSION  1u
+/* 频点单位（0.1Hz）自该版本起有效。与 FREQ_CONFIG_VERSION 解耦：
+ * V4 仅扩地址位宽、不改频点单位，故频点门禁仍用 V3，保留 v3 起落盘的频点。 */
+#define FREQ_UNIT_VERSION         3u
 
-/* 本机地址自该版本起有效（版本 2 引入，早于当前版本） */
-#define FREQ_LOCAL_ADDR_VERSION     2u
+/* 邻居地址自该版本起有效。V4 地址扩位后旧 4 位拓扑地址（如旧底节 0xE）
+ * 含义已变，统一作废重新经握手学习，故门禁升到 4。 */
+#define FREQ_NEIGHBOR_ADDR_VERSION  4u
+
+/* 本机地址自该版本起有效。同邻居：V4 扩位后旧地址作废，门禁升到 4。 */
+#define FREQ_LOCAL_ADDR_VERSION     4u
 
 /* 存储结构（16 字节，8 字节对齐） */
 typedef struct {
@@ -122,9 +130,9 @@ static int32_t _write_doubleword(uint32_t addr, uint64_t data)
  *
  * @details
  *  两种情况必须判为未知：
- *  1. 版本号低于当前：旧固件该字节属于 reserved（恒为 0），而 0x0 是合法的
- *     井上主机地址，直接采信会把井上误当邻居。
- *  2. 地址 ≥ 广播地址（0xF）：含 Flash 擦除态 0xFF 与广播地址本身。
+ *  1. 版本号低于 FREQ_NEIGHBOR_ADDR_VERSION：旧固件该字节属于 reserved（恒为 0）
+ *     或旧 4 位拓扑地址，而 0x0 是合法的井上主机地址，直接采信会误判邻居。
+ *  2. 地址 > 底节地址（49）：含 Flash 擦除态 0xFF、广播 0x7F 及一切越界值。
  *     邻居地址是通过单播握手学到的，不可能是广播地址。
  */
 static uint8_t _validated_addr(uint8_t version, uint8_t addr)
@@ -132,7 +140,7 @@ static uint8_t _validated_addr(uint8_t version, uint8_t addr)
     if (version < FREQ_NEIGHBOR_ADDR_VERSION) {
         return BSW_NODE_ADDR_UNKNOWN;
     }
-    if (addr >= BSW_NODE_ADDR_BROADCAST) {
+    if (addr > BSW_NODE_ADDR_UNDERGROUND) {
         return BSW_NODE_ADDR_UNKNOWN;
     }
     return addr;
@@ -142,20 +150,21 @@ static uint8_t _validated_addr(uint8_t version, uint8_t addr)
  * @brief 校验从 Flash 读回的本机地址
  * @param version 存储结构版本号
  * @param addr    读回的地址字节
- * @return 合法本机地址（1~14），或 BSW_NODE_ID_INVALID
+ * @return 合法本机地址（1~49），或 BSW_NODE_ID_INVALID
  *
  * @details
  *  以下情况判为无效（BSW_NODE_ID_INVALID）：
- *  1. 版本号 < 2：本机地址自版本 2 才入存储，旧固件该字节为 reserved（恒 0）。
+ *  1. 版本号 < FREQ_LOCAL_ADDR_VERSION(4)：V4 扩位后旧 4 位地址作废，
+ *     旧固件该字节为 reserved（恒 0）或旧拓扑地址，须重新配置。
  *  2. addr == 0：0 是井上主机专用地址，中继/井下不能复用为本机地址。
- *  3. addr >= 0xF：含 Flash 擦除态 0xFF 与广播地址本身（广播不能作为本机地址）。
+ *  3. addr > 49：含 Flash 擦除态 0xFF、广播 0x7F 及越界值（广播不能作为本机地址）。
  */
 static uint8_t _validated_local_addr(uint8_t version, uint8_t addr)
 {
     if (version < FREQ_LOCAL_ADDR_VERSION) {
         return BSW_NODE_ID_INVALID;
     }
-    if (addr == BSW_NODE_ADDR_GROUND || addr >= BSW_NODE_ADDR_BROADCAST) {
+    if (addr == BSW_NODE_ADDR_GROUND || addr > BSW_NODE_ADDR_UNDERGROUND) {
         return BSW_NODE_ID_INVALID;
     }
     return addr;
@@ -261,8 +270,10 @@ int32_t bsw_freq_storage_load_all(uint16_t *uplink_f0_dhz,
     uint16_t df1 = p_config->downlink_f1_dhz;
 
     /* 单位版本校验：V3 起频点为 0.1Hz 单位，旧版（Hz 单位）数据数值含义
-     * 不同，直接采信会把旧频点放大 10 倍，必须整体作废（输出 0） */
-    bool freq_unit_version_ok = (p_config->config_version >= FREQ_CONFIG_VERSION);
+     * 不同，直接采信会把旧频点放大 10 倍，必须整体作废（输出 0）。
+     * 用 FREQ_UNIT_VERSION(3) 而非 FREQ_CONFIG_VERSION(4)：V4 仅扩地址位宽，
+     * 频点单位未变，须保留 v3 起落盘的频点。 */
+    bool freq_unit_version_ok = (p_config->config_version >= FREQ_UNIT_VERSION);
 
     /* 合理性校验：防止读出垃圾数据（Flash 未初始化时可能是 0xFFFF）
      * 
@@ -332,9 +343,9 @@ int32_t bsw_freq_storage_save_local_addr(uint8_t local_addr)
         return -1;
     }
 
-    /* 本机地址只允许 1~14：0 为井上主机，0xF 为广播，均不可复用 */
+    /* 本机地址只允许 1~49：0 为井上主机，>49（含广播 0x7F）均不可复用 */
     if (local_addr == BSW_NODE_ADDR_GROUND
-        || local_addr >= BSW_NODE_ADDR_BROADCAST) {
+        || local_addr > BSW_NODE_ADDR_UNDERGROUND) {
         return -1;
     }
 

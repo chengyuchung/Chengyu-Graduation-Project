@@ -79,16 +79,18 @@
 /* ============================================================================ */
 
 /**
- * @brief 握手总线检测周期（ms）= 1 个比特周期（当前 200ms）
+ * @brief 握手总线检测周期（ms）= 能量窗长（当前 100ms）
  * @details QUIET_OBSERVE 阶段每隔该周期检测一次总线信号（避让他人），
- *          与 ADC 分析窗口时长一致，每次检测恰好覆盖一个完整窗口
+ *          与能量窗口时长一致，每次检测恰好覆盖一个完整窗口。
+ *          与比特周期解耦（由 MCAL_SYS_CFG_ENERGY_WINDOW_MS 推导）。
  */
-#define LISTEN_BUS_CHECK_INTERVAL_MS    (APP_MSG_FREQ_BIT_PERIOD_MS)
+#define LISTEN_BUS_CHECK_INTERVAL_MS    (MCAL_SYS_CFG_ENERGY_WINDOW_MS)
 
-/* 强能量需连续持续此时长（2×BIT，当前 400ms）才认定"有人在回 1010 应答"：
+/* 强能量需连续持续此时长（2×能量窗，当前 200ms）才认定"有人在回 1010 应答"：
  * 1010 是长时间持续波形（握手以秒计），噪声是瞬时的，
- * 用持续时长区分二者，避免噪声抖动造成误退让 */
-#define LISTEN_REPLY_CONFIRM_MS         (2U * APP_MSG_FREQ_BIT_PERIOD_MS)
+ * 用持续时长区分二者，避免噪声抖动造成误退让。
+ * 与比特周期解耦（2 次确认 × 检查间隔 100ms）。 */
+#define LISTEN_REPLY_CONFIRM_MS         (2U * MCAL_SYS_CFG_ENERGY_WINDOW_MS)
 
 /* ============================================================================ */
 /* 内部数据结构 - 模块上下文                                                     */
@@ -119,7 +121,7 @@ static struct
     listen_phase_t listen_phase;             /* 当前子阶段（SWEEP/QUIET_OBSERVE/SELF_REPLY/WAIT_ASK_FREQ_PAIR/SEND_FREQ_PAIR） */
     uint32_t       phase_enter_tick;         /* 进入当前阶段的时刻（ms） */
     uint32_t       bus_check_last_tick;      /* 上次检查总线的时刻（ms），QUIET_OBSERVE 用 */
-    uint8_t        bus_busy_streak;          /* QUIET_OBSERVE 连续检出强能量的次数（每次覆盖一个比特周期采样窗口） */
+    uint8_t        bus_busy_streak;          /* QUIET_OBSERVE 连续检出强能量的次数（每次覆盖一个能量窗采样窗口） */
     uint16_t       hs_f0_dhz;                /* 握手频对低频点（0.1Hz 单位），SWEEP 决选成功后写入 */
     uint16_t       hs_f1_dhz;                /* 握手频对高频点（0.1Hz 单位） */
     bool           self_reply_cur_is_f0;     /* 标志：当前发送 f0（true）还是 f1（false） */
@@ -129,8 +131,9 @@ static struct
     /* SEND_FREQ_PAIR 回传 FREQ_PAIR 后等调制器回 IDLE 的截止时刻（ms） */
     uint32_t           send_freq_pair_tx_done_deadline;
 
-    /* 握手总控截止时刻（ms）：发完 1010 起算 350×BIT 建链总预算，
-     * 跨多次解调重启累计，到期未建链 → 重发 1010 或放弃 */
+    /* 握手总控截止时刻（ms）：发完 1010 起算 SCAN_HANDSHAKE_TOTAL_TIMEOUT_MS
+     * （当前 30000ms = 4s 收尾同步 + 13s 收扫频方回复 + 13s 我方回复）建链总预算，
+     * 跨多次解调重启累计，到期未建链 → 直接重发 1010 或放弃 */
     uint32_t           handshake_total_deadline;
 } s_ctx = {0};
 
@@ -147,6 +150,7 @@ static void _enter_handshake(uint32_t now_tick);
 static void _reset_to_sweep(void);
 static void _run_sweep(uint32_t now_tick);
 static void _run_quiet_observe(uint32_t now_tick);
+static void _enter_reply_1010(uint32_t now_tick);
 static void _run_self_reply(uint32_t now_tick);
 static ScanListenEvent_t _run_wait_ask_freq_pair(uint32_t now_tick);
 static ScanListenEvent_t _run_send_freq_pair(uint32_t now_tick);
@@ -541,9 +545,8 @@ static void _set_phase(listen_phase_t phase, uint32_t now_tick)
     s_ctx.phase_enter_tick = now_tick;
     
     /* 进入 QUIET_OBSERVE：确保 ADC 能量采样在运行，并复位强能量累计。
-     * 首次入口 _enter_handshake 已开 ADC（幂等）；WAIT_ASK 超时重发路径
-     * 进来时 ADC 已被上一轮 _run_quiet_observe 槽点出口关闭，必须在此重开，
-     * 否则总线避让检测读到的是陈旧采样 */
+     * 仅首次入口 _enter_handshake 会进入本阶段（已开 ADC，此处幂等重开）；
+     * 超时重发已改为直接进 REPLY_1010，不再经过静默观察 */
     if (phase == LISTEN_PHASE_QUIET_OBSERVE)
     {
         (void)bsw_adc_ringbuf_enable();
@@ -574,7 +577,7 @@ static uint32_t _phase_elapsed(uint32_t now_tick)
  * @return true = 本次需要检测总线，false = 检测周期未到
  * 
  * @details
- *   QUIET_OBSERVE 阶段每比特周期（LISTEN_BUS_CHECK_INTERVAL_MS）检测一次总线，判断是否有他人在应答。
+ *   QUIET_OBSERVE 阶段每能量窗（LISTEN_BUS_CHECK_INTERVAL_MS）检测一次总线，判断是否有他人在应答。
  *   为什么自动更新时刻：简化调用方逻辑，避免重复检测。
  */
 static bool _bus_check_due(uint32_t now_tick)
@@ -666,7 +669,7 @@ static void _run_quiet_observe(uint32_t now_tick)
             if ((uint32_t)s_ctx.bus_busy_streak * LISTEN_BUS_CHECK_INTERVAL_MS
                 >= LISTEN_REPLY_CONFIRM_MS)
             {
-                /* 强能量连续 400ms（LISTEN_REPLY_CONFIRM_MS）：他人在应答，本轮扫频不是发给我们的。
+                /* 强能量连续 200ms（LISTEN_REPLY_CONFIRM_MS）：他人在应答，本轮扫频不是发给我们的。
                  * 退让，作废上行频对并回到 SWEEP 重新监听 */
                 _reset_to_sweep();
                 return;
@@ -694,11 +697,26 @@ static void _run_quiet_observe(uint32_t now_tick)
         return;
     }
 
-    /* 步骤 4：槽点到期，配置发射机并进入回发阶段。
-     * 先唤醒 DDS：_reset_to_sweep() / 上一轮收发会将其掉电，若此处不唤醒，
-     * 下一轮 1010 波形将发不出去。
-     * 停解调：总控超时重发路径（WAIT_ASK → QUIET_OBSERVE）进来时解调器
-     * 可能仍在运行，发 1010 前必须停掉，否则发射期间解调器会采到自己的波形。 */
+    /* 步骤 4：槽点到期，配置发射机并进入回发阶段（与超时直接重发共用入口） */
+    _enter_reply_1010(now_tick);
+}
+
+/**
+ * @brief 进入 REPLY_1010 回发阶段（首次槽点到期与超时直接重发共用入口）
+ * @param now_tick 当前时刻（ms）
+ *
+ * @details
+ *   发 1010 前统一配置发射机：
+ *   1. 关 ADC 能量采样 + 停解调：发射期间不能采到自己的波形
+ *   2. 唤醒 DDS（_reset_to_sweep()/上一轮收发可能将其掉电，不唤醒则发不出）
+ *   3. 按握手频对 hs_f0_dhz/hs_f1_dhz 配置 REG_0/REG_1 并选 REG_0（从 f0 起发）
+ *   4. 切到 LISTEN_PHASE_REPLY_1010（_set_phase 内复位码元节拍）
+ *
+ * @note 超时重发不再经过 QUIET_OBSERVE，直接调用本入口立即重发，
+ *       发完由 _run_self_reply 重新锚定 30s 总控截止。
+ */
+static void _enter_reply_1010(uint32_t now_tick)
+{
     bsw_adc_ringbuf_disable();
     app_msg_receive_stop();
 
@@ -746,7 +764,7 @@ static void _run_self_reply(uint32_t now_tick)
     if (_phase_elapsed(now_tick) >= LISTEN_REPLY_1010_MS)
     {
         /* 发送完毕：停止发射，启动解调器监听 ASK_FREQ_PAIR，进入 WAIT_ASK_FREQ_PAIR。
-         * 每次发完 1010 都重新锚定握手总控截止（350×BIT 建链总预算）：首次与重发
+         * 每次发完 1010 都重新锚定握手总控截止（SCAN_HANDSHAKE_TOTAL_TIMEOUT_MS 建链总预算）：首次与重发
          * 各给独立预算，否则重发后 deadline 已过期，重发形同虚设。
          * 本代码块每次 1010 发完只执行一次（随即切 WAIT_ASK），无条件赋值安全。 */
         (void)bsw_dac_wave_sleep(true);
@@ -780,8 +798,9 @@ static void _run_self_reply(uint32_t now_tick)
  *   ① 发完 1010 后进入本阶段，等扫频方发回 ASK_FREQ_PAIR：
  *   1. 收 ASK_FREQ_PAIR → frame_handler 学上游地址并回传 FREQ_PAIR，本模块停解调
  *      等调制器发完（此时调制器进入 SENDING），子阶段切 SEND_FREQ_PAIR
- *   2. 握手总控超时（发完 1010 起 350×BIT）→ 回 QUIET_OBSERVE 走静默重发 1010；
- *      重发用尽 → _reset_to_sweep() 放弃
+ *   2. 握手总控超时（发完 1010 起 SCAN_HANDSHAKE_TOTAL_TIMEOUT_MS，当前 30s）→
+ *      直接重发 1010（跳过静默观察，_enter_reply_1010），发完重新起算 30s；
+ *      重发用尽（共 2 次尝试）→ _reset_to_sweep() 放弃
  */
 static ScanListenEvent_t _run_wait_ask_freq_pair(uint32_t now_tick)
 {
@@ -818,20 +837,20 @@ static ScanListenEvent_t _run_wait_ask_freq_pair(uint32_t now_tick)
         return SCAN_LISTEN_EVENT_NONE;
     }
 
-    /* ② 握手总控超时（发完 1010 起 350×BIT，跨解调重启累计）→ 重发 1010 或放弃 */
+    /* ② 握手总控超时（发完 1010 起 SCAN_HANDSHAKE_TOTAL_TIMEOUT_MS，跨解调重启累计）→ 重发 1010 或放弃 */
     if ((int32_t)(now_tick - s_ctx.handshake_total_deadline) >= 0)
     {
-        app_msg_receive_stop();
-
         if (_try_retry())
         {
-            /* 回 QUIET_OBSERVE 走静默重发 1010：与首次路径完全一致（先监测
-             * 总线避让他人，再等自己的槽位发 1010），不做无静默的直接重发 */
-            _set_phase(LISTEN_PHASE_QUIET_OBSERVE, now_tick);
+            /* 直接重发 1010：跳过静默观察/槽位等待，立即进 REPLY_1010
+             * （内部停解调 + 关 ADC + 配置 DDS），发完由 _run_self_reply
+             * 重新锚定 30s 总控截止。与扫频方"重试不重扫"对称。 */
+            _enter_reply_1010(now_tick);
             return SCAN_LISTEN_EVENT_NONE;
         }
 
-        /* 重发次数用尽：放弃握手，作废上行频对并回到 SWEEP 重新监听。*/
+        /* 重发次数用尽（共 2 次尝试）：停解调、放弃握手，作废上行频对并回到 SWEEP 重新监听。*/
+        app_msg_receive_stop();
         _reset_to_sweep();
         return SCAN_LISTEN_EVENT_NONE;
     }

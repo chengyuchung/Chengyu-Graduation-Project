@@ -8,11 +8,11 @@
  *
  * 命令集（换行结束，大小写不敏感）：
  *   v       回显本机固件版本号（全节点版本一致，不下发查询帧）
- *   t [n]   查询温压数据（PROTO_QUERY_TEMP_PRESS），n 为目标节点 0~14，缺省=井下底节
+ *   t [n]   查询温压数据（PROTO_QUERY_TEMP_PRESS），n 为目标节点 0~49，缺省=井下底节
  *   b [n]   查询电池电压（PROTO_QUERY_BATTERY），n 同上
  *   f [n]   查询通信频点（PROTO_QUERY_FREQ，上/下行频对），n 同上
  *   s [n]   命令目标节点进入扫频（PROTO_CONTROL_SCAN，中心化扫频唯一入口），n 同上
- *   id <n>  设置本机地址 n（0~14，写入 Flash，重启生效）
+ *   id <n>  设置本机地址 n（0~49，写入 Flash，重启生效）
  *   h       全链路心跳巡检（PROTO_QUERY_HEARTBEAT，逐跳 ALIVE 回执）
  *   n       总线噪声监听开关（打印当前能量快照）
  *   ?       打印帮助

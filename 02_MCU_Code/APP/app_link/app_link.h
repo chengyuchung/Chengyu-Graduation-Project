@@ -138,6 +138,13 @@ void app_link_queue_followup(const proto_frame_t *frame,
 void app_link_notify_downstream_relinked(void);
 
 /**
+ * @brief 通知：SCAN 小循环用尽放弃建链（app_scan 在 GIVEUP 前调用）
+ *
+ * @details 进 NODE_LINKED 时 app_link_enter 消费标志，向上报 ALARM_LINK_FAIL[本机][下级]。
+ */
+void app_link_notify_scan_gave_up(void);
+
+/**
  * @brief 缓存下游故障对（自检发现或从告警中学习）
  * @param node_addr 检测到故障的节点地址（告警载荷字节 0）
  * @param down_addr 其失效的直接下级地址（告警载荷字节 1）

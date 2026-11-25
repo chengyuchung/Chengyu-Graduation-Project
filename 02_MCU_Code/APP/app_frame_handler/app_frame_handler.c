@@ -68,8 +68,8 @@
 /** 单次调度最多组装的回复帧数（数据回复帧） */
 #define APP_FRAME_HANDLER_MAX_REPLY_FRAMES  (2U)
 
-/** ASK_FREQ_PAIR 载荷长度：f0_dhz(2) + f1_dhz(2)，小端，0.1Hz 单位 */
-#define APP_FRAME_FREQ_PAIR_PAYLOAD_SIZE    (4U)
+/** ASK_FREQ_PAIR 载荷长度：无载荷（半周期法用扫频确认频点解调，解出合法帧即频点正确） */
+#define APP_FRAME_FREQ_PAIR_PAYLOAD_SIZE    (0U)
 
 /* ========== 内部类型定义 ========== */
 
@@ -317,7 +317,7 @@ frame_handler_ret_t app_frame_handler_dispatch(const proto_frame_t *frame,
     
     /* 地址过滤：
      * 1. 目的地址 == 本机地址（单播）
-     * 2. 目的地址 == 广播地址（0xF）且本机正处于握手期（NODE_SCAN / NODE_SCAN_LISTEN）
+     * 2. 目的地址 == 广播地址（0x7F）且本机正处于握手期（NODE_SCAN / NODE_SCAN_LISTEN）
      * 
      * 为什么按主状态而不是“邻居地址是否已知”判定：广播只用于握手期的
      * ASK_FREQ_PAIR（扫频方此时还不知道对端地址），建链后一律单播；用状态做
@@ -836,29 +836,6 @@ static frame_handler_ret_t _handle_ask_frame(const proto_frame_t *frame,
 }
 
 /**
- * @brief 把带传输误差的频点归一到频点表内的标准值
- * @param rx_dhz 帧里收到的频点（0.1Hz 单位，可能因干扰偏移，如 19.8Hz）
- * @param[out] p_out_dhz 归一后的标准频点（0.1Hz 单位，如 20.0Hz）
- * @return true = 在表内容差范围内，false = 超出容差（无效频点）
- *
- * @details 复用监听决选用的同一套容差逻辑（app_msg_freq_to_index 内含
- *          ±APP_MSG_FREQ_TOLERANCE 容差 + 四舍五入），保证“能收下的频点”
- *          与“能决选出的频点”判定标准完全一致，不引入第二份容差真相。
- */
-static bool _normalize_freq(uint16_t rx_dhz, uint16_t *p_out_dhz)
-{
-    uint8_t idx = app_msg_freq_to_index(rx_dhz);
-
-    if (idx == APP_MSG_FREQ_INVALID_INDEX)
-    {
-        return false;
-    }
-
-    *p_out_dhz = app_msg_freq_from_index(idx);
-    return true;
-}
-
-/**
  * @brief 处理频点确认帧（FREQ_PAIR）- 仅服务 NODE_LINKED
  * @param frame 接收到的帧
  * @param p_reply_buf 回复帧缓冲区（本函数不回复，仅为函数表签名统一而保留）
@@ -866,21 +843,17 @@ static bool _normalize_freq(uint16_t rx_dhz, uint16_t *p_out_dhz)
  * @return 处理结果
  * 
  * @design 校验顺序（任一步不过即丢帧，不做任何写入）：
- * 1. 载荷长度 == 4（f0_dhz(2) + f1_dhz(2)，小端，0.1Hz 单位）
- * 2. SRC 是表内单播地址（0x0~0xE）且非本机；广播地址 0xF 只允许出现在 DST
- * 3. 频点归一：把传输误差消除成表内标准值，后续比较一律用标准值
- * 4. 状态门禁：只受理 NODE_LINKED。握手期（NODE_SCAN / NODE_SCAN_LISTEN）的
+ * 1. 载荷长度 == 0（无载荷：半周期法用扫频确认频点解调，解出合法帧即频点正确）
+ * 2. SRC 是表内单播地址（0x0~0x31）且非本机；广播地址 0x7F 只允许出现在 DST
+ * 3. 状态门禁：只受理 NODE_LINKED。握手期（NODE_SCAN / NODE_SCAN_LISTEN）的
  *    FREQ_PAIR 由 app_scan / app_scan_listen 在各自子阶段内联收帧处理，
  *    不走本函数（它们要直接操作自己的握手上下文与发帧收尾计时）
- * 5. 方向校验 + 频对一致性校验（地址越小越靠井上）：
- *    - peer > 本机（下级）：本机须允许有下级，且归一后的频对必须与本机
- *      已锁定的下行频对完全一致 → 刷新下级地址
- *    - peer < 本机（上级）：本机须有上级，且频对必须与已锁定的上行频对
- *      完全一致 → 刷新上级地址
- *    为什么是“比对”而不是“覆盖”：LINKED 期间频对是解调器的调谐依据，
- *    任何一帧杂散频对都不允许静默改写它；频对匹配本身就是认领凭证。
+ * 4. 方向校验 + 地址刷新（地址越小越靠井上）：
+ *    - peer > 本机（下级）：本机须允许有下级 → 刷新下级地址
+ *    - peer < 本机（上级）：本机须有上级 → 刷新上级地址
+ *    频点已由本地检测锁定，本帧不再携带/改写频对；解调成功（CRC 通过）即频点正确。
  *    换频必须走显式控制命令，不能由 ASK_FREQ_PAIR 隐式完成。
- * 6. 不回复：避免总线往复；回复只发生在握手内联通道
+ * 5. 不回复：避免总线往复；回复只发生在握手内联通道
  *
  * @note 校验通过后由尾部的 app_node_fsm_on_freq_pair_received() 刷新活动方向并落盘
  */
@@ -891,14 +864,14 @@ static frame_handler_ret_t _handle_ask_freq_pair(const proto_frame_t *frame,
     /* 本帧一律不回复：LINKED 期频点与地址已协商完成，只做一致性确认与地址刷新 */
     *p_reply_count = 0;
 
-    /* 1. 载荷长度校验：必须正好 4 字节（f0_dhz(2) + f1_dhz(2)，0.1Hz 单位） */
+    /* 1. 载荷长度校验：必须为 0（无载荷） */
     if (frame->payload_len != APP_FRAME_FREQ_PAIR_PAYLOAD_SIZE)
     {
         return FRAME_HANDLER_ERR_PARAM;
     }
 
-    /* 2. 源地址校验：SRC 必须是地址表内的单播地址（0x0~0xE）。
-     *    广播地址 0xF 只允许出现在 DST；本机地址未初始化（0xFF）时一律拒收 */
+    /* 2. 源地址校验：SRC 必须是地址表内的单播地址（0x0~0x31）。
+     *    广播地址 0x7F 只允许出现在 DST；本机地址未初始化（0xFF）时一律拒收 */
     uint8_t peer_addr  = frame->addr.src;
     uint8_t local_addr = bsw_node_id_get();
 
@@ -911,19 +884,7 @@ static frame_handler_ret_t _handle_ask_freq_pair(const proto_frame_t *frame,
         return FRAME_HANDLER_ERR_ADDR_MISMATCH;  /* 自环帧 */
     }
 
-    /* 3. 频点归一：小端解析后先消除传输误差（如 19.8Hz → 20.0Hz），
-     *    后续比较与存储一律用表内标准值 */
-    uint16_t rx_f0 = (uint16_t)((frame->payload[1] << 8) | frame->payload[0]);
-    uint16_t rx_f1 = (uint16_t)((frame->payload[3] << 8) | frame->payload[2]);
-    uint16_t f0_dhz = APP_FREQ_NOT_LOCKED;
-    uint16_t f1_dhz = APP_FREQ_NOT_LOCKED;
-
-    if (!_normalize_freq(rx_f0, &f0_dhz) || !_normalize_freq(rx_f1, &f1_dhz))
-    {
-        return FRAME_HANDLER_ERR_PARAM;  /* 频点超出容差，不在频点表内 */
-    }
-
-    /* 4. 方向校验 + 频点校验：地址越小越靠井上（上级地址 < 下级地址） */
+    /* 3. 方向校验 + 状态/子阶段门禁：地址越小越靠井上（上级地址 < 下级地址） */
     node_state_t current_state = app_node_fsm_get_state();
     
     if (current_state == NODE_SCAN_LISTEN)
@@ -945,14 +906,8 @@ static frame_handler_ret_t _handle_ask_freq_pair(const proto_frame_t *frame,
             return FRAME_HANDLER_ERR_ADDR_MISMATCH;
         }
 
-        /* 被动监听方决选出频点后，期望与上级广播的频对一致。
-         * 比较用归一后的标准值：传输误差（如 19.8Hz→20.0Hz）已在入口消化。
-         * 频对匹配本身就是寻址手段：握手帧是广播，只有频点对得上的节点才认领。*/
-        const app_freq_pair_t *p_uplink = app_msg_freq_uplink();
-        if (p_uplink->f0_dhz != f0_dhz || p_uplink->f1_dhz != f1_dhz)
-        {
-            return FRAME_HANDLER_ERR_PARAM;  /* 频点不匹配，非当前会话的帧 */
-        }
+        /* 半周期法用扫频确认频点解调，解出合法帧即频点正确；
+         * 广播帧靠子阶段 + 方向门禁认领，无需比对载荷频对（帧已无载荷）。*/
         bsw_node_id_set_upstream(peer_addr);
 
         /* 注：不在此处落盘！监听方落盘由 app_node_fsm_on_freq_pair_received() 的
@@ -991,14 +946,12 @@ static frame_handler_ret_t _handle_ask_freq_pair(const proto_frame_t *frame,
     }
     else if (current_state == NODE_LINKED)
     {
-        /* LINKED：已链接，根据方向更新频点 */
+        /* LINKED：已链接，根据方向刷新地址（频点已由本地检测锁定） */
         if (peer_addr > local_addr)
         {
             /* peer 是下级 */
             if (!app_node_fsm_has_downlink())
                 return FRAME_HANDLER_ERR_ADDR_MISMATCH;
-            if (app_msg_freq_set_downlink(f0_dhz, f1_dhz) != 0)
-                return FRAME_HANDLER_ERR_PARAM;
             bsw_node_id_set_downstream(peer_addr);
         }
         else
@@ -1006,8 +959,6 @@ static frame_handler_ret_t _handle_ask_freq_pair(const proto_frame_t *frame,
             /* peer 是上级 */
             if (!app_node_fsm_has_uplink())
                 return FRAME_HANDLER_ERR_ADDR_MISMATCH;
-            if (app_msg_freq_set_uplink(f0_dhz, f1_dhz) != 0)
-                return FRAME_HANDLER_ERR_PARAM;
             bsw_node_id_set_upstream(peer_addr);
         }
     }
@@ -1020,7 +971,7 @@ static frame_handler_ret_t _handle_ask_freq_pair(const proto_frame_t *frame,
      *
      * SCAN_LISTEN + LISTEN_PHASE_WAIT_ASK_FREQ_PAIR → 回复 FREQ_PAIR。本机是被动监听方，
      *               上级扫频后广播 ASK_FREQ_PAIR，但它还不知道本机地址，必须靠这帧
-     *               回传 SRC 才能完成寻址。回复频对用归一后的标准值。
+     *               回传 SRC 才能完成寻址。回复帧同样无载荷。
      * SCAN_LISTEN + 其他子阶段 → 已在上方入口被拒（只 WAIT_ASK_FREQ_PAIR 接收），走不到这里。
      * SCAN + WAIT_FREQ_PAIR → 不回复。三次握手精简后扫频方收到 FREQ_PAIR 即完成建链，
      *               无需再回 ACK；此处落盘下行并通告 app_scan 置建链完成标志。
@@ -1035,13 +986,7 @@ static frame_handler_ret_t _handle_ask_freq_pair(const proto_frame_t *frame,
         p_reply->addr.src          = local_addr;     /* 对方靠这个字段学到本机地址 */
         p_reply->type_info.type    = PROTO_TYPE_ASK;
         p_reply->type_info.msg_num = PROTO_ASK_FREQ_PAIR;
-        p_reply->payload_len       = APP_FRAME_FREQ_PAIR_PAYLOAD_SIZE;
-        /* 回传归一后的标准频对（小端）：传输误差已在入口消化，
-         * 回标准值可避免把误差二次传播给扫频方 */
-        p_reply->payload[0] = (uint8_t)(f0_dhz & 0xFFU);
-        p_reply->payload[1] = (uint8_t)(f0_dhz >> 8);
-        p_reply->payload[2] = (uint8_t)(f1_dhz & 0xFFU);
-        p_reply->payload[3] = (uint8_t)(f1_dhz >> 8);
+        p_reply->payload_len       = APP_FRAME_FREQ_PAIR_PAYLOAD_SIZE;  /* 无载荷 */
 
         *p_reply_count = 1;
     }

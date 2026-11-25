@@ -40,7 +40,7 @@ static uint8_t s_line_len = 0;
  */
 
 #define NOISE_MON_INTERVAL_MS   (1000U)   /* 打印间隔（固定 1s，不随扫频挂钩） */
-#define NOISE_MON_SAMPLE_MS     (APP_BFSK_BIT_PERIOD_MS + 10U)   /* 采样等待（> 一个分析窗口填满，当前 410ms） */
+#define NOISE_MON_SAMPLE_MS     (MCAL_SYS_CFG_ENERGY_WINDOW_MS + 10U)   /* 采样等待（> 一个能量窗填满，当前 110ms） */
 
 typedef enum {
     NOISE_MON_IDLE = 0,      /* 等下一个采样点 */
@@ -59,7 +59,7 @@ static uint32_t          s_noise_sample_start = 0;
 /**
  * @brief 触发一条下行查询帧（井上 → 目标节点）
  * @param msg 查询子类型（proto_query_msg_t）
- * @param target 目标节点地址 0~14；BSW_NODE_ADDR_UNKNOWN = 未指定（默认井下底节）
+ * @param target 目标节点地址 0~49；BSW_NODE_ADDR_UNKNOWN = 未指定（默认井下底节）
  * @param now_tick 当前时刻（ms）
  *
  * @details
@@ -97,7 +97,7 @@ static void _send_query(proto_query_msg_t msg, uint8_t target, uint32_t now_tick
 /**
  * @brief 触发一条下行控制帧（井上 → 目标节点）
  * @param msg 控制子类型（proto_control_msg_t）
- * @param target 目标节点地址 0~14；BSW_NODE_ADDR_UNKNOWN = 未指定（默认井下底节）
+ * @param target 目标节点地址 0~49；BSW_NODE_ADDR_UNKNOWN = 未指定（默认井下底节）
  * @param now_tick 当前时刻（ms）
  *
  * @details
@@ -135,7 +135,7 @@ static void _send_control(proto_control_msg_t msg, uint8_t target, uint32_t now_
 /**
  * @brief 解析查询命令的可选目标节点参数（"t 3" 中的 3）
  * @param p 命令行跳过命令字符后的剩余串
- * @return 目标节点地址 0~14；无参数或解析失败返回 BSW_NODE_ADDR_UNKNOWN
+ * @return 目标节点地址 0~49；无参数或解析失败返回 BSW_NODE_ADDR_UNKNOWN
  */
 static uint8_t _parse_target_arg(const char *p)
 {
@@ -154,7 +154,7 @@ static uint8_t _parse_target_arg(const char *p)
     {
         has_digit = true;
         val = val * 10u + (uint16_t)(*p - '0');
-        if (val > 15u)
+        if (val > BSW_NODE_ID_ADDR_MAX)
         {
             return BSW_NODE_ADDR_UNKNOWN;
         }
@@ -164,7 +164,7 @@ static uint8_t _parse_target_arg(const char *p)
     {
         ++p;
     }
-    if (!has_digit || *p != '\0' || val > 14u)
+    if (!has_digit || *p != '\0' || val > BSW_NODE_ID_ADDR_MAX)
     {
         return BSW_NODE_ADDR_UNKNOWN;
     }
@@ -172,7 +172,7 @@ static uint8_t _parse_target_arg(const char *p)
 }
 
 /**
- * @brief 解析并执行本机地址设置命令（id <十进制 0~14>）
+ * @brief 解析并执行本机地址设置命令（id <十进制 0~49>）
  *
  * @details
  * 命令仅写 Flash，不改变当前运行中的 s_node_id：改地址会打乱链路状态机、
@@ -193,9 +193,9 @@ static void _parse_set_id(void)
     {
         has_digit = true;
         val = val * 10u + (uint16_t)(*p - '0');
-        if (val > 15u)
+        if (val > BSW_NODE_ID_ADDR_MAX)
         {
-            bsw_log("ERR addr out of range (0..14)\r\n");
+            bsw_log("ERR addr out of range (0..49)\r\n");
             return;
         }
         ++p;
@@ -206,9 +206,9 @@ static void _parse_set_id(void)
         ++p;
     }
 
-    if (!has_digit || *p != '\0' || val > 14u)
+    if (!has_digit || *p != '\0' || val > BSW_NODE_ID_ADDR_MAX)
     {
-        bsw_log("ERR usage: id <0..14>\r\n");
+        bsw_log("ERR usage: id <0..49>\r\n");
         return;
     }
 
@@ -397,7 +397,7 @@ static void _parse_line(uint32_t now_tick)
         break;
 
     case '?':
-        bsw_log("CMD: v=local ver t|b|f|s[ <node 0..14>] h=full-link heartbeat id=<0..14> n=noise mon ?=help\r\n");
+        bsw_log("CMD: v=local ver t|b|f|s[ <node 0..49>] h=full-link heartbeat id=<0..49> n=noise mon ?=help\r\n");
         break;
 
     default:

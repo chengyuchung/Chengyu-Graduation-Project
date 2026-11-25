@@ -10,6 +10,7 @@
  *            - 扫频驻留        SWEEP_DWELL_MS = DWELL_BITS × 比特周期（当前 400ms）
  *            - ADC 扫频分析窗  ADC_WINDOW_LEN = 采样率 × 扫频驻留 / 1000（当前 400 点，分辨率 2.5Hz）
  *            - ADC 单比特窗    ADC_WINDOW_1BIT_LEN = 采样率 × 比特周期 / 1000（当前 200 点，1010 检测用）
+ *            - ADC 能量窗      ADC_ENERGY_WINDOW_LEN = 采样率 × 能量窗 / 1000（当前 100 点，能量/LBT/仲裁用，与比特周期解耦）
  *            - TIM1 输入捕获计数时钟 TIM1_IC_CNT_CLK_HZ = 10000 × 最小频率(Hz)
  *              （保证最低频点半周期 tick 恒为 5000、全周期 10000，
  *                远低于 16 位计数器 65536 回绕阈值，任何扫频范围都不溢出）
@@ -58,6 +59,18 @@
  * 窗口时长 = 1 比特 = 200ms。用于 SCAN 检测 1010 交替波形：窗口必须 ≤ 1 比特，
  * 否则一个窗口同时含 f0+f1 两个码元会抹平交替，无法计数切换。 */
 #define MCAL_SYS_CFG_ADC_WINDOW_1BIT_LEN (MCAL_SYS_CFG_ADC_FS_HZ * MCAL_SYS_CFG_BIT_PERIOD_MS / 1000U)
+
+/* ========== 能量/LBT/仲裁窗（与比特周期解耦） ==========
+ * 窗长 = 1/扫频步进频率 = 整个频点表的公共周期（当前 1/10Hz = 100ms）。
+ * 对 20~100Hz 所有频点恰为整数周期（周期数 = f/10），去 DC 精确、相位无关、测得稳。
+ * 前提：START 为 STEP 整数倍（下方编译期守卫保证）。
+ * 供 calc_rms_sq 能量判据 / 发前监听 / QUIET_OBSERVE 仲裁使用，
+ * 与单比特窗（ADC_WINDOW_1BIT_LEN，1010 交替检测用）相互独立。 */
+#define MCAL_SYS_CFG_ENERGY_WINDOW_MS \
+    (1000U * MCAL_DAC_FREQ_DECI_PER_HZ / MCAL_SYS_CFG_SWEEP_STEP_DHZ)   /* 当前 100ms */
+
+#define MCAL_SYS_CFG_ADC_ENERGY_WINDOW_LEN \
+    (MCAL_SYS_CFG_ADC_FS_HZ * MCAL_SYS_CFG_ENERGY_WINDOW_MS / 1000U)    /* 当前 100 点 */
 
 /* ========== 推导：定时器计数时钟 ========== */
 
@@ -124,6 +137,18 @@
 
 #if (MCAL_SYS_CFG_ADC_WINDOW_LEN > 8192U)
 #error "MCAL_SYSCFG: ADC_WINDOW_LEN exceeds POW2_CEIL range (8192)"
+#endif
+
+#if ((MCAL_SYS_CFG_SWEEP_START_DHZ % MCAL_SYS_CFG_SWEEP_STEP_DHZ) != 0U)
+#error "MCAL_SYSCFG: START must be a multiple of STEP for integer-cycle energy window"
+#endif
+
+#if (MCAL_SYS_CFG_ADC_ENERGY_WINDOW_LEN == 0U)
+#error "MCAL_SYSCFG: ENERGY_WINDOW_LEN derived to 0"
+#endif
+
+#if (MCAL_SYS_CFG_ADC_ENERGY_WINDOW_LEN > MCAL_SYS_CFG_ADC_WINDOW_LEN)
+#error "MCAL_SYSCFG: ENERGY_WINDOW_LEN must not exceed ADC_WINDOW_LEN"
 #endif
 
 #endif /* MCAL_SYSCFG_H */

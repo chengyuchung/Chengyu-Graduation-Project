@@ -692,7 +692,7 @@ void app_node_fsm_on_freq_pair_received(uint8_t peer_addr, uint32_t now_tick)
  * @details
  *  根据硬件地址判断节点角色：
  *  - BSW_NODE_ADDR_GROUND (0) → 井上节点
- *  - BSW_NODE_ADDR_UNDERGROUND (0xF) → 井下节点
+ *  - BSW_NODE_ADDR_UNDERGROUND (0x31 = 49) → 井下节点
  *  - 其他 → 中继节点
  */
 node_role_t app_node_fsm_get_role(void)
@@ -737,7 +737,7 @@ bool app_node_fsm_has_uplink(void)
  * @return true = 有下级，false = 无下级
  * 
  * @details
- *  井下节点（BSW_NODE_ADDR_UNDERGROUND = 0xF）无下级，其余都有下级
+ *  井下节点（BSW_NODE_ADDR_UNDERGROUND = 0x31 = 49）无下级，其余都有下级
  */
 bool app_node_fsm_has_downlink(void)
 {

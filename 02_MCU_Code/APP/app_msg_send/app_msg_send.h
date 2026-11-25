@@ -106,11 +106,11 @@ void app_msg_send_pump(uint32_t now_tick);
 
 /**
  * @brief 上报下行链路故障告警（ALARM_LINK_FAIL）
- * @param down_addr 坏死的下游邻居地址（4 位）
+ * @param down_addr 坏死的下游邻居地址（8 位，载荷字节 1）
  * @return MSG_SEND_OK = 已暂存等待上行发出
  *
  * @details
- * 载荷打包故障对 (本机节点 << 4) | down_addr。由 app_link 在下游存活
+ * 载荷打包故障对为 2 字节：字节 0 = 本机节点地址，字节 1 = down_addr。由 app_link 在下游存活
  * 定时器超时、或下行命令被拦截且无可用下行链路时调用。
  * 无上游节点时静默丢弃。
  *
@@ -120,11 +120,11 @@ msg_send_ret_t app_msg_send_report_downlink_fail(uint8_t down_addr);
 
 /**
  * @brief 上报下行链路恢复告警（ALARM_LINK_RESTORE）
- * @param down_addr 刚重建链路的下游邻居地址（4 位）
+ * @param down_addr 刚重建链路的下游邻居地址（8 位，载荷字节 1）
  * @return MSG_SEND_OK = 已暂存等待上行发出
  *
  * @details
- * 载荷打包 (本机节点 << 4) | down_addr。节点与此前报死的下游邻居
+ * 载荷打包为 2 字节：字节 0 = 本机节点地址，字节 1 = down_addr。节点与此前报死的下游邻居
  * 重建链路后发送；上游中继逐跳转发并清除各自的缓存故障项。
  */
 msg_send_ret_t app_msg_send_report_downlink_restore(uint8_t down_addr);

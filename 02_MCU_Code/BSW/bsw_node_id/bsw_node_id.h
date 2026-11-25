@@ -2,14 +2,16 @@
  * @file    bsw_node_id.h
  * @brief   节点设备地址模块 - BSW 层
  *
- * 4 位地址固定分配表（协议 §4.3，井下次序 ground → underground）：
- *   0000         井上主机
- *   0001~1101    中继 1 ~ 中继 13
- *   1110         井下底节
- *   1111         广播地址（用于握手阶段，目的地址未知时）
+ * 8 位地址字段（DST/SRC 各 1 字节），可用单播值域 0x00~0x7F：帧头位同步要求
+ * DST 最高位恒 0，故地址必须 <0x80；0xFF 留作 UNKNOWN/INVALID 哨兵。
+ * 地址分配（井下次序 ground → underground，整链共 50 节点）：
+ *   0x00         井上主机
+ *   0x01~0x30    中继 1 ~ 中继 48
+ *   0x31         井下底节（= 最大单播地址 49）
+ *   0x7F         广播地址（用于握手阶段，目的地址未知时）
  *
  * 应答槽时序（用户描述协议）：
- *   槽间距 = 5 × 比特周期（mcal_syscfg 推导，当前 2000 ms）
+ *   槽间距 = 3 × 能量窗（mcal_syscfg 推导，当前 300 ms）
  *   本节点槽起点 = my_id × 槽间距
  *
  * 本机地址：默认取 LOCAL_ADDRESS，上电时优先从 Flash 恢复（串口 id 命令设置）。
@@ -26,27 +28,15 @@
 extern "C" {
 #endif
 
-/* ========== 地址分配表（ground → underground，固定 16 格） ========== */
+/* ========== 地址分配表（ground → underground，整链 50 节点） ========== */
 
-#define BSW_NODE_ADDR_GROUND          0x0u   /* 井上主机     */
-#define BSW_NODE_ADDR_RELAY_1         0x1u
-#define BSW_NODE_ADDR_RELAY_2         0x2u
-#define BSW_NODE_ADDR_RELAY_3         0x3u
-#define BSW_NODE_ADDR_RELAY_4         0x4u
-#define BSW_NODE_ADDR_RELAY_5         0x5u
-#define BSW_NODE_ADDR_RELAY_6         0x6u
-#define BSW_NODE_ADDR_RELAY_7         0x7u
-#define BSW_NODE_ADDR_RELAY_8         0x8u
-#define BSW_NODE_ADDR_RELAY_9         0x9u
-#define BSW_NODE_ADDR_RELAY_10        0xAu
-#define BSW_NODE_ADDR_RELAY_11        0xBu
-#define BSW_NODE_ADDR_RELAY_12        0xCu
-#define BSW_NODE_ADDR_RELAY_13        0xDu
-#define BSW_NODE_ADDR_UNDERGROUND     0xEu   /* 井下底节     */
-#define BSW_NODE_ADDR_BROADCAST       0xFu   /* 广播地址（握手阶段）*/
+#define BSW_NODE_ADDR_GROUND          0x00u  /* 井上主机     */
+#define BSW_NODE_ADDR_RELAY_1         0x01u  /* 首跳中继（中继地址范围 0x01~0x30） */
+#define BSW_NODE_ADDR_UNDERGROUND     0x31u  /* 井下底节 = 最大单播地址（49） */
+#define BSW_NODE_ADDR_BROADCAST       0x7Fu  /* 广播地址（握手阶段，<0x80 且避开 0xFF 哨兵） */
 
-#define BSW_NODE_ID_BITS         4u
-#define BSW_NODE_ID_ADDR_MAX     ((1u << BSW_NODE_ID_BITS) - 1u)   /* 15 */
+#define BSW_NODE_ID_BITS         8u   /* 线缆 DST/SRC 字段位宽（各 1 字节）；可用值域 0x00~0x7F */
+#define BSW_NODE_ID_ADDR_MAX     (BSW_NODE_ADDR_UNDERGROUND)   /* 最大合法单播地址 49（与位宽解耦） */
 #define BSW_NODE_ID_INVALID      0xFFu
 
 /* ========== 本机地址默认值（build 时改这一行） ==========
@@ -61,8 +51,10 @@ extern "C" {
 
 /* ========== 应答槽时序常量 ========== */
 
-/** 槽间距（ms）= 5×比特周期（当前 2000ms）：本节点槽起点 = my_id × BSW_NODE_REPLY_STEP_MS */
-#define BSW_NODE_REPLY_STEP_MS   (5U * MCAL_SYS_CFG_BIT_PERIOD_MS)
+/** 槽间距（ms）= 3×能量窗（当前 300ms）：本节点槽起点 = my_id × BSW_NODE_REPLY_STEP_MS
+ *  与比特周期解耦。分解：填窗(1×能量窗 100ms) + 2 次确认(2×能量窗 200ms) = 300ms，
+ *  即槽间距须覆盖"他节点开始发射 → 本节点确认退让"的完整检测延迟（见改造方案 §3）。 */
+#define BSW_NODE_REPLY_STEP_MS   (3U * MCAL_SYS_CFG_ENERGY_WINDOW_MS)
 
 /* ========== API ========== */
 
@@ -71,7 +63,7 @@ uint8_t bsw_node_id_get(void);
 
 /**
  * @brief   设置上级节点地址（向井上方向，ground 方向）
- * @param   addr  上级地址（0~15），或 BSW_NODE_ADDR_UNKNOWN 表示清除
+ * @param   addr  上级地址（0~49），或 BSW_NODE_ADDR_UNKNOWN 表示清除
  */
 void bsw_node_id_set_upstream(uint8_t addr);
 
@@ -83,7 +75,7 @@ uint8_t bsw_node_id_get_upstream(void);
 
 /**
  * @brief   设置下级节点地址（向井下方向，underground 方向）
- * @param   addr  下级地址（0~15），或 BSW_NODE_ADDR_UNKNOWN 表示清除
+ * @param   addr  下级地址（0~49），或 BSW_NODE_ADDR_UNKNOWN 表示清除
  */
 void bsw_node_id_set_downstream(uint8_t addr);
 

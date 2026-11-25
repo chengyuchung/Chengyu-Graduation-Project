@@ -274,11 +274,12 @@ uint32_t bsw_adc_ringbuf_calc_rms_sq(void)
         return 0;
     }
 
-    /* 能量/LBT 判据用单比特窗（200 点 = 200ms），与扫频频率分析窗（400 点）解耦：
-     * 总线检查间隔 = 1 比特，恰好覆盖一个完整窗口；发前监听填充等待 LISTEN_FILL_MS 亦按此窗。
-     * 栈上 400 字节（200 点 × uint16）：FSM run() 上下文，安全。 */
-    const uint16_t len = (uint16_t)MCAL_SYS_CFG_ADC_WINDOW_1BIT_LEN;
-    uint16_t snapshot[MCAL_SYS_CFG_ADC_WINDOW_1BIT_LEN];
+    /* 能量/LBT 判据用能量窗（100 点 = 100ms），与比特周期、扫频频率分析窗（400 点）均解耦：
+     * 总线检查间隔 = 能量窗长，恰好覆盖一个完整窗口；发前监听填充等待 LISTEN_FILL_MS 亦按此窗。
+     * 100ms 对 20~100Hz 所有频点恰为整数周期，去 DC 精确、相位无关。
+     * 栈上 200 字节（100 点 × uint16）：FSM run() 上下文，安全。 */
+    const uint16_t len = (uint16_t)MCAL_SYS_CFG_ADC_ENERGY_WINDOW_LEN;
+    uint16_t snapshot[MCAL_SYS_CFG_ADC_ENERGY_WINDOW_LEN];
     if (bsw_adc_ringbuf_snapshot_n(snapshot, len) != BSW_ADC_RINGBUF_OK) {
         return 0;
     }
