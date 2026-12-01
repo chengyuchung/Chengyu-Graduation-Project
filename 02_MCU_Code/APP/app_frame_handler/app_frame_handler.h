@@ -61,7 +61,7 @@ typedef enum {
 /* ========== 路由信息 ========== */
 
 /**
- * @brief 帧路由信息（供 app_link 做事务标志与收发方向切换）
+ * @brief 帧路由信息（供 app_link 做收发方向切换与下行存活判定）
  * @details 由 app_frame_handler_dispatch 依据帧地址填写：
  *  - from_uplink：来源是否上行（src < local）
  *  - to_uplink  ：发送去向是否上行（发出去的帧 dst < local）

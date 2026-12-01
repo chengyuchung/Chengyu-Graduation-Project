@@ -33,9 +33,10 @@ static uint8_t s_line_len = 0;
  *   - BSW_ADC_RINGBUF_SIGNAL_THRESHOLD（50000，忙/静判决门限）
  *   - 噪声基线（典型 < 10000）
  *
- * 机制：每 1000ms 在"LINKED 态 + 调制器 IDLE"窗口开 ADC 采一个比特窗口+ 总线能量，
- *       打印 rms_sq 后关 ADC。采样期间若调制器起发（进 LISTEN），ADC 归属
- *       让给调制器，本轮放弃打印，不与任何收发业务冲突。
+ * 机制：每 1000ms 在"LINKED 态 + 链路层 DEMOD 相位 + 调制器 IDLE"窗口开 ADC 采
+ *       一个能量窗的总线能量，打印 rms_sq 后关 ADC。采样期间若链路层进入发送
+ *       相位（LBT/TX_GUARD/MOD，调制器可能仍 IDLE），ADC 归属让给链路层，
+ *       本轮放弃打印，不与任何收发业务冲突。
  *       仅井上节点开放此命令（串口控制台只接井上）。
  */
 
@@ -241,8 +242,11 @@ static void _noise_monitor_run(uint32_t now_tick)
         {
             return;
         }
-        /* 采样条件：LINKED 态 + 调制器空闲（不与收发业务冲突） */
+        /* 采样条件：LINKED 态 + 链路层 DEMOD 相位 + 调制器空闲。
+         * LBT/TX_GUARD/MOD 期间调制器可能仍 IDLE 但 ADC 归链路层所有，
+         * 必须用相位门控避让（不与收发业务冲突） */
         if ((app_node_fsm_get_state() != NODE_LINKED)
+            || (app_link_get_phase() != LINK_PHASE_DEMOD)
             || (bsw_bfsk_mod_get_state() != BSW_BFSK_MOD_IDLE))
         {
             s_noise_next_tick = now_tick + 100U;   /* 条件不满足，稍后重试 */
@@ -261,10 +265,12 @@ static void _noise_monitor_run(uint32_t now_tick)
             return;
         }
 
-        if (bsw_bfsk_mod_get_state() != BSW_BFSK_MOD_IDLE)
+        if ((bsw_bfsk_mod_get_state() != BSW_BFSK_MOD_IDLE)
+            || (app_link_get_phase() != LINK_PHASE_DEMOD))
         {
-            /* 业务发送已启动：LISTEN 态 ADC 归调制器所有（其进 WARMUP
-             * 时会自行关闭），其余阶段已关。此处不动 ADC，放弃本轮打印 */
+            /* 业务发送已启动（调制器非 IDLE，或链路层进入 LBT/TX_GUARD/MOD
+             * 发送相位——LBT 期间调制器仍 IDLE 但 ADC 已归链路层）。
+             * 此处不动 ADC，放弃本轮打印 */
             s_noise_phase = NOISE_MON_IDLE;
             s_noise_next_tick = now_tick + NOISE_MON_INTERVAL_MS;
             return;
@@ -372,8 +378,9 @@ static void _parse_line(uint32_t now_tick)
         }
         else
         {
-            /* 关闭时若正借用 ADC 采样且调制器空闲，归还 ADC */
+            /* 关闭时若正借用 ADC 采样且链路层仍在 DEMOD 相位、调制器空闲，归还 ADC */
             if ((s_noise_phase == NOISE_MON_SAMPLING)
+                && (app_link_get_phase() == LINK_PHASE_DEMOD)
                 && (bsw_bfsk_mod_get_state() == BSW_BFSK_MOD_IDLE))
             {
                 bsw_adc_ringbuf_disable();

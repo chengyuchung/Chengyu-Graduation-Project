@@ -56,8 +56,6 @@ static void _state_transition(node_state_t next_state, uint32_t now_tick);
 // ============================================================================
 
 static void _state_entry_boot(uint32_t now_tick);
-static void _state_entry_sleep(uint32_t now_tick);
-static void _state_entry_fault(uint32_t now_tick);
 
 // ============================================================================
 // 前向声明 - 状态运行函数
@@ -67,8 +65,6 @@ static void _state_run_boot(uint32_t now_tick);
 static void _state_run_scan_listen(uint32_t now_tick);
 static void _state_run_scan(uint32_t now_tick);
 static void _state_run_linked(uint32_t now_tick);
-static void _state_run_sleep(uint32_t now_tick);
-static void _state_run_fault(uint32_t now_tick);
 
 /**
  * @brief 根据频点有效性和节点角色选择初始状态
@@ -132,8 +128,6 @@ static void _state_transition(node_state_t next_state, uint32_t now_tick)
         [NODE_SCAN_LISTEN]      = app_scan_listen_enter,
         [NODE_SCAN]             = app_scan_enter,
         [NODE_LINKED]           = app_link_enter,
-        [NODE_SLEEP]            = _state_entry_sleep,
-        [NODE_FAULT]            = _state_entry_fault,
     };
 
     // 调用对应的进入函数
@@ -167,40 +161,6 @@ static void _state_entry_boot(uint32_t now_tick)
     bsw_adc_ringbuf_disable();
     mcal_timer_ic_stop(MCAL_TIMER_TIM1);
     bsw_led_set_state(LED_STATE_ALL_OFF);
-}
-
-/**
- * @brief SLEEP 状态进入函数
- * @param now_tick 当前时刻（ms）
- * 
- * @details
- *  休眠状态：总线长时间无活动
- *  - 禁用所有外设
- *  - 关闭 LED
- */
-static void _state_entry_sleep(uint32_t now_tick)
-{
-    (void)now_tick;
-    bsw_adc_ringbuf_disable();
-    mcal_timer_ic_stop(MCAL_TIMER_TIM1);
-    bsw_led_set_state(LED_STATE_ALL_OFF);
-}
-
-/**
- * @brief FAULT 状态进入函数
- * @param now_tick 当前时刻（ms）
- * 
- * @details
- *  故障状态：系统异常
- *  - 禁用所有外设
- *  - LED 显示故障状态
- */
-static void _state_entry_fault(uint32_t now_tick)
-{
-    (void)now_tick;
-    bsw_adc_ringbuf_disable();
-    mcal_timer_ic_stop(MCAL_TIMER_TIM1);
-    bsw_led_set_state(LED_STATE_FAULT);
 }
 
 /* ============================================================================ */
@@ -302,34 +262,6 @@ static void _state_run_linked(uint32_t now_tick)
     }
 }
 
-/**
- * @brief SLEEP 状态运行函数
- * @param now_tick 当前时刻（ms）
- * 
- * @details
- *  休眠状态：检测是否有活动，有则回到监听状态
- */
-static void _state_run_sleep(uint32_t now_tick)
-{
-    if (!app_node_fsm_is_clean())
-    {
-        _state_transition(NODE_SCAN_LISTEN, now_tick);
-    }
-}
-
-/**
- * @brief FAULT 状态运行函数
- * @param now_tick 当前时刻（ms）
- * 
- * @details
- *  故障状态：静默，等待外部复位
- */
-static void _state_run_fault(uint32_t now_tick)
-{
-    (void)now_tick;
-    // FAULT 状态静默，等待外部复位
-}
-
 // ============================================================================
 // 公共 API 实现
 // ============================================================================
@@ -389,8 +321,6 @@ void app_node_fsm_run(uint32_t now_tick)
         [NODE_SCAN_LISTEN]      = _state_run_scan_listen,
         [NODE_SCAN]             = _state_run_scan,
         [NODE_LINKED]           = _state_run_linked,
-        [NODE_SLEEP]            = _state_run_sleep,
-        [NODE_FAULT]            = _state_run_fault,
     };
 
     if (s_ctx.state < sizeof(s_run_table) / sizeof(s_run_table[0]))
@@ -410,21 +340,6 @@ void app_node_fsm_run(uint32_t now_tick)
 node_state_t app_node_fsm_get_state(void)
 {
     return s_ctx.state;
-}
-
-/**
- * @brief 检查所有标志位是否清空
- * @return true = 所有标志位为 0（无活动），false = 有活动
- * 
- * @details
- *  用于判断总线是否完全静默，无任何通信活动
- */
-bool app_node_fsm_is_clean(void)
-{
-    return (s_ctx.flags.flag_rx_up_ok  == false)
-           && (s_ctx.flags.flag_tx_dn_ok == false)
-           && (s_ctx.flags.flag_rx_dn_ok  == false)
-           && (s_ctx.flags.flag_tx_up_ok == false);
 }
 
 /**
@@ -476,59 +391,6 @@ void app_node_fsm_on_sweep_detected(uint16_t f_dhz, uint16_t amplitude, uint32_t
     }
 }
 
-// ============================================================================
-// 事务标志位操作
-// ============================================================================
-
-/**
- * @brief 设置上行接收标志
- * @details 收到上级信号时调用，停止静默监控
- */
-void app_node_fsm_flag_set_rx_up(void)
-{
-    s_ctx.flags.flag_rx_up_ok = FLAG_SET;
-}
-
-/**
- * @brief 设置下行转发标志
- * @details 成功转发给下级时调用，停止静默监控
- */
-void app_node_fsm_flag_set_fwd_dn(void)
-{
-    s_ctx.flags.flag_tx_dn_ok = FLAG_SET;
-}
-
-/**
- * @brief 设置下行接收标志
- * @details 收到下级信号时调用，停止静默监控
- */
-void app_node_fsm_flag_set_rx_dn(void)
-{
-    s_ctx.flags.flag_rx_dn_ok = FLAG_SET;
-}
-
-/**
- * @brief 设置上行转发标志
- * @details 成功转发给上级时调用，停止静默监控
- */
-void app_node_fsm_flag_set_fwd_up(void)
-{
-    s_ctx.flags.flag_tx_up_ok = FLAG_SET;
-}
-
-/**
- * @brief 一次性清除全部 4 个事务标志
- * @details 上行转发标志置位且四标志全 1（一次完整事务闭环）后立即调用，
- *          避免逐位清零造成中间态。
- */
-void app_node_fsm_flag_clear_all(void)
-{
-    s_ctx.flags.flag_rx_up_ok  = FLAG_CLEARED;
-    s_ctx.flags.flag_tx_dn_ok = FLAG_CLEARED;
-    s_ctx.flags.flag_rx_dn_ok  = FLAG_CLEARED;
-    s_ctx.flags.flag_tx_up_ok = FLAG_CLEARED;
-}
-
 /**
  * @brief 扫频命令事件注入
  * @param scan_direction 扫频方向（0=扫上行，1=扫下行）
@@ -565,53 +427,6 @@ void app_node_fsm_on_scan_order(uint8_t scan_direction, uint32_t now_tick)
         }
         // 井上节点没有上级，忽略此命令
     }
-}
-
-/**
- * @brief 静默超时事件注入
- * @param now_tick 当前时刻（ms）
- * 
- * @details
- *  总线长时间无活动后触发：
- *  - 所有标志位清空 → 进入 SLEEP 状态
- *  - 有标志位置位 → 进入 SCAN_LISTEN 状态
- */
-void app_node_fsm_on_quiet_timeout(uint32_t now_tick)
-{
-    if (app_node_fsm_is_clean())
-    {
-        _state_transition(NODE_SLEEP, now_tick);
-    }
-    else
-    {
-        _state_transition(NODE_SCAN_LISTEN, now_tick);
-    }
-}
-
-/**
- * @brief 故障事件注入
- * @param fault_code 故障码
- * @param now_tick 当前系统时刻（ms）
- * 
- * @details
- *  系统检测到故障时调用，进入 FAULT 状态
- */
-void app_node_fsm_on_fault(uint32_t fault_code, uint32_t now_tick)
-{
-    (void)fault_code;
-    _state_transition(NODE_FAULT, now_tick);  /* 使用传入的时间戳 */
-}
-
-/**
- * @brief 看门狗超时事件注入
- * @param now_tick 当前系统时刻（ms）
- * 
- * @details
- *  看门狗超时，系统异常，进入 FAULT 状态
- */
-void app_node_fsm_on_wdt_timeout(uint32_t now_tick)
-{
-    _state_transition(NODE_FAULT, now_tick);  /* 使用传入的时间戳 */
 }
 
 /**

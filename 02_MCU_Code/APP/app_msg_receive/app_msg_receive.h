@@ -5,7 +5,7 @@
  * 职责描述：
  *   - 驱动 BFSK 解调器（run），流式取 bit 喂给协议层
  *   - 收敛「启动/停止/重启」三段式解调会话管理
- *   - 以事件方式上报接收结果（收齐 / 解析出错 / 会话结束）
+ *   - 以事件方式上报接收结果（收齐 / 解析出错）
  *   - 提供取帧与错误码查询接口
  *
  * 分层关系（与 app_msg_send 对称）：
@@ -50,7 +50,6 @@ typedef enum
     MSG_RECEIVE_EVENT_NONE         = 0,   /* 继续接收中，本 tick 无结果 */
     MSG_RECEIVE_EVENT_FRAME        = 1,   /* 整帧收齐，可调用 take_frame 取走 */
     MSG_RECEIVE_EVENT_ERROR        = 2,   /* 协议层解析出错（CRC 等），半帧已丢弃 */
-    MSG_RECEIVE_EVENT_SESSION_END  = 3,   /* 解调异常终止（bit 缓冲满），未凑齐整帧 */
 } msg_receive_event_t;
 
 /* ========== 公共 API ========== */
@@ -95,8 +94,7 @@ void app_msg_receive_stop(void);
  *         → 置胜出通道，返回 MSG_RECEIVE_EVENT_FRAME（不停解调、不取帧）
  *   - 任一通道 proto_rx_get_state() == PROTO_RX_ERROR
  *         → 置出错通道，返回 MSG_RECEIVE_EVENT_ERROR
- *   - 解调异常终止（DONE_ERR）
- *         → 返回 MSG_RECEIVE_EVENT_SESSION_END
+ *   - 某通道 bit 缓冲溢出（M2）→ proto_rx_init 丢半帧，继续监听（不上报事件）
  *   - 其余 → MSG_RECEIVE_EVENT_NONE
  *
  * @note 收到 FRAME 后调用方须先 take_frame 再 stop()/start()；本函数是唯一

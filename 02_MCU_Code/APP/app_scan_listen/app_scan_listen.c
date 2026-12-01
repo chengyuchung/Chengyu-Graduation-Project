@@ -25,6 +25,7 @@
 #include "app_scan.h"       /* SWEEP_SESSION_TIMEOUT_MS（收发两侧共享的扫频会话时长） */
 #include "app_node_fsm.h"   /* APP_BFSK_BIT_PERIOD_MS（协议级共享码元周期） */
 #include "app_msg_freq.h"   /* APP_MSG_FREQ_* 常数 */
+#include "app_sweep_ident.h" /* 扫频识别共享算法（幅度表 max-hold + 频对决选），与 LINKED 偷看共用门限 */
 #include "bsw_adc_ringbuf.h" /* ADC 环形缓冲操作 */
 #include "mcal_timer.h"      /* 定时器控制 */
 #include "bsw_led.h"         /* LED 指示 */
@@ -44,14 +45,6 @@
 /* 扫频会话超时 SWEEP_SESSION_TIMEOUT_MS 直接引用 app_scan.h 的共享定义
  * （(COUNT×DWELL_BITS+1)×比特周期），收发两侧同源，随扫频范围自动推导，不再私有副本。 */
 
-/**
- * @brief 频对最小间隔（0.1Hz 单位）
- * @details 两个频点之间必须相距至少 2 步（20Hz）才能作为有效的频对。
- *          由 APP_MSG_FREQ_STEP×2 推导，随扫频范围自动缩放，
- *          且恒 ≤ 表跨度（END-START），不会导致决选恒失败。
- */
-#define SWEEP_MIN_FREQ_GAP_DHZ          (APP_MSG_FREQ_STEP * 2U)
-
 /* ============================================================================ */
 /* 扫频监听宏定义 - 标志和算法参数                                               */
 /* ============================================================================ */
@@ -61,18 +54,6 @@
  * @details 用于初始化扫频开始时刻，表示扫频还未开始
  */
 #define SWEEP_NOT_STARTED               (0U)
-
-/**
- * @brief 强度门限百分比（%）
- * @details 决选算法选择幅值≥(max_amp * 70%) 的频点作为强频点
- */
-#define SWEEP_AMP_STRENGTH_THRESHOLD_PERCENT (70U)
-
-/**
- * @brief 最少有效频点数 = 频点表的一半（当前 9/2 = 4）
- * @details 必须至少检测到该数量的强频点才能进行决选，随扫频范围自动推导
- */
-#define SWEEP_MIN_VALID_FREQ_CNT        (APP_MSG_FREQ_COUNT / 2U)
 
 /* ============================================================================ */
 /* 握手子状态机宏定义 - 模块内部参数                                              */
@@ -161,156 +142,6 @@ static bool _bit_toggle_due(uint32_t now_tick);
 static bool _toggle_bit(uint32_t now_tick);
 static bool _try_retry(void);
 
-/**
- * @brief 更新幅度表（保留各频点的最大幅值）
- * @param idx 频点索引（0~APP_MSG_FREQ_COUNT-1，对应 20Hz ~ 100Hz，0.1Hz 单位 200~1000）
- * @param amplitude 当前检测到的幅度值
- * 
- * @details
- *   为什么只记录最大值：扫频过程中同一频点会被多次检测，我们只需保留最强信号。
- * 
- * @note
- *   - 调用者：ADC 中断 ISR（app_msg_freq 模块）
- *   - ISR 安全：本函数内无阻塞、无中断控制，O(1) 执行
- *   - 竞态说明：ADC ISR 唯一写，app_node_fsm 任务读幅度表，无竞态
- */
-static void _update_amp_table(uint8_t idx, uint16_t amplitude)
-{
-    /* 参数检查：索引范围 */
-    if (idx >= APP_MSG_FREQ_COUNT)
-    {
-        return;
-    }
-    
-    /* 为什么：只更新更大的幅值，保留最大值 */
-    if (amplitude > s_ctx.amp_table[idx])
-    {
-        s_ctx.amp_table[idx] = amplitude;
-    }
-}
-
-/**
- * @brief 频对决选算法
- * @param[out] p_out_f0 输出：选出的低频点（0.1Hz 单位）
- * @param[out] p_out_f1 输出：选出的高频点（0.1Hz 单位）
- * @return 0 = 成功，-1 = 有效频点不足，-2 = 找不到满足间距的频对
- * 
- * @details
- *   决选算法分为 4 步：
- *   1. 找出幅值最大的频点
- *   2. 计算强度门限 = max_amp * 70%
- *   3. 筛选超过门限的频点（称为"强频点"）
- *   4. 在强频点中找幅值最接近的两个，且间隔 ≥ 20Hz（2 步）
- * 
- *   为什么这样设计：
- *   - 70% 门限：过滤掉幅值差距太大的频点（可能是干扰）
- *   - 幅值相近原则：表明这两个频点来自同一信号源（双频 BFSK）
- *   - 最小间隔 20Hz（2 步）：保证两个频点在频域可清晰区分
- *   - 幅值只决定"选哪一对"，不决定 f0/f1 的命名；命名恒按频率高低
- *     （f0 = 低频点 = bit0，f1 = 高频点 = bit1），与调制/解调层约定一致。
- *     若按幅值命名，当高幅值频点恰为高频时 f0 > f1，解调 bit 流将整体反相。
- * 
- * @note
- *   - 调用方：app_node_fsm 主任务（不从 ISR 调用）
- *   - 输入：累积的幅度表（由 ADC ISR 更新）
- *   - 线程安全：app_node_fsm 任务独占，无竞态
- */
-static int32_t _select_freq_pair(uint16_t *p_out_f0, uint16_t *p_out_f1)
-{
-    /* 参数检查 */
-    if (p_out_f0 == NULL || p_out_f1 == NULL)
-    {
-        return -1;
-    }
-
-    /* 步骤 1：找到幅值最大的频点 */
-    uint16_t max_amp = 0;
-    
-    for (uint8_t i = 0; i < APP_MSG_FREQ_COUNT; ++i)
-    {
-        if (s_ctx.amp_table[i] > max_amp)
-        {
-            max_amp = s_ctx.amp_table[i];
-        }
-    }
-    
-    if (max_amp == 0)
-    {
-        return -1;  /* 无有效信号 */
-    }
-    
-    /* 步骤 2：计算强度门限 = max_amp * 70% */
-    uint16_t strength_threshold = (max_amp * SWEEP_AMP_STRENGTH_THRESHOLD_PERCENT) / 100u;
-    
-    /* 步骤 3：筛选超过门限的频点 */
-    uint8_t strong_idx[APP_MSG_FREQ_COUNT];
-    uint8_t strong_cnt = 0;
-    
-    for (uint8_t i = 0; i < APP_MSG_FREQ_COUNT; ++i)
-    {
-        if (s_ctx.amp_table[i] >= strength_threshold)
-        {
-            strong_idx[strong_cnt++] = i;
-        }
-    }
-    
-    if (strong_cnt < SWEEP_MIN_VALID_FREQ_CNT)
-    {
-        return -1;  /* 强度足够的频点不足 */
-    }
-    
-    /* 步骤 4：在强频点中找幅值最接近的两个，且满足最小间隔 */
-    uint8_t  best_f0_idx = APP_MSG_FREQ_INVALID_INDEX;
-    uint8_t  best_f1_idx = APP_MSG_FREQ_INVALID_INDEX;
-    uint16_t best_amp_diff = 0xFFFFU;  /* 幅值差异最小为目标 */
-    
-    for (uint8_t i = 0; i < strong_cnt; ++i)
-    {
-        for (uint8_t j = i + 1; j < strong_cnt; ++j)
-        {
-            uint8_t  idx_a = strong_idx[i];
-            uint8_t  idx_b = strong_idx[j];
-            uint16_t amp_a = s_ctx.amp_table[idx_a];
-            uint16_t amp_b = s_ctx.amp_table[idx_b];
-            
-            /* 检查频率间隔是否满足最小要求 */
-            uint8_t  gap_idx = (idx_b > idx_a) ? (idx_b - idx_a) : (idx_a - idx_b);
-            uint16_t gap_dhz = (uint16_t)gap_idx * APP_MSG_FREQ_STEP;
-
-            if (gap_dhz < SWEEP_MIN_FREQ_GAP_DHZ)
-            {
-                continue;  /* 间隔不足，跳过 */
-            }
-            
-            /* 计算幅值差异 */
-            uint16_t amp_diff = (amp_a > amp_b) ? (amp_a - amp_b) : (amp_b - amp_a);
-            
-            /* 选择差异最小的那一对 */
-            if (amp_diff < best_amp_diff)
-            {
-                best_amp_diff = amp_diff;
-                
-                /* f0/f1 一律按频率高低命名，不得按幅值命名：
-                 * bsw_bfsk_mod / bsw_bfsk_demod 约定 f0 = 低频点 = bit0，
-                 * f1 = 高频点 = bit1；索引与频率单调对应，比较索引即可。
-                 * 幅值仅用于决定"选哪一对"，不参与命名。 */
-                best_f0_idx = (idx_a < idx_b) ? idx_a : idx_b;
-                best_f1_idx = (idx_a < idx_b) ? idx_b : idx_a;
-            }
-        }
-    }
-    
-    if (best_f0_idx == APP_MSG_FREQ_INVALID_INDEX)
-    {
-        return -2;  /* 找不到满足间隔要求的频点对 */
-    }
-
-    /* 输出选中的频点 */
-    *p_out_f0 = (uint16_t)APP_MSG_FREQ_START + (uint16_t)best_f0_idx * APP_MSG_FREQ_STEP;
-    *p_out_f1 = (uint16_t)APP_MSG_FREQ_START + (uint16_t)best_f1_idx * APP_MSG_FREQ_STEP;
-    return 0;
-}
-
 /* ============================================================================ */
 /* 公开 API 实现                                                                 */
 /* ============================================================================ */
@@ -328,10 +159,6 @@ void app_scan_listen_enter(uint32_t now_tick)
 {
     (void)now_tick;  /* 暂未使用，预留给未来扩展 */
 
-    /* 握手时序精密（时隙/1010 窗口/ASK 互发窗口），关闭发前监听机制，
-     * 避免监听等待打乱握手时序（与 app_scan_enter 同策略） */
-    bsw_bfsk_mod_enable_listen(false);
-    
     /* 为什么：清空幅度表，准备新一轮监听 */
     memset(s_ctx.amp_table, 0, sizeof(s_ctx.amp_table));
     
@@ -379,7 +206,7 @@ void app_scan_listen_on_freq_detected(uint16_t f_dhz, uint16_t amplitude, uint32
         return;
     }
 
-    _update_amp_table(idx, amplitude);
+    app_sweep_ident_update(s_ctx.amp_table, idx, amplitude);
 
     /* 首次命中才启动会话倒计时（SWEEP_SESSION_TIMEOUT_MS），之后的命中只累积幅度 */
     if (s_ctx.start_tick == SWEEP_NOT_STARTED)
@@ -441,7 +268,7 @@ static void _run_sweep(uint32_t now_tick)
     s_ctx.start_tick   = SWEEP_NOT_STARTED;
 
     uint16_t f0_dhz = 0, f1_dhz = 0;
-    if (_select_freq_pair(&f0_dhz, &f1_dhz) != 0)
+    if (app_sweep_ident_select(s_ctx.amp_table, &f0_dhz, &f1_dhz) != 0)
     {
         return;  /* 决选失败：留在 SWEEP 重新监听 */
     }
@@ -796,8 +623,8 @@ static void _run_self_reply(uint32_t now_tick)
  *
  * @details
  *   ① 发完 1010 后进入本阶段，等扫频方发回 ASK_FREQ_PAIR：
- *   1. 收 ASK_FREQ_PAIR → frame_handler 学上游地址并回传 FREQ_PAIR，本模块停解调
- *      等调制器发完（此时调制器进入 SENDING），子阶段切 SEND_FREQ_PAIR
+ *   1. 收 ASK_FREQ_PAIR → frame_handler 学上游地址并覆盖暂存 FREQ_PAIR 回复，
+ *      本模块显式 try_start() 启动发送（内部先停解调），子阶段切 SEND_FREQ_PAIR
  *   2. 握手总控超时（发完 1010 起 SCAN_HANDSHAKE_TOTAL_TIMEOUT_MS，当前 30s）→
  *      直接重发 1010（跳过静默观察，_enter_reply_1010），发完重新起算 30s；
  *      重发用尽（共 2 次尝试）→ _reset_to_sweep() 放弃
@@ -812,14 +639,17 @@ static ScanListenEvent_t _run_wait_ask_freq_pair(uint32_t now_tick)
         proto_frame_t frame;
         if (app_msg_receive_take_frame(&frame) == PROTO_ERR_OK)
         {
-            /* ASK_FREQ_PAIR：frame_handler 学上游地址并回传 FREQ_PAIR（调制器转 SENDING），
+            /* ASK_FREQ_PAIR：frame_handler 学上游地址并覆盖暂存 FREQ_PAIR 回复，
              * 阶段门禁在 frame_handler 内靠 WAIT_ASK_FREQ_PAIR 过滤，无关帧不会误推进。*/
             (void)app_frame_handler_dispatch(&frame, now_tick, NULL);
 
-            /* frame_handler 若回了 FREQ_PAIR，调制器已进入发送态：
-             * 停解调、记录发完兜底时刻，切 SEND_FREQ_PAIR 等调制器回 IDLE。*/
-            if (bsw_bfsk_mod_get_state() != BSW_BFSK_MOD_IDLE)
+            /* H1 修复：不再靠“调制器已离开 IDLE”推断回复已启动（异步泵时代
+             * 的竞态：泵尚未运行则恒判未发 → 空等总控超时）。改为显式
+             * try_start() 同步启动发送（内部先停解调），记录发完兜底时刻，
+             * 切 SEND_FREQ_PAIR 等调制器回 IDLE。*/
+            if (app_msg_send_has_pending())
             {
+                (void)app_msg_send_try_start();
                 app_msg_receive_stop();
                 s_ctx.send_freq_pair_tx_done_deadline = now_tick
                                                       + LISTEN_SEND_FREQ_PAIR_TX_DONE_MAX_MS;
@@ -855,13 +685,6 @@ static ScanListenEvent_t _run_wait_ask_freq_pair(uint32_t now_tick)
         return SCAN_LISTEN_EVENT_NONE;
     }
 
-    /* 解调异常终止（bit 缓冲满，仅 stop() 之外的唯一停收路径）
-     * 但总控尚未截止 → 重启解调继续监听，总控截止保持不变 */
-    if (ev == MSG_RECEIVE_EVENT_SESSION_END)
-    {
-        _restart_rx_demod(now_tick);
-    }
-
     return SCAN_LISTEN_EVENT_NONE;
 }
 
@@ -878,7 +701,9 @@ static ScanListenEvent_t _run_wait_ask_freq_pair(uint32_t now_tick)
  */
 static ScanListenEvent_t _run_send_freq_pair(uint32_t now_tick)
 {
-    bool tx_done = (bsw_bfsk_mod_get_state() == BSW_BFSK_MOD_IDLE);
+    /* 发完 = 调制器回 IDLE 且无暂存待发帧：try_start() 失败时回复帧仍暂存，
+     * 单判 IDLE 会误判发完（与 app_link._run_mod 同范式） */
+    bool tx_done = (bsw_bfsk_mod_get_state() == BSW_BFSK_MOD_IDLE) && !app_msg_send_has_pending();
     bool expired = ((int32_t)(now_tick - s_ctx.send_freq_pair_tx_done_deadline) >= 0);
 
     if (tx_done || expired)

@@ -21,7 +21,6 @@ extern "C" {
 #define SYS_STATE_SCAN    NODE_SCAN_LISTEN
 #define SYS_STATE_LINKED  NODE_LINKED
 #define SYS_STATE_WORK    NODE_LINKED  /* 工作模式对应 LINKED（频对已锁定） */
-#define SYS_STATE_ERROR   NODE_FAULT
 
 /* ========== APP 层入口原型 ========== */
 /* 实现见 app_main.c。

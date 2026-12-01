@@ -26,6 +26,7 @@
 #include "bsw_adc_ringbuf.h"
 #include "mcal_adc.h"
 #include "mcal_timer.h"
+#include "mcal_dma.h"   /* H2：实时读 DMA 剩余计数推算写位置 */
 #include "bsw_log.h"
 
 #include <string.h>
@@ -54,8 +55,9 @@
 static uint16_t s_buf[BSW_ADC_RINGBUF_CAPACITY] __attribute__((aligned(4)));
 
 /**
- * 下一次 DMA 将写入的位置（指向"待写入"格，写后递增）。
- * 由 DMA 半传输/全传输回调更新，snapshot()/read() 关中断读取。
+ * 停止采样时的写位置回退值（指向"待写入"格）。
+ * 由 DMA 半传输/全传输回调更新；运行中读者改用 _write_pos() 实时推算，
+ * 仅在 !s_running 时回退到本值。
  */
 static volatile uint16_t s_write_idx = 0;
 
@@ -85,6 +87,26 @@ static void _dma_cplt_cb(uint16_t *buf, uint32_t len)
     /* DMA 已写完 s_buf[CAPACITY-1] 并回环到 s_buf[0]，下一个待写位置 0。 */
     s_write_idx = 0;
     s_data_ready = 1;
+}
+
+/**
+ * @brief  实时推算 DMA 当前写位置（H2 修复）
+ * @retval 下一个待写格索引 [0, CAPACITY)
+ * @details 运行中由 DMA 剩余计数 CNDTR 实时推算：已写点数 = CAPACITY - CNDTR，
+ *          即下一个待写位置。粒度为单采样点（1ms），而非半缓冲回调的 256ms。
+ *          这样 100ms 能量窗在采满 100ms 后即为真实采样，calc_rms_sq 不再恒读
+ *          memset 零 → LBT/TX_GUARD/噪声监测能量检测恢复有效。
+ *          停止时 DMA 不再推进，回退到回调维护的 s_write_idx。
+ * @note   须在读者关中断临界区内调用，与随后的 memcpy 保持一致快照。
+ */
+static uint16_t _write_pos(void)
+{
+    if (s_running) {
+        uint32_t remaining = __HAL_DMA_GET_COUNTER(mcal_dma_get_handle_adc1());
+        return (uint16_t)(((uint32_t)BSW_ADC_RINGBUF_CAPACITY - remaining)
+                          & BSW_ADC_RINGBUF_CAPACITY_MASK);
+    }
+    return s_write_idx;
 }
 
 /* ================================================================ */
@@ -203,7 +225,7 @@ bsw_adc_ringbuf_ret_t bsw_adc_ringbuf_snapshot_n(uint16_t *out, uint16_t len)
 
     /* write_idx 指向"下一个待写"位置 → 最新一点是 write_idx - 1
      * 起点（最旧一点）= write_idx - len */
-    const uint16_t write_idx = s_write_idx;
+    const uint16_t write_idx = _write_pos();
     const uint16_t start     = (uint16_t)((write_idx
                                           + (uint16_t)BSW_ADC_RINGBUF_CAPACITY
                                           - len)
@@ -253,7 +275,7 @@ bsw_adc_ringbuf_ret_t bsw_adc_ringbuf_read(uint32_t index_back, uint16_t *out)
     uint32_t primask = __get_PRIMASK();
     __disable_irq();
 
-    const uint16_t write_idx = s_write_idx;
+    const uint16_t write_idx = _write_pos();
     /* 最新一点在 write_idx - 1，往回数 index_back 个点 = write_idx - 1 - index_back */
     const uint16_t src = (uint16_t)((write_idx
                                     + (uint16_t)BSW_ADC_RINGBUF_CAPACITY

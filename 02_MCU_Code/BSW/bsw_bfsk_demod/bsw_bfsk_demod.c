@@ -103,6 +103,7 @@ typedef struct {
     uint8_t  bit_buf[DEMOD_BIT_BUF_SIZE];  /* bit 流缓冲 */
     uint16_t bit_count;                     /* 当前累积的 bit 数量 */
     uint16_t consumed_bits;                 /* 已 drain 输出给上层的 bit 数（增量游标） */
+    bool     overflow;                      /* M2：本 pipe bit 缓冲曾满并复位（drain 时上报后清） */
 } demod_pipe_t;
 
 typedef struct {
@@ -294,12 +295,12 @@ static void _process_freq_result(demod_pipe_t *pipe, freq_id_t freq, uint32_t no
  */
 static void _push_bit(demod_pipe_t *pipe, uint8_t bit)
 {
-    /* 检查缓冲区是否已满 */
+    /* M2：缓冲区满 → 仅复位本流水线并置 overflow 标志，由上层丢半帧后继续监听。
+     * 不再置全局 DONE_ERR、不停 TIM1、不关比较器——另一通道仍可正常收帧。 */
     if (pipe->bit_count >= DEMOD_BIT_BUF_SIZE) {
-        /* 缓冲区满，停止接收（标记为错误） */
-        s_ctx.state = BSW_BFSK_DEMOD_DONE_ERR;
-        mcal_timer_ic_stop(MCAL_TIMER_TIM1);
-        COMPARATOR_CLOSE();
+        pipe->bit_count = 0;
+        pipe->consumed_bits = 0;
+        pipe->overflow = true;
         return;
     }
 
@@ -451,18 +452,27 @@ bsw_bfsk_demod_state_t bsw_bfsk_demod_get_state(void)
 bsw_bfsk_demod_ret_t bsw_bfsk_demod_drain_bits(uint8_t pipe_idx,
                                                uint8_t *bit_buf,
                                                uint16_t buf_bits,
-                                               uint16_t *out_bit_count)
+                                               uint16_t *out_bit_count,
+                                               bool *out_overflow)
 {
-    if ((bit_buf == NULL) || (out_bit_count == NULL)) {
+    if ((bit_buf == NULL) || (out_bit_count == NULL) || (out_overflow == NULL)) {
         return BSW_BFSK_DEMOD_ERR_PARAM;
     }
     if (pipe_idx >= DEMOD_PIPE_COUNT) {
         return BSW_BFSK_DEMOD_ERR_PARAM;
     }
     *out_bit_count = 0u;
+    *out_overflow = false;
 
     /* 每条流水线独立 drain：上行/下行各自交付各自的 bit 流 */
     demod_pipe_t *pipe = &s_ctx.pipe[pipe_idx];
+
+    /* M2：本流水线 bit 缓冲曾溢出 → 上报 overflow（上层丢半帧）并清标志。
+     * 须在"无新增 bit"早退之前判定：溢出复位后 bit_count 归零，仍要上报。 */
+    if (pipe->overflow) {
+        pipe->overflow = false;
+        *out_overflow = true;
+    }
 
     /* 逐 bit 交付：自上次 drain 以来新增多少 bit 就输出多少，不再按字节对齐 */
     if (pipe->bit_count <= pipe->consumed_bits) {
@@ -584,12 +594,4 @@ void HAL_TIM_IC_CaptureCallback(TIM_HandleTypeDef *htim)
         s_ctx.t_fall = ccr2;
         s_ctx.edge_state = EDGE_WAIT_RISE2;  /* 等待第二个上升沿 */
     }
-}
-
-/* ========== 兼容旧接口（占位） ========== */
-
-void bsw_bfsk_demod_on_ic_edge(uint32_t tick_us)
-{
-    /* 此函数已废弃，实际解调逻辑在 HAL_TIM_IC_CaptureCallback() 中实现 */
-    (void)tick_us;
 }

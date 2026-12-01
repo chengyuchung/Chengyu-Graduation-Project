@@ -1,11 +1,11 @@
 /**
  * @file    bsw_bfsk_mod.c
- * @brief   BFSK 调制器 - BSW 层实现
+ * @brief   BFSK 调制器 - BSW 层实现（纯波形引擎）
  *
  * 调制链路：
  *   1. 字节流 → bit 流（MSB first）
  *   2. bit 流 → 频率序列（bit=0 → f0，bit=1 → f1）
- *   3. 每个 bit 持续 bit_period_ms，通过定时器控制
+ *   3. 每个 bit 持续 bit_period_ms，由 run() 逐 bit 顺序推进
  *   4. 调用 bsw_dac_wave_select() 切换频率
  *
  * 功放时序管理：
@@ -17,23 +17,23 @@
  *   bsw_bfsk_mod_send()                     完全关闭
  *   状态转 WARMUP                           状态转 IDLE
  *
- * 状态机：
+ * 状态机（4 态）：
  *   IDLE → 调用 send() → WARMUP（开启功放，等待预热）
- *   WARMUP → 预热完成 → SENDING（逐 bit 发送，定时器驱动）
+ *   WARMUP → 预热完成 → SENDING（逐 bit 发送）
  *   SENDING → 所有 bit 完成 → COOLDOWN（等待冷却）
  *   COOLDOWN → 冷却完成 → IDLE（关闭功放）
  *   任何状态 → 调用 stop() → IDLE（立即停止，关闭功放）
  *
+ * 半双工：本模块不触碰 ADC、不做发前监听。LBT 与"先停解调再发送"的互锁
+ *         由应用层（app_msg_send / app_link）编排。
+ *
  * @dependency  bsw_dac_wave   (频率切换)
  *              bsw_power_ctrl (功放控制)
- *              mcal_timer     (定时器，控制 bit 速率)
  */
 
 #include "bsw_bfsk_mod.h"
-#include "mcal_syscfg.h"   /* 比特周期（监听填充时长推导基准） */
 #include "bsw_dac_wave.h"
 #include "bsw_power_ctrl.h"
-#include "bsw_adc_ringbuf.h"   /* 发前监听：总线能量测量 */
 
 #include <string.h>
 
@@ -53,20 +53,12 @@
  */
 #define BSW_BFSK_MOD_PA_COOLDOWN_MS  (10U)
 
-/**
- * 发前监听窗口填满所需时长（ms）= 能量窗长（当前 100ms）
- * @details ADC 采样率 1000Hz、能量窗 100 点 = 100ms（随扫频步进推导）；
- *          开启 ADC 后必须等新鲜采样填满窗口，否则测到的是陈旧数据。
- *          与比特周期解耦（与 calc_rms_sq 能量窗一致）。
- */
-#define BSW_BFSK_MOD_LISTEN_FILL_MS  (MCAL_SYS_CFG_ENERGY_WINDOW_MS)
-
 /* ========== 内部状态 ========== */
 
 /**
  * @brief BFSK 调制器上下文结构体
  * @details 存储调制状态和缓冲区
- * 
+ *
  * 生命周期：
  * - 初始化：bsw_bfsk_mod_init() 清零所有字段
  * - 使用：state 字段在状态间流转
@@ -77,26 +69,22 @@ typedef struct
     uint16_t f0_dhz;                        /* 低频点（bit=0），0.1Hz 单位 */
     uint16_t f1_dhz;                        /* 高频点（bit=1），0.1Hz 单位 */
     uint32_t bit_period_ms;                 /* 每 bit 持续时间 */
-    
+
     uint8_t  tx_buf[BSW_BFSK_MOD_MAX_BYTES]; /* 待发送字节缓冲 */
     uint16_t tx_len;                        /* 字节数 */
-    uint16_t tx_bit_count;                  /* 当前字节的总 bit 数 */
-    
+    uint16_t tx_bit_count;                  /* 当前帧的总 bit 数 */
+
     uint16_t current_bit_idx;               /* 当前正在发送的 bit 索引 */
     uint32_t bit_start_ms;                  /* 当前 bit 开始时刻 */
-    
+
     uint32_t phase_start_ms;                /* 阶段开始时刻（用于预热/冷却计时） */
-    uint32_t listen_start_ms;               /* 发前监听开始时刻（0 = 未锚定） */
-    bool listen_enabled;                    /* 发前监听使能（扫频/握手等时序敏感阶段关闭） */
-    
+
     bsw_bfsk_mod_state_t state;             /* 状态机 */
 } bsw_bfsk_mod_ctx_t;
 
 /**
  * @brief 调制器全局上下文
- * @rationale: 必须是静态全局，因为 ISR 和应用层都需要访问状态
- * @thread-safe: 应用层在发送前检查状态为 IDLE；bsw_bfsk_mod_run() 在应用主循环中单线程调用
- * @isr: bsw_bfsk_mod_on_bit_timer() 可能在硬件定时器 ISR 中调用（尚未启用）
+ * @thread-safe: 应用层在发送前检查状态为 IDLE；bsw_bfsk_mod_run() 由 Fsm 任务单线程调用
  */
 static bsw_bfsk_mod_ctx_t s_ctx = {0};
 
@@ -126,10 +114,10 @@ static void _send_current_bit(void)
     if (s_ctx.current_bit_idx >= s_ctx.tx_bit_count) {
         return;  /* 已发送完所有 bit */
     }
-    
+
     uint8_t bit_val = _get_bit(s_ctx.tx_buf, s_ctx.current_bit_idx);
     bsw_dac_wave_reg_t reg = (bit_val == 0) ? BSW_DAC_WAVE_REG_0 : BSW_DAC_WAVE_REG_1;
-    
+
     bsw_dac_wave_select(reg);  /* 切换频率 */
 }
 
@@ -139,7 +127,6 @@ bsw_bfsk_mod_ret_t bsw_bfsk_mod_init(void)
 {
     memset(&s_ctx, 0, sizeof(s_ctx));
     s_ctx.state = BSW_BFSK_MOD_IDLE;
-    s_ctx.listen_enabled = true;   /* 默认发前监听；扫频/握手阶段由 enable_listen(false) 关闭 */
     return BSW_BFSK_MOD_OK;
 }
 
@@ -150,11 +137,11 @@ bsw_bfsk_mod_ret_t bsw_bfsk_mod_set_freq(uint16_t f0_dhz,
     if (f0_dhz == 0 || f1_dhz == 0 || bit_period_ms == 0) {
         return BSW_BFSK_MOD_ERR_PARAM;
     }
-    
+
     s_ctx.f0_dhz = f0_dhz;
     s_ctx.f1_dhz = f1_dhz;
     s_ctx.bit_period_ms = bit_period_ms;
-    
+
     /* 装载频率到 DAC（0.1Hz 单位） */
     if (bsw_dac_wave_set_freq(BSW_DAC_WAVE_REG_0, f0_dhz) != BSW_DAC_WAVE_OK) {
         return BSW_BFSK_MOD_ERR_HW;
@@ -162,7 +149,7 @@ bsw_bfsk_mod_ret_t bsw_bfsk_mod_set_freq(uint16_t f0_dhz,
     if (bsw_dac_wave_set_freq(BSW_DAC_WAVE_REG_1, f1_dhz) != BSW_DAC_WAVE_OK) {
         return BSW_BFSK_MOD_ERR_HW;
     }
-    
+
     return BSW_BFSK_MOD_OK;
 }
 
@@ -173,7 +160,7 @@ bsw_bfsk_mod_ret_t bsw_bfsk_mod_send(const uint8_t *data, uint16_t len)
     {
         return BSW_BFSK_MOD_ERR_PARAM;
     }
-    
+
     /* 为什么必须检查状态：
      * 防止重复发送导致：
      * 1. 功放状态错乱（已开启功放再次开启）
@@ -182,52 +169,36 @@ bsw_bfsk_mod_ret_t bsw_bfsk_mod_send(const uint8_t *data, uint16_t len)
      */
     if (s_ctx.state != BSW_BFSK_MOD_IDLE)
     {
-        return BSW_BFSK_MOD_ERR_STATE;  /* 正在发送或出错中 */
+        return BSW_BFSK_MOD_ERR_STATE;  /* 正在发送中 */
     }
-    
+
     /* 拷贝数据到内部缓冲 */
     memcpy(s_ctx.tx_buf, data, len);
     s_ctx.tx_len = len;
     s_ctx.tx_bit_count = len * 8u;
-    
+
     /* 初始化发送状态 */
     s_ctx.current_bit_idx = 0u;
     s_ctx.bit_start_ms = 0u;
     s_ctx.phase_start_ms = 0u;  /* 等 run() 更新为当前时刻 */
-    
+
     /* 为什么先唤醒 DAC：收发链路在用完后会把 DAC 休眠（bsw_dac_wave_sleep(true)），
      * 此处不唤醒则功放虽开但无载波输出，整帧静默丢失（与 1010 路径的 sleep(false) 同理） */
     (void)bsw_dac_wave_sleep(false);
 
-    /* 为什么先发前监听（LISTEN 前置态，由 run() 推进判定）：
-     * 1. 避碰撞：总线上尚有他节点波形时直接发会互相干扰；
-     * 2. 避噪声：强噪声期间发送易造成对端 bit 错/CRC 失败。
-     * 开启 ADC 采集总线能量：安静 → 开功放转 WARMUP；忙 → 上限后强制。
-     * 功放推迟到 _enter_warmup() 才开，监听期间无任何波形输出。
-     * 扫频/握手阶段时序精密（会话/时隙/互发窗口均随扫频推导），由
-     * bsw_bfsk_mod_enable_listen(false) 关闭本机制直接发送。 */
-    if (s_ctx.listen_enabled)
-    {
-        (void)bsw_adc_ringbuf_enable();
-        s_ctx.listen_start_ms = 0;   /* 由 run() 首次调用锚定当前时刻 */
-        s_ctx.state = BSW_BFSK_MOD_LISTEN;
-    }
-    else
-    {
-        _enter_warmup();   /* 功放开启失败时内部回落 IDLE，调用方按调制器忙结算 */
-    }
-    
+    /* 开功放进入预热。发前监听（LBT）与停解调互锁已由应用层在调用 send()
+     * 之前完成，本模块只负责波形输出。功放开启失败时内部回落 IDLE。 */
+    _enter_warmup();
+
     return BSW_BFSK_MOD_OK;
 }
 
 /**
- * @brief 结束发前监听、进入预热：关 ADC，开功放
+ * @brief 进入预热：开功放
  * @details 功放控制失败则放弃本次发送回 IDLE（调用方按调制器忙结算）
  */
 static void _enter_warmup(void)
 {
-    bsw_adc_ringbuf_disable();
-
     if (bsw_power_ctrl_on(POWER_CH_PA) != POWER_CTRL_OK)
     {
         /* 功放控制失败：放弃本次发送 */
@@ -245,35 +216,6 @@ void bsw_bfsk_mod_run(uint32_t now_tick)
 {
     switch (s_ctx.state)
     {
-        case BSW_BFSK_MOD_LISTEN:
-        {
-            if (s_ctx.listen_start_ms == 0)
-            {
-                s_ctx.listen_start_ms = now_tick;
-                return;
-            }
-
-            uint32_t listen_elapsed = now_tick - s_ctx.listen_start_ms;
-
-            /* 窗口填满（一个比特周期的新鲜采样）后才开始安静判定 */
-            if (listen_elapsed >= BSW_BFSK_MOD_LISTEN_FILL_MS)
-            {
-                if (bsw_adc_ringbuf_calc_rms_sq() <= BSW_ADC_RINGBUF_SIGNAL_THRESHOLD)
-                {
-                    /* 总线安静：开功放进入预热 */
-                    _enter_warmup();
-                    return;
-                }
-            }
-
-            /* 总线忙：到达上限强制发送（避免扣住 ACK 与对端互锁） */
-            if (listen_elapsed >= BSW_BFSK_MOD_LISTEN_MAX_MS)
-            {
-                _enter_warmup();
-            }
-            return;
-        }
-
         case BSW_BFSK_MOD_WARMUP:
         {
             /* 为什么分两步检查：
@@ -286,14 +228,14 @@ void bsw_bfsk_mod_run(uint32_t now_tick)
                 s_ctx.phase_start_ms = now_tick;
                 return;
             }
-            
+
             /* 检查预热是否完成 */
             uint32_t warmup_elapsed = now_tick - s_ctx.phase_start_ms;
             if (warmup_elapsed < BSW_BFSK_MOD_PA_WARMUP_MS)
             {
                 return;  /* 预热未完成，继续等待 */
             }
-            
+
             /* 为什么立即发送第 0 个 bit：
              * 预热完成后，功放已稳定，可以立即开始发送
              * 第一个 bit 的频率决定了通信信号，不能延迟
@@ -304,26 +246,22 @@ void bsw_bfsk_mod_run(uint32_t now_tick)
             _send_current_bit();  /* 立即发送第 0 个 bit 对应的频率 */
             break;
         }
-        
+
         case BSW_BFSK_MOD_SENDING:
         {
-            /* 为什么按毫秒计时而非逐 bit 计数：
-             * 1. 系统时间戳（now_tick）提供可靠的时间基准
-             * 2. 通过时间差与 bit_period_ms 比对，计算应发送到第几个 bit
-             * 3. 允许在定时误差范围内自动调整，比严格递增更鲁棒
-             */
-            uint32_t elapsed_ms = now_tick - s_ctx.bit_start_ms;
-            uint32_t target_bit_idx = elapsed_ms / s_ctx.bit_period_ms;
-            
-            /* 未到切换时刻 */
-            if (target_bit_idx == s_ctx.current_bit_idx)
+            /* M1：逐 bit 顺序推进，每个 bit 必须发满 bit_period_ms 才切换下一个。
+             * 不再用 target = elapsed/period 直接赋值跳 bit——任务调度延迟时
+             * 那样会跳过若干 bit、缩短帧空中时长导致对端解调错位。
+             * 改为起点累加一个周期、索引递增 1：延迟时拉长帧而非丢 bit。 */
+            if ((now_tick - s_ctx.bit_start_ms) < s_ctx.bit_period_ms)
             {
-                return;
+                return;  /* 当前 bit 未发满，继续等待 */
             }
-            
-            /* 切换到下一个 bit */
-            s_ctx.current_bit_idx = target_bit_idx;
-            
+
+            /* 当前 bit 已发满：推进到下一个 bit，起点累加一个周期保持节拍 */
+            s_ctx.bit_start_ms += s_ctx.bit_period_ms;
+            s_ctx.current_bit_idx++;
+
             /* 为什么完成后进入 COOLDOWN 而非直接 IDLE：
              * 1. 硬件要求：频率切换后需稳定 10ms 才能关闭功放
              * 2. 防止残留：防止频率叠加、功放不稳定
@@ -335,12 +273,12 @@ void bsw_bfsk_mod_run(uint32_t now_tick)
                 s_ctx.phase_start_ms = now_tick;  /* 记录冷却开始时刻 */
                 return;
             }
-            
-            /* 发送当前 bit */
+
+            /* 发送下一个 bit */
             _send_current_bit();
             break;
         }
-        
+
         case BSW_BFSK_MOD_COOLDOWN:
         {
             /* 为什么需要冷却阶段：
@@ -355,7 +293,7 @@ void bsw_bfsk_mod_run(uint32_t now_tick)
             {
                 return;  /* 冷却未完成，继续等待 */
             }
-            
+
             /* 冷却完成，关闭功放，回到空闲状态 */
             bsw_power_ctrl_off(POWER_CH_PA);
             s_ctx.state = BSW_BFSK_MOD_IDLE;
@@ -363,11 +301,10 @@ void bsw_bfsk_mod_run(uint32_t now_tick)
             s_ctx.tx_len = 0;
             break;
         }
-        
+
         case BSW_BFSK_MOD_IDLE:
-        case BSW_BFSK_MOD_DONE_OK:
         default:
-            /* 空闲或已完成，无需处理 */
+            /* 空闲，无需处理 */
             break;
     }
 }
@@ -387,67 +324,12 @@ bsw_bfsk_mod_ret_t bsw_bfsk_mod_stop(void)
      */
     bsw_power_ctrl_off(POWER_CH_PA);
 
-    /* 若停在 LISTEN 阶段，连同监听用的 ADC 一起关闭 */
-    bsw_adc_ringbuf_disable();
-    
     /* 清空所有状态 */
     s_ctx.state = BSW_BFSK_MOD_IDLE;
     s_ctx.current_bit_idx = 0u;
     s_ctx.tx_len = 0u;
     s_ctx.phase_start_ms = 0u;
     s_ctx.bit_start_ms = 0u;
-    s_ctx.listen_start_ms = 0u;
-    
+
     return BSW_BFSK_MOD_OK;
-}
-
-void bsw_bfsk_mod_enable_listen(bool enabled)
-{
-    s_ctx.listen_enabled = enabled;
-}
-
-bool bsw_bfsk_mod_listen_enabled(void)
-{
-    return s_ctx.listen_enabled;
-}
-
-/* ========== 定时器回调 ========== */
-
-/**
- * @brief   定时器回调：每个 bit_period_ms 触发一次
- * @param   now_tick ISR 中获取的当前时刻（xTaskGetTickCountFromISR() 或等效值）
- * @note    由 mcal_timer ISR 注册
- * @details 本函数负责：取下一个 bit → 切换 DAC 频率 → 推进状态机
- * 
- * @rationale: 为什么接收时间参数而非内部获取
- * - ISR 中禁止调用 HAL_GetTick()（与 FreeRTOS SysTick 冲突）
- * - 时间由调用者（mcal_timer ISR）从 FreeRTOS API 获取
- * - 确保与应用层时间戳来源一致
- */
-void bsw_bfsk_mod_on_bit_timer(uint32_t now_tick)
-{
-    /* 该回调由 mcal_timer 在每个 bit_period_ms 时刻调用
-     * 若采用硬定时器精确控制，可以在这里推进状态
-     */
-    
-    if (s_ctx.state != BSW_BFSK_MOD_SENDING)
-    {
-        return;
-    }
-    
-    /* 在 SENDING 阶段，推进到下一个 bit */
-    s_ctx.current_bit_idx++;
-    
-    if (s_ctx.current_bit_idx >= s_ctx.tx_bit_count)
-    {
-        /* 为什么在 ISR 中记录冷却开始时刻：
-         * 最后一个 bit 刚好被处理，需要立即开始计时冷却阶段
-         * 使用参数传入的 now_tick，避免调用 HAL_GetTick()
-         */
-        s_ctx.state = BSW_BFSK_MOD_COOLDOWN;
-        s_ctx.phase_start_ms = now_tick;  /* 记录冷却开始时刻 */
-        return;
-    }
-    
-    _send_current_bit();
 }

@@ -95,6 +95,7 @@ static void _tim1_init(void)
     }
 
     sConfigIC.ICPolarity = TIM_INPUTCHANNELPOLARITY_FALLING;
+    sConfigIC.ICSelection = TIM_ICSELECTION_INDIRECTTI;  /* CH2 改看 TI1(PA8) 下降沿：单线半周期，PA9 留给串口 */
     if (HAL_TIM_IC_ConfigChannel(&s_htim1, &sConfigIC, TIM_CHANNEL_2) != HAL_OK) {
         Error_Handler();
     }

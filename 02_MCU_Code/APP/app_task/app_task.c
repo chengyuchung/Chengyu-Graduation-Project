@@ -22,7 +22,6 @@
 
 #include "bsw_log.h"
 #include "app_sensor.h"
-#include "bsw_bfsk_mod.h"
 #include "app_msg_send.h"
 #include "app_node_fsm.h"
 #include "app_freq_detector.h"
@@ -33,7 +32,6 @@
 static osThreadId h_task_sensor = NULL;
 static osThreadId h_task_cmd = NULL;
 static osThreadId h_task_fsm = NULL;
-static osThreadId h_task_tx = NULL;
 /* TODO: 加任务时在这里追加句柄：
  *  static osThreadId h_task_link = NULL;
  */
@@ -75,7 +73,8 @@ static void app_task_cmd(void const *arg)
     }
 }
 
-/** Fsm 任务：每隔 APP_TASK_FSM_TICK_MS ms（10ms）跑一次频率检测 + 节点主状态机 */
+/** Fsm 任务：每隔 APP_TASK_FSM_TICK_MS ms（10ms）跑一次
+ *  频率检测 + 节点主状态机 + 调制器推进（同步半双工：收发同一任务串行） */
 static void app_task_fsm(void const *arg)
 {
     (void)arg;
@@ -87,27 +86,15 @@ static void app_task_fsm(void const *arg)
          *    detected_* 标志）由本任务独占读写，无跨任务竞态。 */
         app_freq_detector_task(now);
 
-        /* 2. 驱动节点主状态机（含 app_link 解调流水线），消费上一步检测结果 */
+        /* 2. 驱动节点主状态机（含 app_link 解调流水线 + TX 相位同步发送），
+         *    消费上一步检测结果 */
         app_node_fsm_run(now);
 
+        /* 3. 推进调制器状态机（WARMUP → SENDING → COOLDOWN → IDLE）。
+         *    发送由状态机 TX 相位显式 try_start 启动，本处只推进波形引擎 */
+        app_msg_send_run(now);
+
         osDelay(APP_TASK_FSM_TICK_MS);
-    }
-}
-
-/** Tx 任务：每隔 APP_TASK_TX_TICK_MS ms（10ms）跑一次发送链路 */
-static void app_task_tx(void const *arg)
-{
-    (void)arg;
-    for (;;) {
-        uint32_t now = xTaskGetTickCount();
-
-        /* 1. 推进调制器状态机（WARMUP → SENDING → COOLDOWN → IDLE） */
-        bsw_bfsk_mod_run(now);
-
-        /* 2. 调制器回 IDLE 后逐帧发出暂存帧（单帧串行，fire-and-forget） */
-        app_msg_send_pump(now);
-
-        osDelay(APP_TASK_TX_TICK_MS);
     }
 }
 
@@ -142,9 +129,6 @@ osThreadDef(Cmd, app_task_cmd,
 osThreadDef(Fsm, app_task_fsm,
              APP_TASK_FSM_PRIORITY, 1, APP_TASK_FSM_STACK_BYTES);
 
-osThreadDef(Tx, app_task_tx,
-             APP_TASK_TX_PRIORITY, 1, APP_TASK_TX_STACK_BYTES);
-
 /* TODO: 加任务时在这里追加，例如：
  *  osThreadDef(Link, app_task_link, osPriorityNormal, 1, 512);
  */
@@ -167,7 +151,6 @@ static const task_desc_t s_task_table[] = {
     { "Sensor", osThread(Sensor), &h_task_sensor },
     { "Cmd",    osThread(Cmd),    &h_task_cmd    },
     { "Fsm",    osThread(Fsm),    &h_task_fsm    },
-    { "Tx",     osThread(Tx),     &h_task_tx     },
 };
 
 /* ========== 对外接口 ========== */

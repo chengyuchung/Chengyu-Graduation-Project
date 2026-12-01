@@ -1,25 +1,28 @@
 /**
  * @file    app_msg_send.c
- * @brief   消息发送模块 - 即发即忘的单帧暂存发送
+ * @brief   消息发送模块 - 即发即忘的单帧暂存 + 同步发送服务
  *
  * 设计要点：
  * - 单帧暂存缓冲：app_msg_send_frame() / app_msg_send_ack() 只打包暂存；
- *   app_msg_send_pump() 在调制器 IDLE 时执行物理发送。
+ *   物理发送由调用方（FSM 的 TX 相位）显式调 app_msg_send_try_start() 启动。
+ * - 中央互锁：try_start() 内部先 app_msg_receive_stop() 再 bsw_bfsk_mod_send()，
+ *   半双工（要么解调、要么调制）由构造保证，任何调用方无法绕过"先停收"。
+ * - app_msg_send_run(now) = bsw_bfsk_mod_run(now)，由 Fsm 任务每 tick 调用，
+ *   推进调制器 WARMUP → SENDING → COOLDOWN → IDLE。
  * - 无链路层 ACK/NACK/重传：业务帧即发即忘（fire-and-forget）。
  *   端到端监督由井上主机通过 QUERY_HEARTBEAT / RESPOND_HEARTBEAT
  *   以及逐跳下游存活定时器（ALARM_LINK_FAIL / ALARM_LINK_RESTORE）完成。
- * - app_msg_send_ack() 为握手回复（仅 ASK_FREQ_PAIR）的直发通道：
- *   打包进暂存缓冲并标记 is_direct，由 pump 绕过发送前监听发出。
- * - hold/permit 在 NODE_SCAN 期间冻结普通泵发（直发帧不受冻结）；
- *   暂存帧保留实现断点续传。
- * - 线程模型：唯一的物理发送点收敛在 app_msg_send_pump()（Tx 任务），
- *   消除 Fsm 任务直发 bsw_bfsk_mod_send 造成的跨任务竞态；frame/ack 仅由
- *   Fsm 任务写缓冲，pump 仅由 Tx 任务消费缓冲（单槽 + is_staged 串行化）。
+ * - app_msg_send_ack() 为握手回复（ASK_FREQ_PAIR）的覆盖式暂存通道：
+ *   握手帧优先级高于残留业务帧；发前监听（LBT）策略由 app_link 编排，
+ *   握手路径跳过 LBT 直接 try_start()。
+ * - 线程模型：frame/ack/try_start/run 全部由 Fsm 任务调用（单槽串行化），
+ *   无跨任务竞态。
  */
 
 #include "app_msg_send.h"
 #include "bsw_proto.h"
 #include "bsw_bfsk_mod.h"
+#include "app_msg_receive.h" /* 中央互锁：try_start 内先停解调 */
 #include "app_msg_freq.h"   /* 频点权威 + APP_MSG_FREQ_BIT_PERIOD_MS */
 #include "bsw_node_id.h"    /* 本机/上游地址：告警路由 */
 #include <string.h>
@@ -35,24 +38,15 @@ typedef struct
     uint8_t packed_buf[PROTO_FRAME_MAX];    /* 打包后字节流 */
     uint16_t packed_len;                    /* 打包后字节数 */
     bool is_staged;                         /* 已暂存，尚未物理发出 */
-    bool is_direct;                         /* true=握手直发（绕过监听）；false=普通帧（走监听） */
 } TxPendingBuffer_t;
 
 /* ========== 模块状态 ========== */
 
-/** 暂存缓冲（单帧串行：Fsm 任务写、Tx 任务泵发时消费） */
+/** 暂存缓冲（单帧串行：Fsm 任务写、try_start 消费） */
 static TxPendingBuffer_t s_tx_buffer = {0};
 
 /** 模块初始化标志 */
 static bool s_is_initialized = false;
-
-/**
- * 发送冻结标志：
- * true = 泵发停止物理发送，但暂存帧保留（断点续传）；
- * 进入 NODE_SCAN 时置位，回到 NODE_LINKED 时清除。
- * 直发通道 app_msg_send_ack()（握手帧）有意不受冻结门控。
- */
-static bool s_tx_held = false;
 
 /* ========== 内部辅助 ========== */
 
@@ -62,7 +56,6 @@ static bool s_tx_held = false;
 static void msg_send_clear_buffer(void)
 {
     s_tx_buffer.is_staged = false;
-    s_tx_buffer.is_direct = false;
     s_tx_buffer.packed_len = 0;
 
     /* 擦除缓冲内容，防止过期数据被误用 */
@@ -97,31 +90,12 @@ static msg_send_ret_t msg_send_load_freq(void)
     return (ret == BSW_BFSK_MOD_OK) ? MSG_SEND_OK : MSG_SEND_ERR_MOD_FAIL;
 }
 
-static bsw_bfsk_mod_ret_t msg_send_mod_send_direct(const uint8_t *data, uint16_t len);
-
-/**
- * @brief 绕过发送前监听的直发（仅握手回复使用）
- * @details 握手期间对端正以紧凑超时等待；监听等待（最坏 500ms）会吃掉
- *          对端的超时余量。保存/恢复模式保证模块级"禁用监听"状态
- *          （扫频各阶段使用）不受影响。
- */
-static bsw_bfsk_mod_ret_t msg_send_mod_send_direct(const uint8_t *data, uint16_t len)
-{
-    bool listen_saved = bsw_bfsk_mod_listen_enabled();
-
-    bsw_bfsk_mod_enable_listen(false);
-    bsw_bfsk_mod_ret_t ret = bsw_bfsk_mod_send(data, len);
-    bsw_bfsk_mod_enable_listen(listen_saved);
-
-    return ret;
-}
-
 /**
  * @brief 组装并暂存链路故障/恢复对的 ALARM 帧
  * @param msg PROTO_ALARM_LINK_FAIL 或 PROTO_ALARM_LINK_RESTORE
  * @param node_addr 检出故障/重建链路的节点（载荷字节 0）
  * @param down_addr 其下游邻居（载荷字节 1）
- * @return MSG_SEND_OK = 已暂存，由泵发发出
+ * @return MSG_SEND_OK = 已暂存，由 try_start() 发出
  *
  * @details 无上游节点 = 无上报路径：静默丢弃（井上节点不会进入这些路径）。
  *          发送方向强制切为上行。
@@ -154,7 +128,6 @@ static msg_send_ret_t msg_send_report_link_alarm(proto_alarm_msg_t msg,
 void app_msg_send_init(void)
 {
     msg_send_clear_buffer();
-    s_tx_held = false;
     s_is_initialized = true;
 }
 
@@ -176,8 +149,8 @@ msg_send_ret_t app_msg_send_frame(const proto_frame_t *p_frame)
         return MSG_SEND_ERR_BUSY;
     }
 
-    /* 只打包暂存；物理发送在 app_msg_send_pump() 中待调制器回到
-     * IDLE 后执行（避免背靠背 mod_send 冲突） */
+    /* 只打包暂存；物理发送由调用方在 TX 相位显式调
+     * app_msg_send_try_start() 启动（调制器 IDLE 时才可发） */
     proto_err_t pack_ret = proto_frame_pack(
         s_tx_buffer.packed_buf,
         sizeof(s_tx_buffer.packed_buf),
@@ -190,64 +163,56 @@ msg_send_ret_t app_msg_send_frame(const proto_frame_t *p_frame)
         return MSG_SEND_ERR_PARAM;  /* 打包失败 */
     }
 
-    s_tx_buffer.is_direct = false;
     s_tx_buffer.is_staged = true;
     return MSG_SEND_OK;
 }
 
-void app_msg_send_pump(uint32_t now_tick)
+bool app_msg_send_try_start(void)
 {
-    (void)now_tick;
+    bsw_bfsk_mod_ret_t mod_ret;
 
     if (!s_is_initialized)
     {
-        return;
-    }
-
-    /* 冻结（NODE_SCAN）只拦普通业务帧；握手直发帧必须发出 */
-    if (s_tx_held && !s_tx_buffer.is_direct)
-    {
-        return;
+        return false;
     }
 
     if (!s_tx_buffer.is_staged)
     {
-        return;
+        return false;
     }
 
     /* 调制器仍忙（WARMUP/SENDING/COOLDOWN）：保留暂存，稍后重试 */
     if (bsw_bfsk_mod_get_state() != BSW_BFSK_MOD_IDLE)
     {
-        return;
+        return false;
     }
 
     if (msg_send_load_freq() != MSG_SEND_OK)
     {
-        return;  /* 频点未锁定：保留暂存，下个节拍重试 */
+        return false;  /* 频点未锁定：保留暂存，下个节拍重试 */
     }
 
-    /* 唯一物理发送点：普通帧 / 握手帧均在本任务（Tx）串行发出，
-     * 消除 Fsm 任务直发 bsw_bfsk_mod_send 造成的跨任务竞态 */
-    bsw_bfsk_mod_ret_t mod_ret;
-    if (s_tx_buffer.is_direct)
-    {
-        /* 握手帧：对端正以紧凑超时等待，绕过发送前监听 */
-        mod_ret = msg_send_mod_send_direct(s_tx_buffer.packed_buf,
-                                           s_tx_buffer.packed_len);
-    }
-    else
-    {
-        mod_ret = bsw_bfsk_mod_send(s_tx_buffer.packed_buf,
-                                    s_tx_buffer.packed_len);
-    }
+    /* 中央互锁（半双工由构造保证）：任何物理发送前先停解调，
+     * 调用方无法绕过"先停收再发" */
+    app_msg_receive_stop();
 
+    mod_ret = bsw_bfsk_mod_send(s_tx_buffer.packed_buf,
+                                s_tx_buffer.packed_len);
     if (mod_ret != BSW_BFSK_MOD_OK)
     {
-        return;  /* 调制器拒绝：保留暂存，下个节拍重试 */
+        return false;  /* 调制器拒绝：保留暂存，下个节拍重试 */
     }
 
     /* 即发即忘：调制器已拷贝字节（memcpy），缓冲可清空 */
     msg_send_clear_buffer();
+    return true;
+}
+
+void app_msg_send_run(uint32_t now_tick)
+{
+    /* 推进调制器状态机（WARMUP → SENDING → COOLDOWN → IDLE），
+     * 由 Fsm 任务每 tick 调用 */
+    bsw_bfsk_mod_run(now_tick);
 }
 
 bool app_msg_send_has_pending(void)
@@ -271,18 +236,6 @@ void app_msg_send_flush(void)
     msg_send_clear_buffer();
 }
 
-void app_msg_send_hold(void)
-{
-    /* 仅冻结泵发；缓冲保留供断点续传。
-     * app_msg_send_ack()（握手帧）有意绕过该门控 */
-    s_tx_held = true;
-}
-
-void app_msg_send_permit(void)
-{
-    s_tx_held = false;
-}
-
 msg_send_ret_t app_msg_send_ack(const proto_frame_t *p_frame)
 {
     if (!s_is_initialized)
@@ -295,8 +248,8 @@ msg_send_ret_t app_msg_send_ack(const proto_frame_t *p_frame)
         return MSG_SEND_ERR_PARAM;
     }
 
-    /* 握手回复（ASK_FREQ_PAIR）：打包进暂存缓冲并标记直发，
-     * 由 app_msg_send_pump() 在 Tx 任务统一物理发送（绕过监听）。
+    /* 握手回复（ASK_FREQ_PAIR）：覆盖式打包进暂存缓冲，
+     * 由调用方显式 try_start() 物理发送（握手路径跳过 LBT）。
      * 覆盖式写入：握手帧优先级高于可能残留的普通业务帧（断点续传的
      * 旧帧在重建链路前本就会被新链路流量替代），故不检查 is_staged。 */
     proto_err_t pack_ret = proto_frame_pack(
@@ -311,7 +264,6 @@ msg_send_ret_t app_msg_send_ack(const proto_frame_t *p_frame)
         return MSG_SEND_ERR_PARAM;
     }
 
-    s_tx_buffer.is_direct = true;
     s_tx_buffer.is_staged = true;
     return MSG_SEND_OK;
 }

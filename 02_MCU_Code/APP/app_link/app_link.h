@@ -6,7 +6,7 @@
  * 负责 LINKED 状态的生命周期与收发流水线，内部拆成四个子阶段：
  * - LINK_PHASE_DEMOD    ：解调，接收 BFSK 帧并还原为协议帧
  * - LINK_PHASE_PROCESS  ：处理，识别帧类型并完成业务逻辑（含转发/回复）
- * - LINK_PHASE_MOD      ：调制，等待发射机发完回复/转发帧
+ * - LINK_PHASE_MOD      ：调制，发前监听（LBT）+ 同步发送 + 等发完
  * - LINK_PHASE_TX_GUARD ：发送前总线能量静默检测（井上下发命令前）
  *
  * 子阶段推进全部由本模块内部完成，对外只上报 LinkEvent_t（主状态迁移）。
@@ -36,7 +36,7 @@ extern "C" {
 typedef enum {
     LINK_PHASE_DEMOD = 0,   /*!< 解调：接收并校验 BFSK 帧 */
     LINK_PHASE_PROCESS,     /*!< 处理：帧业务分发（含转发/回复） */
-    LINK_PHASE_MOD,         /*!< 调制：等待发射机回到 IDLE */
+    LINK_PHASE_MOD,         /*!< 调制：发前监听 + 同步发送 + 等发完 */
     LINK_PHASE_TX_GUARD,    /*!< 发送前总线能量静默检测 */
 } link_phase_t;
 
@@ -59,9 +59,9 @@ typedef enum {
  *
  * @details
  * 进入时依次完成：
- * - 解除 SCAN 阶段的发送冻结，保留帧断点续传
- * - 恢复发前监听（LINKED 常规通信）
- * - 复位子状态机上下文，回到 LINK_PHASE_DEMOD
+ * - 复位子状态机上下文
+ * - 有暂存告警/残留帧 → 进 LINK_PHASE_MOD 同步发出（M4：不先启解调）
+ * - 无 pending → 启动解调，回到 LINK_PHASE_DEMOD
  * - 刷新 LED 指示
  *
  * @note 若存在待上报的断链恢复，由内部触发 ALARM_LINK_RESTORE 上行。
@@ -79,10 +79,10 @@ void app_link_init(void);
  * @return 需要主状态迁移时返回事件，否则 LINK_EVENT_NONE
  *
  * @details
- * 内部三阶段循环：
- *  1. LINK_PHASE_DEMOD   ：等待并收全一帧，转 PROCESS
+ * 内部子阶段循环：
+ *  1. LINK_PHASE_DEMOD   ：等待并收全一帧，转 PROCESS（并消费井上发送请求）
  *  2. LINK_PHASE_PROCESS ：帧业务处理（含转发/回复），转 MOD
- *  3. LINK_PHASE_MOD     ：等待发完，再回 DEMOD
+ *  3. LINK_PHASE_MOD     ：LBT 发前监听 → try_start 发送 → 等发完，再回 DEMOD
  * 同时处理：SCAN 命令下发、上行静默超时、逐跳存活超时。
  */
 LinkEvent_t app_link_run(uint32_t now_tick);
@@ -102,11 +102,12 @@ link_phase_t app_link_get_phase(void);
  * @brief 井上节点主动发起一帧下行查询/控制
  * @param frame    待发送帧（dst 为端到端目标）
  * @param now_tick 当前系统毫秒节拍
- * @return true = 已受理并暂存；false = 非井上/不在 LINKED/发送缓冲忙/在途命令未解锁
+ * @return true = 已受理（投递单槽请求）；false = 非井上/不在 LINKED/非 DEMOD/在途未解锁/请求槽忙
  *
  * @details
- * 仅 LINK_PHASE_DEMOD 窗口可受理，受理后帧进入单槽发送缓冲，
- * 由 MOD 阶段的 pump 发出；发射机回到 IDLE 后恢复解调。
+ * 跨任务安全：Cmd 任务仅在临界区拷贝帧 + 置请求标志即返回；
+ * Fsm 在 LINK_PHASE_DEMOD 相位消费请求，执行暂存/停解调/开 ADC/武装 ax，
+ * 经 TX_GUARD → MOD（LBT + try_start）发出；发完恢复解调。
  */
 bool app_link_request_tx(const proto_frame_t *frame, uint32_t now_tick);
 
@@ -170,6 +171,29 @@ bool app_link_fault_cache_blocks(uint8_t target_addr);
  * @brief 当缓存故障与给定故障对匹配时清除缓存
  */
 void app_link_fault_cache_clear_match(uint8_t node_addr, uint8_t down_addr);
+
+/* ============================================================================ */
+/* LINKED 态 ADC 扫频偷看抑制（转发扫频命令期间防误触发）                          */
+/* ============================================================================ */
+
+/**
+ * @brief 抑制本机 ADC 扫频偷看（中继向下转发扫频命令成功后调用）
+ * @param now_tick 当前系统毫秒节拍
+ *
+ * @details 链型拓扑 ABCD：C-D 断链后终端经 A、B 下发扫频命令给 C，A/B 的 ADC
+ *          偷看也会检测到 C 扫频而抢先回落 SCAN_LISTEN，且时隙早于 D 会抢先
+ *          应答造成错链。故本机向下转发 PROTO_CONTROL_SCAN 成功后抑制偷看
+ *          并清累积扫频证据；下行建联结果帧（ALARM_LINK_FAIL/RESTORE）上行
+ *          经过本机时调 app_link_peek_resume() 恢复；结果帧丢失则超时自动
+ *          恢复（兜底，防永久抑制）。
+ */
+void app_link_peek_suppress(uint32_t now_tick);
+
+/**
+ * @brief 恢复本机 ADC 扫频偷看（下行建联结果帧上行经过本机时调用）
+ * @details 清抑制标志与累积扫频证据，偷看从全新会话恢复。
+ */
+void app_link_peek_resume(void);
 
 #ifdef __cplusplus
 }

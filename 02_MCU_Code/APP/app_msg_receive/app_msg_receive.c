@@ -16,9 +16,13 @@
 
 #include <stddef.h>            /* NULL */
 #include "bsw_bfsk_demod.h"   /* 解调器 + BSW_BFSK_DEMOD_BIT_BUF_SIZE */
+#include "bsw_bfsk_mod.h"     /* 半双工互锁守卫：调制器忙时拒绝启动解调 */
 
 /* 仲裁胜出通道：run() 里据双通道状态置位，take_frame/last_error 据此定位 */
 static uint8_t s_active_channel = 0u;
+
+/* 本机地址缓存：run() 里某通道溢出时复位对应协议层通道用 */
+static uint8_t s_local_addr = 0u;
 
 /* ========== 公共 API 实现 ========== */
 
@@ -27,6 +31,14 @@ void app_msg_receive_start(uint16_t f0_a_dhz, uint16_t f1_a_dhz,
                            uint32_t bit_period_ms,
                            uint8_t local_addr, uint32_t now_tick)
 {
+    /* 半双工互锁守卫：调制器非 IDLE（预热/发送/冷却）时拒绝启动解调，
+     * 防止边发边收自采。唯一发送点 try_start 已先停解调，此为双向防御。 */
+    if (bsw_bfsk_mod_get_state() != BSW_BFSK_MOD_IDLE) {
+        return;
+    }
+
+    s_local_addr = local_addr;   /* 缓存供 run() 溢出时复位对应通道协议层 */
+
     /* ① 复位双通道协议层：丢弃残留半帧（proto_rx_init 会清各自接收状态） */
     (void)proto_rx_init(0u, local_addr);
     (void)proto_rx_init(1u, local_addr);
@@ -54,10 +66,19 @@ msg_receive_event_t app_msg_receive_run(uint32_t now_tick)
     for (uint8_t ch = 0u; ch < PROTO_RX_CHANNEL_COUNT; ++ch)
     {
         uint16_t n_bits = 0;
-        if ((bsw_bfsk_demod_drain_bits(ch, bits, sizeof(bits), &n_bits)
-             == BSW_BFSK_DEMOD_OK) && (n_bits > 0u))
+        bool overflow = false;
+        if (bsw_bfsk_demod_drain_bits(ch, bits, sizeof(bits), &n_bits, &overflow)
+            == BSW_BFSK_DEMOD_OK)
         {
-            (void)proto_rx_feed_bits(ch, bits, n_bits);
+            if (overflow)
+            {
+                /* M2：本通道 bit 缓冲溢出 → 丢半帧，复位该通道协议层继续监听 */
+                (void)proto_rx_init(ch, s_local_addr);
+            }
+            if (n_bits > 0u)
+            {
+                (void)proto_rx_feed_bits(ch, bits, n_bits);
+            }
         }
     }
 
@@ -83,12 +104,6 @@ msg_receive_event_t app_msg_receive_run(uint32_t now_tick)
     {
         s_active_channel = 1u;
         return MSG_RECEIVE_EVENT_ERROR;
-    }
-
-    /* 解调异常终止（bit 缓冲满），但帧仍未凑齐 → 上报 SESSION_END */
-    if (bsw_bfsk_demod_get_state() == BSW_BFSK_DEMOD_DONE_ERR)
-    {
-        return MSG_RECEIVE_EVENT_SESSION_END;
     }
 
     /* 其余情况：继续接收 */

@@ -45,8 +45,8 @@
 
 /**
  * @brief 回应频对的最小间隔（0.1Hz 单位）
- * @note  取值与监听侧 SWEEP_MIN_FREQ_GAP_DHZ 一致（2 步 = 20Hz）。
- *        不直接引用那个宏，否则 app_scan 要反向依赖 app_scan_listen.h；
+ * @note  取值与扫频识别共享模块 SWEEP_MIN_FREQ_GAP_DHZ 一致（2 步 = 20Hz）。
+ *        不直接引用那个宏，否则 app_scan 要反向依赖 app_sweep_ident.h；
  *        两侧均由 APP_MSG_FREQ_STEP×2 推导，随扫频范围自动同步。
  */
 #define SCAN_REPLY_MIN_FREQ_GAP_DHZ     (APP_MSG_FREQ_STEP * 2U)
@@ -113,15 +113,12 @@ void app_scan_init(void)
 static void _start_sweep_session(uint32_t now_tick)
 {
     /* 为什么：转 SCAN 瞬间通常仍有在途帧/已暂存待发帧（CONTROL_SCAN 常在
-     * 下行疑似断链时下发）。立即停调制器掐断在途波形，并冻结发送缓冲：
-     * 暂存帧保留，但扫频窗口内禁止物理发送，防止泵发覆写扫频频点、
-     * 占用总线。握手帧走 app_msg_send_ack() 即时通道，不受冻结影响。 */
+     * 下行疑似断链时下发）。立即停调制器掐断在途波形。暂存帧保留但不会
+     * 自动发出（异步泵已删除，物理发送只由显式 try_start() 启动）；
+     * 扫频窗口内仅握手帧经 ack() 覆盖暂存 + try_start() 发出，残留业务帧
+     * 被覆盖，不会占用总线。扫频/握手时序精密（会话/时隙/互发窗口均随
+     * 扫频推导），握手路径跳过发前监听（LBT 仅由 app_link 业务 TX 相位编排）。 */
     (void)bsw_bfsk_mod_stop();
-    app_msg_send_hold();
-
-    /* 扫频/握手时序精密（会话/时隙/互发窗口均随扫频推导），关闭发前监听机制，
-     * 避免监听等待打乱扫频时序 */
-    bsw_bfsk_mod_enable_listen(false);
 
     /* 关闭 ADC，停止解调（发射模式不需要接收；显式 stop 归 IDLE 并关比较器，
      * 避免扫频发射期间解调器仍停留在 RUNNING 状态） */
@@ -313,7 +310,7 @@ static void _abandon_scan(void)
  * @param now_tick 当前时刻（ms）
  *
  * @details
- *  该帧走下级的“发完即走”通道 app_msg_send_ack()：不缓冲、不自动重传。
+ *  该帧走握手覆盖式暂存通道 app_msg_send_ack() + 显式 try_start()：不排队、不自动重传。
  *  新握手方案不做帧级重发：收包窗口到期未收到 FREQ_PAIR 时退回最近公共
  *  检查点 WAIT_1010，等下级重发 1010 信标（下级在自己的 WAIT_ASK 超时后重发）。
  *  目的地址用广播：此时还没学到下级地址，地址由对方的 FREQ_PAIR 回复
@@ -332,8 +329,10 @@ static void _send_ask_freq_pair(uint32_t now_tick)
 
     (void)app_msg_send_ack(&frame);
 
-    /* 无论发送是否被调制器接受，都进入“等发完再开解调”段：
+    /* 同步半双工：显式启动物理发送（try_start 内部先停解调再 mod_send，
+     * 握手路径跳过 LBT）。无论发送是否被接受，都进入“等发完再开解调”段：
      * 发送失败时会在 peer_reply_deadline 到期后走退回 WAIT_1010 路径，不会忙等 */
+    (void)app_msg_send_try_start();
     s_ctx.tx_done_deadline = now_tick + SCAN_TX_ASK_FREQ_PAIR_DONE_MAX_MS;
 }
 
@@ -450,7 +449,9 @@ static ScanEvent_t _run_send_ask_freq_pair(uint32_t now_tick)
         return SCAN_EVENT_GIVEUP;
     }
 
-    bool tx_done = (bsw_bfsk_mod_get_state() == BSW_BFSK_MOD_IDLE);
+    /* 发完 = 调制器回 IDLE 且无暂存待发帧：try_start() 失败时 ASK 仍暂存，
+     * 单判 IDLE 会误判发完提前开解调（同 app_link 范式） */
+    bool tx_done = (bsw_bfsk_mod_get_state() == BSW_BFSK_MOD_IDLE) && !app_msg_send_has_pending();
     bool expired = ((int32_t)(now_tick - s_ctx.tx_done_deadline) >= 0);
 
     if (tx_done || expired)
@@ -513,12 +514,6 @@ static ScanEvent_t _run_wait_freq_pair(uint32_t now_tick)
     {
         app_msg_receive_stop();
         return _small_loop_failed(now_tick);
-    }
-
-    /* 解调器停了（bit 缓冲满）但窗口未到 → 重启继续等，截止不变 */
-    if (ev == MSG_RECEIVE_EVENT_SESSION_END)
-    {
-        _arm_rx(now_tick, false);
     }
 
     return SCAN_EVENT_NONE;

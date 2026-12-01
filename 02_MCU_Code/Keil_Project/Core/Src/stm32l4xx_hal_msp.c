@@ -52,8 +52,8 @@ void HAL_TIM_IC_MspInit(TIM_HandleTypeDef *htim_ic)
     if (htim_ic->Instance == TIM1) {
         __HAL_RCC_TIM1_CLK_ENABLE();
         __HAL_RCC_GPIOA_CLK_ENABLE();
-        /**TIM1 GPIO: PA8/PA9 -> CH1/CH2 */
-        GPIO_InitStruct.Pin       = GPIO_PIN_8 | GPIO_PIN_9;
+        /**TIM1 GPIO: 仅 PA8 -> CH1/CH2（PWM输入模式，CH2 间接 TI1，PA9 留给 USART1_TX） */
+        GPIO_InitStruct.Pin       = GPIO_PIN_8;
         GPIO_InitStruct.Mode      = GPIO_MODE_AF_PP;
         GPIO_InitStruct.Pull      = GPIO_NOPULL;
         GPIO_InitStruct.Speed     = GPIO_SPEED_FREQ_LOW;
@@ -69,7 +69,7 @@ void HAL_TIM_IC_MspDeInit(TIM_HandleTypeDef *htim_ic)
 {
     if (htim_ic->Instance == TIM1) {
         __HAL_RCC_TIM1_CLK_DISABLE();
-        HAL_GPIO_DeInit(GPIOA, GPIO_PIN_8 | GPIO_PIN_9);
+        HAL_GPIO_DeInit(GPIOA, GPIO_PIN_8);
         HAL_NVIC_DisableIRQ(TIM1_CC_IRQn);
     }
 }

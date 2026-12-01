@@ -411,10 +411,12 @@ frame_handler_ret_t app_frame_handler_dispatch(const proto_frame_t *frame,
                     if (frame->type_info.msg_num == PROTO_ALARM_LINK_FAIL)
                     {
                         app_link_fault_cache_set(f_node, f_down);
+                        app_link_peek_resume();  /* 下行扫频结果帧经过：恢复 ADC 偷看 */
                     }
                     else if (frame->type_info.msg_num == PROTO_ALARM_LINK_RESTORE)
                     {
                         app_link_fault_cache_clear_match(f_node, f_down);
+                        app_link_peek_resume();  /* 下行扫频结果帧经过：恢复 ADC 偷看 */
                     }
                 }
 
@@ -434,6 +436,16 @@ frame_handler_ret_t app_frame_handler_dispatch(const proto_frame_t *frame,
                 {
                     p_route->to_uplink = from_up ? 0U : 1U;  /* 转发侧（与来源相反） */
                     p_route->forwarded = 1U;
+                }
+
+                /* 向下转发扫频命令成功：抑制本机 ADC 偷看，防把下级受命扫频
+                 * 误判为上级扫频而抢先回落 SCAN_LISTEN（ABCD 链型误触发）。
+                 * 结果帧上行经过本机时恢复（见上方 ALARM 分支）；丢失则超时自动恢复。 */
+                if (from_up
+                    && (frame->type_info.type == PROTO_TYPE_CONTROL)
+                    && (frame->type_info.msg_num == PROTO_CONTROL_SCAN))
+                {
+                    app_link_peek_suppress(now_tick);
                 }
             }
 
@@ -1114,12 +1126,13 @@ static frame_handler_ret_t _handle_alarm_link_restore(const proto_frame_t *frame
 /**
  * @brief 判断是否为建链握手回复帧（ASK_FREQ_PAIR）
  * @param p_frame 待判断的帧
- * @return true = 握手回复帧，应走"直发"通道
+ * @return true = 握手回复帧，应走 ack() 覆盖暂存通道
  *
  * @details
- * 为什么握手回复帧必须走直发通道：
+ * 为什么握手回复帧必须走 ack() 覆盖通道：
  * 1. 扫频方收到回复后只学地址、不再回 ACK，所以这帧永远等不到确认；
- * 2. 握手期发送缓冲被冻结（hold），只有直发通道不受冻结影响。
+ * 2. 握手帧优先级高于残留业务帧：覆盖暂存保证握手回复不被旧帧阻塞，
+ *    调用方跳过 LBT 直接 try_start() 发出。
  */
 static bool _is_handshake_reply_frame(const proto_frame_t *p_frame)
 {
@@ -1272,8 +1285,8 @@ static frame_handler_ret_t _handle_relay_heartbeat(const proto_frame_t *frame,
  * 
  * @details
  * 发送策略（fire-and-forget）：
- * - 握手回复帧（FREQ_PAIR）：调用 app_msg_send_ack() 直发（握手期缓冲被冻结）
- * - 其他帧（查询应答等）：调用 app_msg_send_frame() 暂存，由 pump 发出，不重传
+ * - 握手回复帧（FREQ_PAIR）：app_msg_send_ack() 覆盖暂存，调用方显式 try_start() 发出
+ * - 其他帧（查询应答等）：app_msg_send_frame() 暂存，由 TX 相位 try_start() 发出，不重传
  */
 static frame_handler_ret_t _send_frames(const proto_frame_t *p_frames, uint8_t count)
 {
@@ -1288,12 +1301,12 @@ static frame_handler_ret_t _send_frames(const proto_frame_t *p_frames, uint8_t c
         
         if (_is_handshake_reply_frame(&p_frames[i]))
         {
-            /* 握手回复帧：直发，不等静默不等对方确认 */
+            /* 握手回复帧：覆盖暂存，调用方跳过 LBT 显式 try_start() 发出 */
             send_ret = app_msg_send_ack(&p_frames[i]);
         }
         else
         {
-            /* 业务回复帧：暂存后由 pump 发出（fire-and-forget，无重传） */
+            /* 业务回复帧：暂存后由 TX 相位 try_start() 发出（fire-and-forget，无重传） */
             send_ret = app_msg_send_frame(&p_frames[i]);
         }
         

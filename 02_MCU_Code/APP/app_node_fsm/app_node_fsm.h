@@ -45,36 +45,15 @@ extern "C" {
  *    （listen_phase_t，定义在 app_scan_listen.h）
  *
  *  状态转换流程：
- *  BOOT → SCAN_LISTEN → LINKED ⇄ SLEEP/FAULT
+ *  BOOT → SCAN_LISTEN → LINKED
  *         SCAN（唯一入口：上级下发 PROTO_CONTROL_SCAN）→ LINKED
  */
 typedef enum {
     NODE_BOOT = 0,              // 启动状态
     NODE_SCAN_LISTEN,           // 被动监听上级扫频（含握手子阶段）
     NODE_SCAN,                  // 主动扫频下级（含等待回应子阶段）
-    NODE_LINKED,                // 已链接（正常通信）
-    NODE_SLEEP,                 // 休眠状态
-    NODE_FAULT                  // 故障状态
+    NODE_LINKED                 // 已链接（正常通信）
 } node_state_t;
-
-// ============================================================================
-// 事务标志位结构体
-// ============================================================================
-
-/**
- * @brief 4 标志位事务上下文
- * @details 用于跟踪链路活动状态：
- *  - flag_rx_up_ok:  收到上级信号
- *  - flag_tx_dn_ok: 成功转发给下级
- *  - flag_rx_dn_ok:  收到下级信号
- *  - flag_tx_up_ok: 成功转发给上级
- */
-typedef struct {
-    uint8_t flag_rx_up_ok  : 1;  // 接收上级信号成功
-    uint8_t flag_tx_dn_ok : 1;  // 成功转发给下级
-    uint8_t flag_rx_dn_ok  : 1;  // 接收下级信号成功
-    uint8_t flag_tx_up_ok : 1;  // 成功转发给上级
-} node_xact_flags_t;
 
 // ============================================================================
 // 频点对结构体（已迁移到 app_msg_freq.h）
@@ -94,11 +73,11 @@ typedef struct {
 //   APP_MSG_FREQ_INVALID_INDEX (0xFF)
 
 // ============================================================================
-// 频对决选参数宏定义（已迁移到 app_scan_listen 模块）
+// 频对决选参数宏定义（已迁移到 app_sweep_ident 模块）
 // ============================================================================
 // 
 // 以下常量已不再使用，保留作为参考：
-// - SWEEP_MIN_FREQ_GAP_DHZ → 使用 app_scan_listen.c 内部宏 (20Hz，2 步)
+// - SWEEP_MIN_FREQ_GAP_DHZ → 使用 app_sweep_ident.c 宏 (20Hz，2 步)
 // - SWEEP_MIN_VALID_FREQ_CNT → 内部使用 (COUNT/2 = 4)
 // - SWEEP_AMP_STRENGTH_THRESHOLD_PERCENT → 内部使用 (70%)
 
@@ -131,13 +110,6 @@ typedef enum {
 // 链路方向常量（已迁移到 app_msg_freq.h）
 // ============================================================================
 // 使用 app_freq_dir_t 枚举：APP_FREQ_DIR_UPLINK / APP_FREQ_DIR_DOWNLINK
-
-// ============================================================================
-// 标志位状态常量
-// ============================================================================
-
-#define FLAG_SET     (1U)  // 标志位置位
-#define FLAG_CLEARED (0U)  // 标志位清零
 
 // ============================================================================
 // 频率状态常量（已迁移到 app_msg_freq.h）
@@ -193,16 +165,13 @@ typedef enum {
 
 /**
  * @brief 节点状态机全局上下文
- * @details 只包含状态机自身的运行信息（状态、时刻、事务标志、硬件地址）
+ * @details 只包含状态机自身的运行信息（状态、时刻、硬件地址）
  *          频点、扫频子状态、预链接子状态均已下沉到各自的专职模块
  */
 typedef struct {
     // 状态机基本信息
     node_state_t       state;              // 当前状态
     uint32_t           state_enter_tick;   // 进入当前状态的时刻（ms）
-
-    // 事务标志位
-    node_xact_flags_t  flags;              // 链路活动标志
 
     // 节点身份
     uint8_t            hard_id;            // 节点硬件地址
@@ -254,12 +223,6 @@ void app_node_fsm_run(uint32_t now_tick);
  * @return 当前状态机状态
  */
 node_state_t app_node_fsm_get_state(void);
-
-/**
- * @brief 检查所有标志位是否清空
- * @return true = 所有标志位为 0（无活动），false = 有活动
- */
-bool app_node_fsm_is_clean(void);
 
 /**
  * @brief 获取状态机上下文（只读）
@@ -316,70 +279,8 @@ bool app_node_fsm_has_downlink(void);
 void app_node_fsm_on_sweep_detected(uint16_t f_dhz, uint16_t amplitude, uint32_t now_tick);
 
 // ============================================================================
-// 事件注入 API - 标志位操作
-// ============================================================================
-
-/**
- * @brief 设置上行接收标志
- * @details 收到上级信号时调用
- */
-void app_node_fsm_flag_set_rx_up(void);
-
-/**
- * @brief 设置下行转发标志
- * @details 成功转发给下级时调用
- */
-void app_node_fsm_flag_set_fwd_dn(void);
-
-/**
- * @brief 设置下行接收标志
- * @details 收到下级信号时调用
- */
-void app_node_fsm_flag_set_rx_dn(void);
-
-/**
- * @brief 设置上行转发标志
- * @details 成功转发给上级时调用
- */
-void app_node_fsm_flag_set_fwd_up(void);
-
-/**
- * @brief 一次性清除全部 4 个事务标志
- * @details 上行转发标志置位且四标志全 1（一次完整事务闭环）后立即调用，
- *          避免逐位清零造成中间态。
- */
-void app_node_fsm_flag_clear_all(void);
-
-// ============================================================================
 // 事件注入 API - 系统事件
 // ============================================================================
-
-/**
- * @brief 静默超时事件注入
- * @param now_tick 当前时刻（ms）
- * 
- * @details
- *  总线长时间无活动时调用，触发休眠或重新监听
- */
-void app_node_fsm_on_quiet_timeout(uint32_t now_tick);
-
-/**
- * @brief 故障事件注入
- * @param fault_code 故障码
- * 
- * @details
- *  系统检测到故障时调用，进入 FAULT 状态
- */
-void app_node_fsm_on_fault(uint32_t fault_code, uint32_t now_tick);
-
-/**
- * @brief 看门狗超时事件注入
- * @param now_tick 当前系统时刻（ms）
- * 
- * @details
- *  看门狗超时时调用，进入 FAULT 状态
- */
-void app_node_fsm_on_wdt_timeout(uint32_t now_tick);
 
 /**
  * @brief 扫频命令事件注入
