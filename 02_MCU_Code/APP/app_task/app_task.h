@@ -35,9 +35,11 @@ extern "C" {
 #define APP_TASK_SENSOR_PRIORITY      osPriorityNormal
 #endif
 
-/** 任务栈大小（单位：字节；CMSIS-RTOS v1 stacksize 参数是 BYTES 不是 WORDS） */
-#ifndef APP_TASK_SENSOR_STACK_BYTES
-#define APP_TASK_SENSOR_STACK_BYTES   384U    /* 96 word，对齐 FreeRTOS 栈粒度 */
+/** 任务栈大小（单位：WORDS。CMSIS-RTOS v1 osThreadCreate 把 stacksize 直传
+ *  xTaskCreate 的 usStackDepth，按字（×4 字节）解释，非字节）。
+ *  256 word = 1024B，覆盖 collect + snprintf + bsw_log 峰值 ~0.8KB，留余量。 */
+#ifndef APP_TASK_SENSOR_STACK_WORDS
+#define APP_TASK_SENSOR_STACK_WORDS   256U
                                             
 #endif
 
@@ -56,10 +58,11 @@ extern "C" {
 #define APP_TASK_CMD_PRIORITY       osPriorityNormal
 #endif
 
-/** 任务栈大小（字节）。噪声底调试监测（命令 n）调用 bsw_adc_ringbuf_calc_rms_sq()，
- *  其栈上快照约 200B（100 点 × uint16，能量窗），1536B 留足余量。 */
-#ifndef APP_TASK_CMD_STACK_BYTES
-#define APP_TASK_CMD_STACK_BYTES    1536U
+/** 任务栈大小（WORDS，×4 字节）。384 word = 1536B。噪声底调试监测（命令 n）
+ *  调 bsw_adc_ringbuf_calc_rms_sq()，栈上快照约 200B（100 点 × uint16，能量窗），
+ *  加 bsw_log 峰值 ~1KB，1536B 留足余量。 */
+#ifndef APP_TASK_CMD_STACK_WORDS
+#define APP_TASK_CMD_STACK_WORDS    384U
 #endif
 
 /** Cmd 任务调度 tick：串口命令解析，10ms 粒度足够。 */
@@ -75,12 +78,12 @@ extern "C" {
 #define APP_TASK_FSM_PRIORITY       osPriorityNormal
 #endif
 
-/** 任务栈大小（字节）。FSM 任务跑 app_link 解调流水线 + 同步发送：
- *  _run_demod 内部有 256B 的 bit 缓冲局部数组；TX 相位的 LBT 调用
- *  bsw_adc_ringbuf_calc_rms_sq()（栈上快照约 200B）+ mod_run + try_start，
- *  1536B 留足余量（原 Tx 任务删除后其栈预算并入本任务）。 */
-#ifndef APP_TASK_FSM_STACK_BYTES
-#define APP_TASK_FSM_STACK_BYTES    1536U
+/** 任务栈大小（WORDS，×4 字节）。512 word = 2048B。FSM 跑 app_link 解调流水线
+ *  + 同步发送：_run_demod 内 256B bit 缓冲；TX 相位 LBT 调
+ *  bsw_adc_ringbuf_calc_rms_sq()（栈上快照约 200B）+ mod_run + try_start + dispatch
+ *  + bsw_log，峰值 ~1KB，2048B 留 ~2× 余量（原 Tx 任务栈预算并入本任务）。 */
+#ifndef APP_TASK_FSM_STACK_WORDS
+#define APP_TASK_FSM_STACK_WORDS    512U
 #endif
 
 /** Fsm 任务调度 tick：频率检测 + 主状态机分派 + 解调流水线，10ms 粒度。

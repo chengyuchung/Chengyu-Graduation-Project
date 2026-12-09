@@ -26,34 +26,35 @@
 static app_sensor_data_t s_data       = {0};   /* 当前快照（init 后全 0） */
 static uint32_t          s_next_due   = 0U;    /* 下次采样时刻（HAL_GetTick）*/
 
+/* 两相位非阻塞采集：
+ *   IDLE      —— 周期到则读气压 + 启动 DS18B20 转换（trigger，非阻塞）
+ *   WAIT_TEMP —— 等转换满 ≥750ms 后立即读温度（get_result，非阻塞）
+ * 为什么：DS18B20 12bit 转换须 ~750ms，原 get_result 内部忙等会独占 CPU；
+ *         拆成两相位后，等待期间 Sensor 任务每 100ms 醒一次仅查时间即让出。 */
+typedef enum {
+    SENSOR_PHASE_IDLE = 0,
+    SENSOR_PHASE_WAIT_TEMP
+} sensor_phase_t;
+
+static sensor_phase_t s_phase      = SENSOR_PHASE_IDLE;
+static uint32_t       s_temp_start = 0U;   /* 本帧温度转换启动时刻（HAL_GetTick）*/
+
 /* ========== 采样 ========== */
 
 /**
- * @brief   执行一次完整采集：温度 + 气压
- * @note    各字段有效标志（per-field valid）：
- *              - 温度 BSW 失败：temp_valid = 0，温度字段保留旧值
- *              - 气压 BSW 失败：press_valid = 0，气压字段保留旧值
- *            不互相影响。
+ * @brief   收尾一帧：按本帧有效性设定下次采样时刻，回到 IDLE 相
+ * @note    per-field valid：温度/气压任一失败不影响另一方缓存。
+ *          正常周期慢采（5min）省能耗；两者全失败则快重试（5s），
+ *          避免一次总线瞬时故障导致 5 分钟内都拿不到有效数据。
  */
-static void do_collect(void)
+static void finalize_frame(uint32_t now)
 {
-    /* —— 温度：DS18B20 —— */
-    bsw_ds18b20_data_t t = {0};
-    if (bsw_ds18b20_get_result(&t) == 0) {
-        s_data.temperature_centi_c = t.raw_value;
-        s_data.temp_valid          = 1U;
+    if (s_data.temp_valid || s_data.press_valid) {
+        s_next_due = now + APP_SENSOR_SAMPLE_PERIOD_MS;
     } else {
-        s_data.temp_valid          = 0U;
+        s_next_due = now + APP_SENSOR_RETRY_FAST_MS;
     }
-
-    /* —— 气压：BMP280 —— */
-    bsw_bmp280_data_t p = {0};
-    if (bsw_bmp280_read(&p) == BSW_BMP280_OK) {
-        s_data.pressure_kpa = (uint16_t)(p.pressure_pa / 1000u);  /* Pa → kPa */
-        s_data.press_valid = 1U;
-    } else {
-        s_data.press_valid = 0U;
-    }
+    s_phase = SENSOR_PHASE_IDLE;
 }
 
 /* ================================================================ */
@@ -63,12 +64,34 @@ static void do_collect(void)
 void app_sensor_init(void)
 {
     memset(&s_data, 0, sizeof(s_data));
-    s_next_due = 0U;   /* 第一次 task 调用立即采样，避免启动后等 5 分钟才有首帧数据 */
+    s_next_due   = 0U;   /* 第一次 task 调用立即采样，避免启动后等 5 分钟才有首帧数据 */
+    s_phase      = SENSOR_PHASE_IDLE;
+    s_temp_start = 0U;
 }
 
 void app_sensor_task(uint32_t now)
 {
-    /* 周期未到，不做事；用减法防止 now 回绕（差异超过 int32 范围时也安全） */
+    /* —— WAIT_TEMP 相：DS18B20 转换进行中 —— */
+    if (s_phase == SENSOR_PHASE_WAIT_TEMP) {
+        /* 转换须满 ≥750ms 才可读；未满则让出 CPU，下个 100ms tick 再查（不忙等）。
+         * 减法 + int32 转换防 now 回绕。 */
+        if ((int32_t)(now - s_temp_start) < (int32_t)BSW_DS18B20_CONVERT_MIN_MS) {
+            return;
+        }
+
+        /* 满 750ms：立即读 scratchpad（非阻塞），置温度有效位 */
+        bsw_ds18b20_data_t t = {0};
+        if (bsw_ds18b20_get_result(&t) == 0) {
+            s_data.temperature_centi_c = t.raw_value;
+            s_data.temp_valid          = 1U;
+        } else {
+            s_data.temp_valid          = 0U;
+        }
+        finalize_frame(now);
+        return;
+    }
+
+    /* —— IDLE 相：周期未到不做事（减法防 now 回绕） —— */
     if ((int32_t)(now - s_next_due) < 0) {
         return;
     }
@@ -76,21 +99,28 @@ void app_sensor_task(uint32_t now)
     /* 记录采样时刻（哪怕两边都失败，也算"采了一帧"） */
     s_data.last_update = now;
 
-    do_collect();
-
-    /* 为什么：正常周期慢采（5 分钟）省能耗；失败则快重试（5 秒），
-     * 避免一次总线瞬时故障导致 5 分钟内都拿着陈旧/无效数据 */
-    if (s_data.temp_valid || s_data.press_valid) {
-        s_next_due = now + APP_SENSOR_SAMPLE_PERIOD_MS;
+    /* 气压：BMP280（I2C，有限超时，挂死时快速收敛而非无限阻塞） */
+    bsw_bmp280_data_t p = {0};
+    if (bsw_bmp280_read(&p) == BSW_BMP280_OK) {
+        s_data.pressure_kpa = (uint16_t)(p.pressure_pa / 1000u);  /* Pa → kPa */
+        s_data.press_valid  = 1U;
     } else {
-        s_next_due = now + APP_SENSOR_RETRY_FAST_MS;
+        s_data.press_valid  = 0U;
+    }
+
+    /* 温度：启动 DS18B20 转换（非阻塞），转入 WAIT_TEMP 相等满 750ms 再读 */
+    if (bsw_ds18b20_trigger() == 0) {
+        s_temp_start = now;
+        s_phase      = SENSOR_PHASE_WAIT_TEMP;
+    } else {
+        /* 启动失败：本帧温度无效（气压可能已成功），直接收尾 */
+        s_data.temp_valid = 0U;
+        finalize_frame(now);
     }
 
     /* 诊断日志已关闭（井下场景无人串口观察，省 printf 栈消耗）。
-     * 调试期如需观察温压，可在上位机/井上请求命令到达后，由通信模块
-     * 调用 app_sensor_get_str() 拿到格式化字符串再走另一条输出路径，
-     * 这样只在"被查询"时才付一次 printf 栈代价。 */
-    // bsw_log("app_sensor: %s\r\n", app_sensor_get_str());
+     * 调试期如需观察温压，由通信模块在被查询时调 app_sensor_get_str()
+     * 走另一条输出路径，只在"被查询"时才付一次 printf 栈代价。 */
 }
 
 int app_sensor_get_data(app_sensor_data_t *out)

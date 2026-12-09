@@ -34,7 +34,7 @@ QueryResult ProtocolParser::parse(const QString &line)
         return r;
     }
 
-    // TEMPPRESS temp=%d press=%u
+    // TEMPPRESS src=%u temp=%d press=%u kPa（press 单位 kPa，尾部单位自然忽略）
     if (s.startsWith("TEMPPRESS", Qt::CaseInsensitive)) {
         r.type = QueryResult::Type::TempPress;
         const QRegularExpression re("temp=(-?\\d+)\\s+press=(\\d+)",
@@ -59,17 +59,18 @@ QueryResult ProtocolParser::parse(const QString &line)
         return r;
     }
 
-    // FREQ src=%u up=%u,%u dn=%u,%u
+    // FREQ src=%u up=%u.%uHz,%u.%uHz dn=%u.%uHz,%u.%uHz（0.1Hz 精度，整数.小数拆印）
     if (s.startsWith("FREQ", Qt::CaseInsensitive)) {
         r.type = QueryResult::Type::Freq;
-        const QRegularExpression re("up=(\\d+),(\\d+)\\s+dn=(\\d+),(\\d+)",
-                                    QRegularExpression::CaseInsensitiveOption);
+        const QRegularExpression re(
+            "up=(\\d+)\\.(\\d+)Hz,(\\d+)\\.(\\d+)Hz\\s+dn=(\\d+)\\.(\\d+)Hz,(\\d+)\\.(\\d+)Hz",
+            QRegularExpression::CaseInsensitiveOption);
         const auto m = re.match(s);
         if (m.hasMatch()) {
-            r.upF0 = static_cast<quint16>(m.captured(1).toUInt());
-            r.upF1 = static_cast<quint16>(m.captured(2).toUInt());
-            r.dnF0 = static_cast<quint16>(m.captured(3).toUInt());
-            r.dnF1 = static_cast<quint16>(m.captured(4).toUInt());
+            r.upF0 = static_cast<quint16>(m.captured(1).toUInt() * 10 + m.captured(2).toUInt());
+            r.upF1 = static_cast<quint16>(m.captured(3).toUInt() * 10 + m.captured(4).toUInt());
+            r.dnF0 = static_cast<quint16>(m.captured(5).toUInt() * 10 + m.captured(6).toUInt());
+            r.dnF1 = static_cast<quint16>(m.captured(7).toUInt() * 10 + m.captured(8).toUInt());
         }
         return r;
     }
@@ -122,6 +123,43 @@ QueryResult ProtocolParser::parse(const QString &line)
         r.type = QueryResult::Type::LinkFail;
         r.linkNodeA = 0;
         r.linkNodeB = 1;
+        r.message = s;
+        return r;
+    }
+
+    // 其余 [LINK] 诊断行（WARN / surface query answer timeout 等）→ Error 上状态栏
+    if (s.startsWith("[LINK]", Qt::CaseInsensitive)) {
+        r.type = QueryResult::Type::Error;
+        r.message = s;
+        return r;
+    }
+
+    // NOISE monitor ON (interval 1000ms) / NOISE monitor OFF（噪声监测开关回显）
+    if (s.startsWith("NOISE monitor ON", Qt::CaseInsensitive)) {
+        r.type = QueryResult::Type::Noise;
+        r.noiseSwitch = 1;
+        r.message = s;
+        return r;
+    }
+    if (s.startsWith("NOISE monitor OFF", Qt::CaseInsensitive)) {
+        r.type = QueryResult::Type::Noise;
+        r.noiseSwitch = 0;
+        r.message = s;
+        return r;
+    }
+
+    // NOISE node=%u rms_sq=%lu thr=%u BUSY|QUIET（噪声监测采样）
+    if (s.startsWith("NOISE", Qt::CaseInsensitive)) {
+        r.type = QueryResult::Type::Noise;
+        const QRegularExpression re("node=(\\d+)\\s+rms_sq=(\\d+)\\s+thr=(\\d+)\\s+(BUSY|QUIET)",
+                                    QRegularExpression::CaseInsensitiveOption);
+        const auto m = re.match(s);
+        if (m.hasMatch()) {
+            r.noiseNode  = static_cast<quint8>(m.captured(1).toUInt());
+            r.noiseRmsSq = m.captured(2).toUInt();
+            r.noiseThr   = m.captured(3).toUInt();
+            r.noiseBusy  = (m.captured(4).compare("BUSY", Qt::CaseInsensitive) == 0);
+        }
         r.message = s;
         return r;
     }

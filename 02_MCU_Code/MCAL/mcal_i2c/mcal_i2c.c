@@ -10,6 +10,11 @@
 
 extern void Error_Handler(void);
 
+/* ========== 传输超时 ==========
+ * 有限超时：BMP280 单次寄存器/突发读正常 <10ms，100ms 足够覆盖正常传输，
+ * 又能在 I2C 总线挂死时快速收敛，避免 Sensor 任务被无限阻塞。 */
+#define MCAL_I2C_XFER_TIMEOUT_MS  100U
+
 /* ========== 内部句柄 ========== */
 static I2C_HandleTypeDef s_hi2c1;
 
@@ -78,7 +83,7 @@ int mcal_i2c_write_reg(uint8_t id, uint8_t dev_addr, uint8_t reg, uint8_t data)
     }
     HAL_StatusTypeDef st = HAL_I2C_Mem_Write(hi2c, dev_addr << 1, reg,
                                              I2C_MEMADD_SIZE_8BIT,
-                                             &data, 1, HAL_MAX_DELAY);
+                                             &data, 1, MCAL_I2C_XFER_TIMEOUT_MS);
     return (st == HAL_OK) ? 0 : -1;
 }
 
@@ -91,7 +96,7 @@ uint8_t mcal_i2c_read_reg(uint8_t id, uint8_t dev_addr, uint8_t reg)
     }
     uint8_t val = 0;
     HAL_I2C_Mem_Read(hi2c, dev_addr << 1, reg, I2C_MEMADD_SIZE_8BIT,
-                     &val, 1, HAL_MAX_DELAY);
+                     &val, 1, MCAL_I2C_XFER_TIMEOUT_MS);
     return val;
 }
 
@@ -103,5 +108,5 @@ void mcal_i2c_read_buf(uint8_t id, uint8_t dev_addr, uint8_t reg, uint8_t *buf, 
         default: return;
     }
     HAL_I2C_Mem_Read(hi2c, dev_addr << 1, reg, I2C_MEMADD_SIZE_8BIT,
-                     buf, len, HAL_MAX_DELAY);
+                     buf, len, MCAL_I2C_XFER_TIMEOUT_MS);
 }

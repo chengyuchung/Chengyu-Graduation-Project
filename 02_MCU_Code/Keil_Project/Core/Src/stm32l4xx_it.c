@@ -98,6 +98,11 @@ void USART1_IRQHandler(void)
     HAL_UART_IRQHandler(mcal_uart_get_handle1());
 }
 
-/* 注意：项目使用 SysTick 作为 HAL 时间基（默认），不需要 TIM7 ISR。
- * 如果未来切换 TIM7 作为 timebase，需在 mcal_timer 模块定义 htim7 全局变量
- * 并在此处恢复 void TIM7_IRQHandler(void) { HAL_TIM_IRQHandler(&htim7); } */
+/* TIM7：HAL 时间基。stm32l4xx_hal_timebase_tim.c 覆盖 HAL_InitTick 使用 TIM7
+ * （SysTick 已让给 FreeRTOS），并使能 TIM7_IRQn。此处必须定义 ISR，
+ * 否则落入启动文件默认 B . 死循环，首个 TIM7 中断即挂死、uwTick 不增。 */
+extern TIM_HandleTypeDef htim7;
+void TIM7_IRQHandler(void)
+{
+    HAL_TIM_IRQHandler(&htim7);
+}

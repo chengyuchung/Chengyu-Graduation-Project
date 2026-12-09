@@ -112,22 +112,22 @@ static void app_task_fsm(void const *arg)
 
 /* ========== 任务定义（v1 宏） ==========
  *
- * osThreadDef(name, thread_func, priority, instances, stack_bytes)
+ * osThreadDef(name, thread_func, priority, instances, stack_words)
  *   - 生成 const osThreadDef_t os_thread_def_<name>
  *   - 第一个名字会出现在 RTOS 调试器 / 任务名查询里
- *   - stacksize 单位是 BYTES，不是 words
+ *   - stacksize 单位是 WORDS（×4 字节）：CMSIS-RTOS v1 直传 xTaskCreate usStackDepth
  *
  * 宏会展开成 "const" 变量（非 static），所以名字必须在本编译单元内唯一。
  */
 
 osThreadDef(Sensor, app_task_sensor,
-             APP_TASK_SENSOR_PRIORITY, 1, APP_TASK_SENSOR_STACK_BYTES);
+             APP_TASK_SENSOR_PRIORITY, 1, APP_TASK_SENSOR_STACK_WORDS);
 
 osThreadDef(Cmd, app_task_cmd,
-             APP_TASK_CMD_PRIORITY, 1, APP_TASK_CMD_STACK_BYTES);
+             APP_TASK_CMD_PRIORITY, 1, APP_TASK_CMD_STACK_WORDS);
 
 osThreadDef(Fsm, app_task_fsm,
-             APP_TASK_FSM_PRIORITY, 1, APP_TASK_FSM_STACK_BYTES);
+             APP_TASK_FSM_PRIORITY, 1, APP_TASK_FSM_STACK_WORDS);
 
 /* TODO: 加任务时在这里追加，例如：
  *  osThreadDef(Link, app_task_link, osPriorityNormal, 1, 512);

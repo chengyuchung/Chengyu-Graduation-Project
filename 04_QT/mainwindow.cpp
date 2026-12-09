@@ -164,13 +164,17 @@ namespace {
 constexpr int kStaleSeconds = 60;   // 节点数据超时（秒）退回休眠状态
 constexpr int kRetentionDays = 365; // 采样数据保留期（天）
 
-// 命令应答超时预算（与固件 APP/app_link 定时参数对齐，见设计方案 §4.7）
-constexpr int kShortFrameTxMs   = 4020;  // 短帧发送预算 = 500 发前监听 + 3520 空中
-constexpr int kDataFrameTxMs    = 9140;  // 数据帧发送预算 = 500 发前监听 + 8640 空中
-constexpr int kBaseMarginMs     = 3000;  // 固定基础余量
+// 协议地址模型（与固件 bsw_node_id.h 对齐）：0=井上，49=井下底节，1~48=中继
+constexpr int kProtoAddrBottom = 49;   // 井下底节固定地址
+constexpr int kNodeCountMax    = 50;   // 节点总数上限（地址 0..49）
+
+// 命令应答超时预算（与固件 APP/app_link 定时参数对齐，BIT=200ms）
+constexpr int kShortFrameTxMs   = 21800; // 短帧发送预算 = LBT 2600 + 空中 19200（app_link.c SHORT_TX）
+constexpr int kDataFrameTxMs    = 44200; // 数据帧发送预算 = LBT 2600 + 空中 41600（app_link.c DATA_TX）
+constexpr int kBaseMarginMs     = 15000; // 固定基础余量（app_link.c BASE_MARGIN = 75×BIT）
 constexpr int kHostMarginMs     = 2000;  // 主机侧串口链路附加余量
 constexpr int kVersionTimeoutMs = 2000;  // v 为本地回显，无无线往返
-constexpr int kFirstHopAliveMs  = 10000; // 心跳首跳 ALIVE 预警阈值（与链深无关）
+constexpr int kFirstHopAliveMs  = 51600; // 心跳首跳 ALIVE 预警阈值（app_link.c HOP_ALIVE_TIMEOUT）
 
 /** 节点采样 CSV 路径：baseDir 为空时用应用数据目录，否则用用户指定目录 */
 QString sampleFilePath(int nodeIndex, const QString &baseDir)
@@ -208,14 +212,14 @@ void styleChartDark(QChart *chart, QAbstractAxis *axisX, QAbstractAxis *axisY)
     axisX->setLabelsColor(QColor(0x94, 0xa3, 0xb8));
 }
 
-/** 节点索引 → 协议地址：0=井上(0)、末端=井下(14)、其余=中继(索引) */
+/** 节点索引 → 协议地址：0=井上(0)、末端=井下底节(49)、其余=中继(索引 1~48) */
 int protoAddrOf(int index, int nodeCount)
 {
     if (index <= 0) {
         return 0;
     }
     if (index >= nodeCount - 1) {
-        return 14;
+        return kProtoAddrBottom;
     }
     return index;
 }
@@ -314,6 +318,7 @@ void MainWindow::buildUi()
     connect(m_btnHeartbeat, &QPushButton::clicked, this, &MainWindow::onSendHeartbeat);
     connect(m_btnHelp, &QPushButton::clicked, this, &MainWindow::onSendHelp);
     connect(m_btnSetId, &QPushButton::clicked, this, &MainWindow::onSendSetId);
+    connect(m_btnNoise, &QPushButton::clicked, this, &MainWindow::onSendNoise);
 
     statusBar()->showMessage(QStringLiteral("就绪"));
 }
@@ -379,9 +384,11 @@ QWidget *MainWindow::buildMonitorPage()
 
     // 三张数据卡片：温度/压力（带迷你火花线）、电量（带电量条）
     auto *cardsRow = new QHBoxLayout();
-    cardsRow->setSpacing(8);
+    cardsRow->setSpacing(12);
     auto *tempPanel = new QGroupBox(QStringLiteral("温度"), cardsPanel);
+    tempPanel->setObjectName("card");
     auto *tempLayout = new QVBoxLayout(tempPanel);
+    tempLayout->setContentsMargins(14, 14, 14, 14);
     m_tempLabel = new QLabel("--.- C", tempPanel);
     m_tempLabel->setAlignment(Qt::AlignCenter);
     m_tempLabel->setObjectName("numTemp");
@@ -391,7 +398,9 @@ QWidget *MainWindow::buildMonitorPage()
     cardsRow->addWidget(tempPanel);
 
     auto *pressPanel = new QGroupBox(QStringLiteral("压力"), cardsPanel);
+    pressPanel->setObjectName("card");
     auto *pressLayout = new QVBoxLayout(pressPanel);
+    pressLayout->setContentsMargins(14, 14, 14, 14);
     m_pressLabel = new QLabel("--.- MPa", pressPanel);
     m_pressLabel->setAlignment(Qt::AlignCenter);
     m_pressLabel->setObjectName("numPress");
@@ -401,7 +410,9 @@ QWidget *MainWindow::buildMonitorPage()
     cardsRow->addWidget(pressPanel);
 
     auto *battPanel = new QGroupBox(QStringLiteral("电量"), cardsPanel);
+    battPanel->setObjectName("card");
     auto *battLayout = new QVBoxLayout(battPanel);
+    battLayout->setContentsMargins(14, 14, 14, 14);
     m_batteryLabel = new QLabel("-- %", battPanel);
     m_batteryLabel->setAlignment(Qt::AlignCenter);
     m_batteryLabel->setObjectName("numBatt");
@@ -611,14 +622,16 @@ QWidget *MainWindow::buildCommandPage()
     m_btnScan = new QPushButton(QStringLiteral("命令扫频 (s)"), cmdGroup);
     m_btnHeartbeat = new QPushButton(QStringLiteral("心跳排查 (h)"), cmdGroup);
     m_btnHelp = new QPushButton(QStringLiteral("帮助 (?)"), cmdGroup);
+    m_btnNoise = new QPushButton(QStringLiteral("噪声监测 (n)"), cmdGroup);
 
     // 查询目标节点：按当前节点数动态生成（中继1~N-2 + 井下底节），见 rebuildNodeCombos
     m_targetCombo = new QComboBox(cmdGroup);
 
     m_addrSpin = new QSpinBox(cmdGroup);
-    m_addrSpin->setRange(0, 14);
+    m_addrSpin->setRange(0, kProtoAddrBottom);
     m_addrSpin->setValue(0);
     m_btnSetId = new QPushButton(QStringLiteral("设置本机地址"), cmdGroup);
+    m_noiseLabel = new QLabel(QStringLiteral("--"), cmdGroup);
 
     cmdLayout->addWidget(m_btnVersion);
     cmdLayout->addWidget(m_btnTempPress);
@@ -627,13 +640,29 @@ QWidget *MainWindow::buildCommandPage()
     cmdLayout->addWidget(m_btnScan);
     cmdLayout->addWidget(m_btnHeartbeat);
     cmdLayout->addWidget(m_btnHelp);
+    cmdLayout->addWidget(m_btnNoise);
     cmdLayout->addWidget(new QLabel(QStringLiteral("查询目标:"), cmdGroup));
     cmdLayout->addWidget(m_targetCombo);
     cmdLayout->addStretch(1);
-    cmdLayout->addWidget(new QLabel(QStringLiteral("地址(0~14):"), cmdGroup));
+    cmdLayout->addWidget(new QLabel(QStringLiteral("地址(0~49):"), cmdGroup));
     cmdLayout->addWidget(m_addrSpin);
     cmdLayout->addWidget(m_btnSetId);
+    cmdLayout->addWidget(m_noiseLabel);
     root->addWidget(cmdGroup);
+
+    // 在途命令倒计时：发出命令后按超时预算实时递减（250ms 刷新）
+    auto *pendingRow = new QHBoxLayout();
+    m_pendingLabel = new QLabel(QStringLiteral("无在途命令"), page);
+    m_pendingLabel->setMinimumWidth(360);
+    m_pendingLabel->setStyleSheet(QStringLiteral("color:#94a3b8;"));
+    m_pendingBar = new QProgressBar(page);
+    m_pendingBar->setRange(0, 1000);
+    m_pendingBar->setValue(0);
+    m_pendingBar->setTextVisible(false);
+    m_pendingBar->setFixedHeight(14);
+    pendingRow->addWidget(m_pendingLabel);
+    pendingRow->addWidget(m_pendingBar, 1);
+    root->addLayout(pendingRow);
 
     // 原始日志（占满剩余空间）
     auto *logGroup = new QGroupBox(QStringLiteral("原始日志"), page);
@@ -661,7 +690,7 @@ QWidget *MainWindow::buildSettingsPage()
     auto *cfgLayout = new QFormLayout(cfgGroup);
 
     m_nodeCountSpin = new QSpinBox(cfgGroup);
-    m_nodeCountSpin->setRange(2, 14);
+    m_nodeCountSpin->setRange(2, kNodeCountMax);
     m_nodeCountSpin->setValue(2);
 
     m_depthSpin = new QSpinBox(cfgGroup);
@@ -829,7 +858,7 @@ void MainWindow::loadSamples()
     const QDateTime cutoff =
         QDateTime::currentDateTime().addDays(-kRetentionDays);
     m_samples.clear();
-    for (int i = 0; i < 14; ++i) {
+    for (int i = 0; i < kNodeCountMax; ++i) {
         QFile file(sampleFilePath(i, m_dataDir));
         if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
             continue;
@@ -893,15 +922,15 @@ double MainWindow::convertPressUnit(double mpa, int unitIdx) const
     }
 }
 
-QString MainWindow::formatFreq(quint16 hz) const
+QString MainWindow::formatFreq(quint16 dhz) const
 {
-    if (hz == 0) {
+    if (dhz == 0) {
         return QStringLiteral("--");   // 未锁定
     }
     if (m_freqUnitMonitorCombo && m_freqUnitMonitorCombo->currentIndex() == 1) {
-        return QStringLiteral("%1 kHz").arg(hz / 1000.0, 0, 'f', 3);
+        return QStringLiteral("%1 kHz").arg(dhz / 10000.0, 0, 'f', 4);
     }
-    return QStringLiteral("%1 Hz").arg(hz);
+    return QStringLiteral("%1 Hz").arg(dhz / 10.0, 0, 'f', 1);
 }
 
 double MainWindow::convertTemp(double celsius) const
@@ -1268,12 +1297,17 @@ void MainWindow::onSendTempPress() { const int addr = protoAddrOf(m_targetCombo-
 void MainWindow::onSendBattery()   { const int addr = protoAddrOf(m_targetCombo->currentData().toInt(), m_nodeCountSpin->value()); sendLine(QStringLiteral("b %1").arg(addr), QueryResult::Type::Battery, static_cast<quint8>(addr)); }
 void MainWindow::onSendFreq()      { const int addr = protoAddrOf(m_targetCombo->currentData().toInt(), m_nodeCountSpin->value()); sendLine(QStringLiteral("f %1").arg(addr), QueryResult::Type::Freq, static_cast<quint8>(addr)); }
 void MainWindow::onSendScan()      { sendLine(QStringLiteral("s %1").arg(protoAddrOf(m_targetCombo->currentData().toInt(), m_nodeCountSpin->value()))); }   // 扫频无端到端回复，不登记凭据
-void MainWindow::onSendHeartbeat() { sendLine(QStringLiteral("h"), QueryResult::Type::Heartbeat, 14); }   // 固件固定查至底节（地址 14）
+void MainWindow::onSendHeartbeat() { sendLine(QStringLiteral("h"), QueryResult::Type::Heartbeat, kProtoAddrBottom); }   // 固件固定查至底节（地址 49）
 void MainWindow::onSendHelp()      { sendLine("?"); }
 
 void MainWindow::onSendSetId()
 {
     sendLine(QStringLiteral("id %1").arg(m_addrSpin->value()));
+}
+
+void MainWindow::onSendNoise()
+{
+    sendLine(QStringLiteral("n"));   // 噪声监测开关，无端到端回复，不登记凭据
 }
 
 void MainWindow::sendLine(const QString &cmd, QueryResult::Type expectType, quint8 expectSrc)
@@ -1295,6 +1329,7 @@ void MainWindow::sendLine(const QString &cmd, QueryResult::Type expectType, quin
     p.timeoutMs = timeoutForCmd(expectType, expectSrc);
     p.timer.start();
     m_pending.append(p);
+    refreshPendingDisplay();
 }
 
 int MainWindow::timeoutForCmd(QueryResult::Type type, quint8 src) const
@@ -1310,8 +1345,8 @@ int MainWindow::timeoutForCmd(QueryResult::Type type, quint8 src) const
     case QueryResult::Type::TempPress:
     case QueryResult::Type::Battery:
     case QueryResult::Type::Freq: {
-        // 目标深度 D：底节（地址 14）取真实链深，中继地址即跳数
-        const int depth = (src >= 14) ? hopCount : qMax(1, static_cast<int>(src));
+        // 目标深度 D：底节（地址 49）取真实链深，中继地址即跳数
+        const int depth = (src >= kProtoAddrBottom) ? hopCount : qMax(1, static_cast<int>(src));
         return depth * (kShortFrameTxMs + kDataFrameTxMs) + kBaseMarginMs + kHostMarginMs;
     }
     default:
@@ -1451,9 +1486,9 @@ void MainWindow::handleResult(const QueryResult &res)
 
     case QueryResult::Type::Freq: {
         const int idx = updateNodeBySrc(res.src,
-                                        QStringLiteral("up=%1,%2 dn=%3,%4")
-                                            .arg(res.upF0).arg(res.upF1)
-                                            .arg(res.dnF0).arg(res.dnF1), 1);
+                                        QStringLiteral("up=%1,%2 dn=%3,%4 Hz")
+                                            .arg(res.upF0 / 10.0, 0, 'f', 1).arg(res.upF1 / 10.0, 0, 'f', 1)
+                                            .arg(res.dnF0 / 10.0, 0, 'f', 1).arg(res.dnF1 / 10.0, 0, 'f', 1), 1);
         if (idx >= 0) {
             if (idx >= m_nodeData.size()) {
                 m_nodeData.resize(idx + 1);
@@ -1513,6 +1548,18 @@ void MainWindow::handleResult(const QueryResult &res)
                                      .arg(res.linkNodeA).arg(res.linkNodeB), 5000);
         break;
 
+    case QueryResult::Type::Noise:
+        if (res.noiseSwitch >= 0) {
+            m_noiseLabel->setText(QStringLiteral("噪声监测: %1")
+                                      .arg(res.noiseSwitch ? QStringLiteral("开") : QStringLiteral("关")));
+        } else {
+            m_noiseLabel->setText(QStringLiteral("rms_sq=%1 thr=%2 %3")
+                                      .arg(res.noiseRmsSq).arg(res.noiseThr)
+                                      .arg(res.noiseBusy ? QStringLiteral("BUSY") : QStringLiteral("QUIET")));
+        }
+        statusBar()->showMessage(res.message, 5000);
+        break;
+
     case QueryResult::Type::Alarm:
         statusBar()->showMessage(res.message, 5000);
         updateNodeBySrc(res.src, QStringLiteral("告警 msg=%1").arg(res.alarmMsg), 2);
@@ -1569,14 +1616,33 @@ void MainWindow::refreshNodeTable()
                 statusColor = QColor(100, 116, 139);
             }
         }
-        const QString prefix = (st == 0 && statusText == QStringLiteral("—"))
-                                   ? QString() : QStringLiteral("● ");
-        auto *statusItem = new QTableWidgetItem(prefix + statusText);
-        statusItem->setForeground(statusColor);
-        m_nodeTable->setItem(i, 0, new QTableWidgetItem(m_wellView->nodeName(i)));
-        m_nodeTable->setItem(i, 1, new QTableWidgetItem(QString::number(protoAddrOf(i, count))));
-        m_nodeTable->setItem(i, 2, new QTableWidgetItem(QStringLiteral("%1 m").arg(depth)));
-        m_nodeTable->setItem(i, 3, statusItem);
+        // 状态胶囊（cell widget；透明鼠标保证行点击联动不被拦截）
+        auto *pill = new QLabel(statusText);
+        pill->setAlignment(Qt::AlignCenter);
+        pill->setAttribute(Qt::WA_TransparentForMouseEvents);
+        const QColor pillText = statusColor.lighter(120);
+        pill->setStyleSheet(QStringLiteral(
+            "QLabel { margin:2px 6px; background:rgba(%1,%2,%3,28);"
+            " border:1px solid rgba(%1,%2,%3,90); border-radius:8px;"
+            " color:rgb(%4,%5,%6); font-size:9px; font-weight:bold; }")
+            .arg(statusColor.red()).arg(statusColor.green()).arg(statusColor.blue())
+            .arg(pillText.red()).arg(pillText.green()).arg(pillText.blue()));
+        // 分列着色：名称白粗 / 编号蓝 / 深度琥珀，一眼区分列内容
+        auto *nameItem = new QTableWidgetItem(m_wellView->nodeName(i));
+        nameItem->setForeground(QColor(0xf1, 0xf5, 0xf9));
+        QFont nameFont = nameItem->font();
+        nameFont.setBold(true);
+        nameItem->setFont(nameFont);
+        auto *addrItem = new QTableWidgetItem(QString::number(protoAddrOf(i, count)));
+        addrItem->setForeground(QColor(0x38, 0xbd, 0xf8));
+        addrItem->setTextAlignment(Qt::AlignCenter);
+        auto *depthItem = new QTableWidgetItem(QStringLiteral("%1 m").arg(depth));
+        depthItem->setForeground(QColor(0xfb, 0xbf, 0x24));
+        depthItem->setTextAlignment(Qt::AlignCenter);
+        m_nodeTable->setItem(i, 0, nameItem);
+        m_nodeTable->setItem(i, 1, addrItem);
+        m_nodeTable->setItem(i, 2, depthItem);
+        m_nodeTable->setCellWidget(i, 3, pill);
     }
     m_nodeTable->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
     if (keepRow >= 0 && keepRow < count) {
@@ -1600,8 +1666,8 @@ void MainWindow::refreshSparkLines()
             }
         }
     }
-    m_tempSpark->setData(temps, QColor(255, 152, 0));
-    m_pressSpark->setData(press, QColor(41, 182, 246));
+    m_tempSpark->setData(temps, QColor(0xfb, 0x92, 0x3c));
+    m_pressSpark->setData(press, QColor(0x38, 0xbd, 0xf8));
 }
 
 int MainWindow::updateNodeBySrc(quint8 src, const QString &info, int state)
@@ -1614,11 +1680,11 @@ int MainWindow::updateNodeBySrc(quint8 src, const QString &info, int state)
     } else if (src == 0) {
         // 协议地址 0 = 井上主机
         index = 0;
-    } else if (src == 14) {
-        // 协议地址 14 = 井下底节
+    } else if (src == kProtoAddrBottom) {
+        // 协议地址 49 = 井下底节
         index = count - 1;
     } else {
-        // 协议地址 1~13 = 中继，索引与地址一致；超出当前节点数时收敛到末端
+        // 协议地址 1~48 = 中继，索引与地址一致；超出当前节点数时收敛到末端
         index = qBound(1, static_cast<int>(src), count - 1);
     }
 
@@ -1733,7 +1799,7 @@ void MainWindow::onPendingTimeoutCheck()
         PendingCmd &p = m_pending[i];
         const qint64 elapsed = p.timer.elapsed();
 
-        // 心跳首跳预警：中继1 的 ALIVE 最坏约 10s 内应到达，无需等全链路超时
+        // 心跳首跳预警：中继1 的 ALIVE 最坏约 51.6s 内应到达，无需等全链路超时
         if (p.expectType == QueryResult::Type::Heartbeat && !p.firstHopSeen
             && elapsed >= kFirstHopAliveMs) {
             p.firstHopSeen = true;   // 只预警一次
@@ -1749,6 +1815,36 @@ void MainWindow::onPendingTimeoutCheck()
             m_pending.remove(i);
         }
     }
+    refreshPendingDisplay();
+}
+
+void MainWindow::refreshPendingDisplay()
+{
+    if (m_pending.isEmpty()) {
+        m_pendingLabel->setText(QStringLiteral("无在途命令"));
+        m_pendingLabel->setStyleSheet(QStringLiteral("color:#94a3b8;"));
+        m_pendingBar->setValue(0);
+        return;
+    }
+    // 展示最近发出的一条在途命令（多条时附带在途数量）
+    const PendingCmd &p = m_pending.last();
+    const qint64 elapsed = p.timer.elapsed();
+    const qint64 remaining = qMax<qint64>(0, p.timeoutMs - elapsed);
+    const QString head = (m_pending.size() > 1)
+                             ? QStringLiteral("等待回复(%1): %2").arg(m_pending.size()).arg(p.cmd)
+                             : QStringLiteral("等待回复: %1").arg(p.cmd);
+    m_pendingLabel->setText(QStringLiteral("%1   剩余 %2 s / 预算 %3 s")
+                                .arg(head)
+                                .arg(remaining / 1000.0, 0, 'f', 1)
+                                .arg(p.timeoutMs / 1000.0, 0, 'f', 1));
+    // 剩余不足 1/4 预算时橙色预警
+    const bool urgent = (p.timeoutMs > 0 && remaining * 4 <= p.timeoutMs);
+    m_pendingLabel->setStyleSheet(urgent ? QStringLiteral("color:#f59e0b; font-weight:bold;")
+                                         : QStringLiteral("color:#7dd3fc;"));
+    // 进度条按剩余比例递减（满=刚发出，空=超时）
+    m_pendingBar->setValue(p.timeoutMs > 0
+                               ? static_cast<int>(remaining * 1000 / p.timeoutMs)
+                               : 0);
 }
 
 void MainWindow::onStaleCheck()
@@ -1846,7 +1942,7 @@ void MainWindow::onBrowseDataDir()
     }
 
     // 迁移已有采样 CSV 到新目录（新目录已有同名文件则不覆盖），保证历史曲线不断档
-    for (int i = 0; i < 14; ++i) {
+    for (int i = 0; i < kNodeCountMax; ++i) {
         const QString oldPath = sampleFilePath(i, m_dataDir);
         const QString newPath = sampleFilePath(i, dir);
         if (QFile::exists(oldPath) && !QFile::exists(newPath)) {

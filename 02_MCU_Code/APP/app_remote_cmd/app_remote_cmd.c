@@ -15,6 +15,8 @@
 #include "bsw_bfsk_mod.h"      /* 噪声底调试：采样与发送互斥判断 */
 #include "app_node_fsm.h"
 #include "app_link.h"
+#include "FreeRTOS.h"
+#include "task.h"          /* taskENTER_CRITICAL：噪声监测 ADC check+act 与 Fsm-LBT 互斥 */
 
 /* ============================================================================ */
 /* 内部状态                                                                       */
@@ -35,7 +37,7 @@ static uint8_t s_line_len = 0;
  *
  * 机制：每 1000ms 在"LINKED 态 + 链路层 DEMOD 相位 + 调制器 IDLE"窗口开 ADC 采
  *       一个能量窗的总线能量，打印 rms_sq 后关 ADC。采样期间若链路层进入发送
- *       相位（LBT/TX_GUARD/MOD，调制器可能仍 IDLE），ADC 归属让给链路层，
+ *       相位（LBT/MOD，调制器可能仍 IDLE），ADC 归属让给链路层，
  *       本轮放弃打印，不与任何收发业务冲突。
  *       仅井上节点开放此命令（串口控制台只接井上）。
  */
@@ -243,18 +245,24 @@ static void _noise_monitor_run(uint32_t now_tick)
             return;
         }
         /* 采样条件：LINKED 态 + 链路层 DEMOD 相位 + 调制器空闲。
-         * LBT/TX_GUARD/MOD 期间调制器可能仍 IDLE 但 ADC 归链路层所有，
-         * 必须用相位门控避让（不与收发业务冲突） */
+         * LBT/MOD 期间调制器可能仍 IDLE 但 ADC 归链路层所有，
+         * 必须用相位门控避让（不与收发业务冲突）。
+         * 门控判定 + enable 包进临界区：屏蔽 Fsm 抢占，消除"判 DEMOD 后
+         * Fsm 切 MOD-LBT"的跨任务 TOCTOU（ADC 归属竞态）。 */
+        taskENTER_CRITICAL();
         if ((app_node_fsm_get_state() != NODE_LINKED)
             || (app_link_get_phase() != LINK_PHASE_DEMOD)
             || (bsw_bfsk_mod_get_state() != BSW_BFSK_MOD_IDLE))
         {
             s_noise_next_tick = now_tick + 100U;   /* 条件不满足，稍后重试 */
-            return;
         }
-        bsw_adc_ringbuf_enable();
-        s_noise_sample_start = now_tick;
-        s_noise_phase = NOISE_MON_SAMPLING;
+        else
+        {
+            bsw_adc_ringbuf_enable();
+            s_noise_sample_start = now_tick;
+            s_noise_phase = NOISE_MON_SAMPLING;
+        }
+        taskEXIT_CRITICAL();
         break;
     }
 
@@ -265,25 +273,31 @@ static void _noise_monitor_run(uint32_t now_tick)
             return;
         }
 
-        if ((bsw_bfsk_mod_get_state() != BSW_BFSK_MOD_IDLE)
-            || (app_link_get_phase() != LINK_PHASE_DEMOD))
+        /* 复查 + 测量 + disable 包进临界区：防与 Fsm-LBT 的 enable/disable 交错
+         * （Cmd disable 关掉 LBT 正用的 ADC → 误判静默抢发）。业务发送已启动
+         * （调制器非 IDLE / 链路层离开 DEMOD / 离开 LINKED）则不动 ADC，放弃本轮。
+         * bsw_log 移到临界区外（轮询 UART 耗时 ms 级，不可关中断发送）。 */
+        uint32_t rms_sq = 0U;
+        bool sampled = false;
+        taskENTER_CRITICAL();
+        if ((app_node_fsm_get_state() == NODE_LINKED)
+            && (app_link_get_phase() == LINK_PHASE_DEMOD)
+            && (bsw_bfsk_mod_get_state() == BSW_BFSK_MOD_IDLE))
         {
-            /* 业务发送已启动（调制器非 IDLE，或链路层进入 LBT/TX_GUARD/MOD
-             * 发送相位——LBT 期间调制器仍 IDLE 但 ADC 已归链路层）。
-             * 此处不动 ADC，放弃本轮打印 */
-            s_noise_phase = NOISE_MON_IDLE;
-            s_noise_next_tick = now_tick + NOISE_MON_INTERVAL_MS;
-            return;
+            rms_sq = bsw_adc_ringbuf_calc_rms_sq();
+            bsw_adc_ringbuf_disable();
+            sampled = true;
         }
+        taskEXIT_CRITICAL();
 
-        uint32_t rms_sq = bsw_adc_ringbuf_calc_rms_sq();
-        bsw_adc_ringbuf_disable();
-
-        bsw_log("NOISE node=%u rms_sq=%lu thr=%u %s\r\n",
-                (unsigned)bsw_node_id_get(),
-                (unsigned long)rms_sq,
-                (unsigned)BSW_ADC_RINGBUF_SIGNAL_THRESHOLD,
-                (rms_sq > BSW_ADC_RINGBUF_SIGNAL_THRESHOLD) ? "BUSY" : "QUIET");
+        if (sampled)
+        {
+            bsw_log("NOISE node=%u rms_sq=%lu thr=%u %s\r\n",
+                    (unsigned)bsw_node_id_get(),
+                    (unsigned long)rms_sq,
+                    (unsigned)BSW_ADC_RINGBUF_SIGNAL_THRESHOLD,
+                    (rms_sq > BSW_ADC_RINGBUF_SIGNAL_THRESHOLD) ? "BUSY" : "QUIET");
+        }
 
         s_noise_phase = NOISE_MON_IDLE;
         s_noise_next_tick = now_tick + NOISE_MON_INTERVAL_MS;
@@ -378,14 +392,18 @@ static void _parse_line(uint32_t now_tick)
         }
         else
         {
-            /* 关闭时若正借用 ADC 采样且链路层仍在 DEMOD 相位、调制器空闲，归还 ADC */
+            /* 关闭时若正借用 ADC 采样且链路层仍在 DEMOD 相位、调制器空闲，归还 ADC。
+             * 复查 + disable 包进临界区，同 SAMPLING 分支（防关掉 Fsm-LBT 正用的 ADC）。 */
+            taskENTER_CRITICAL();
             if ((s_noise_phase == NOISE_MON_SAMPLING)
+                && (app_node_fsm_get_state() == NODE_LINKED)
                 && (app_link_get_phase() == LINK_PHASE_DEMOD)
                 && (bsw_bfsk_mod_get_state() == BSW_BFSK_MOD_IDLE))
             {
                 bsw_adc_ringbuf_disable();
             }
             s_noise_phase = NOISE_MON_IDLE;
+            taskEXIT_CRITICAL();
             bsw_log("NOISE monitor OFF\r\n");
         }
         break;

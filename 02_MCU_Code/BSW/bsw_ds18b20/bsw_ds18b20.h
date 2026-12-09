@@ -13,10 +13,11 @@
  *          - 连续失败计数 → 自动标记离线
  *
  * @dependency  mcal_ow (1-Wire 时序)
- * @dependency  mcal_timer (us/ms 延时)
  *
  * @note        时间戳来源由上层注入（bsw_ds18b20_set_tick_source），
  *              本模块不直接调 HAL / FreeRTOS，保持 BSW 层与平台无关。
+ * @note        非阻塞采集：trigger() 启动转换，get_result() 立即读；
+ *              ≥750ms 转换等待由上层（app_sensor）计时，本模块不忙等。
  */
 
 #ifndef BSW_DS18B20_H
@@ -27,6 +28,11 @@ extern "C" {
 #endif
 
 #include <stdint.h>
+
+/* ========== 转换时序常量 ==========
+ * DS18B20 12bit 分辨率单次转换最大 750ms，须等满才可读 scratchpad。
+ * 供上层（app_sensor）非阻塞计时：trigger() 后等待 ≥ 此值再 get_result()。 */
+#define BSW_DS18B20_CONVERT_MIN_MS  750U
 
 /* ========== 返回码定义（DS18B20 协议层） ========== */
 typedef enum {
@@ -79,9 +85,12 @@ int bsw_ds18b20_init(void);
 int bsw_ds18b20_trigger(void);
 
 /**
- * @brief   读取温度结果（内部含 wait_conversion + read_scratchpad + CRC）
+ * @brief   读取温度结果（非阻塞：立即读 scratchpad + CRC，不启动转换、不等待）
  * @param   data  输出温度数据
  * @retval  0=成功  <0=错误码
+ * @note    调用方须先 bsw_ds18b20_trigger() 启动转换，并等待
+ *          ≥ BSW_DS18B20_CONVERT_MIN_MS（750ms）后再调本函数，
+ *          否则读到的是上一次转换结果或无效数据。
  */
 int bsw_ds18b20_get_result(bsw_ds18b20_data_t *data);
 

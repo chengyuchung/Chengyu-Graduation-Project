@@ -7,7 +7,6 @@
  *   - Skip ROM / Convert T / Read Scratchpad 命令
  *   - 12bit 温度换算 (×0.01°C)
  *   - scratchpad 全 0xFF/全 0x00 断线检测
- *   - 转换完成轮询（DQ 状态）
  *
  * BSW 层职责：
  *   - 设备在线状态机
@@ -19,7 +18,6 @@
 
 #include "bsw_ds18b20.h"
 #include "mcal_ow.h"
-#include "mcal_timer.h"
 
 /* ========== DS18B20 命令字 ========== */
 #define DS18B20_CMD_SKIP_ROM        0xCC
@@ -28,7 +26,6 @@
 
 /* ========== Scratchpad 长度 ========== */
 #define DS18B20_SCRATCHPAD_LEN      9
-#define DS18B20_CONVERT_TIMEOUT_MS  800   /* 12bit 默认分辨率上限 750ms */
 
 /* ========== 配置 ========== */
 #define BSW_DS18B20_MAX_CONSEC_ERR  3   /* 连续失败次数达此值认为离线 */
@@ -59,29 +56,6 @@ static ds18b20_ret_t ds18b20_start_convert(void)
     mcal_ow_write_byte(DS18B20_CMD_SKIP_ROM);   /* 单设备，跳过 ROM */
     mcal_ow_write_byte(DS18B20_CMD_CONVERT_T);  /* 启动温度转换 */
     return DS18B20_OK;
-}
-
-/**
- * @brief   轮询等待温度转换完成
- * @note    DS18B20 转换期间 DQ 拉低，完成后释放（变高）
- *          用 read_bit 在 ~15us 处采样 DQ 判断
- */
-static ds18b20_ret_t ds18b20_wait_conversion(uint32_t timeout_ms)
-{
-    uint32_t waited = 0;
-
-    /* 起始稍等，避免转换刚启动就被误判为完成 */
-    mcal_timer_delay_us(10);
-
-    while (waited < timeout_ms) {
-        if (mcal_ow_read_bit() != 0) {
-            return DS18B20_OK;   /* DQ 被释放=高 → 转换完成 */
-        }
-        mcal_timer_delay_ms(10);
-        waited += 10;
-    }
-
-    return DS18B20_ERR_TIMEOUT;
 }
 
 static ds18b20_ret_t ds18b20_read_result(int16_t *temp_out)
@@ -184,21 +158,8 @@ int bsw_ds18b20_get_result(bsw_ds18b20_data_t *data)
     if (data == NULL) return -1;
     if (s_state != BSW_DS18B20_OK) return -1;
 
-    /* 启动转换 */
-    ret = ds18b20_start_convert();
-    if (ret != DS18B20_OK) {
-        on_error();
-        return (int)ret;
-    }
-
-    /* 轮询等待（自适应时长，最长 800ms） */
-    ret = ds18b20_wait_conversion(DS18B20_CONVERT_TIMEOUT_MS);
-    if (ret != DS18B20_OK) {
-        on_error();
-        return (int)ret;
-    }
-
-    /* 读取结果（CRC 校验 + 全 0xFF/0x00 检测） */
+    /* 非阻塞：直接读 scratchpad（CRC 校验 + 全 0xFF/0x00 检测）。
+     * 转换须由调用方先 trigger() 并等满 ≥750ms，本函数不再启动/等待转换。 */
     ret = ds18b20_read_result(&raw);
     if (ret != DS18B20_OK) {
         on_error();

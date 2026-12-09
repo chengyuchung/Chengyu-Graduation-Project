@@ -3,11 +3,10 @@
  * @brief   应用层链路管理模块接口（LINKED 状态）
  *
  * @details
- * 负责 LINKED 状态的生命周期与收发流水线，内部拆成四个子阶段：
+ * 负责 LINKED 状态的生命周期与收发流水线，内部拆成三个子阶段：
  * - LINK_PHASE_DEMOD    ：解调，接收 BFSK 帧并还原为协议帧
  * - LINK_PHASE_PROCESS  ：处理，识别帧类型并完成业务逻辑（含转发/回复）
  * - LINK_PHASE_MOD      ：调制，发前监听（LBT）+ 同步发送 + 等发完
- * - LINK_PHASE_TX_GUARD ：发送前总线能量静默检测（井上下发命令前）
  *
  * 子阶段推进全部由本模块内部完成，对外只上报 LinkEvent_t（主状态迁移）。
  * - app_link_run() 由 app_node_fsm 周期调用
@@ -31,13 +30,12 @@ extern "C" {
 /* ============================================================================ */
 
 /**
- * @brief LINKED 状态内部子阶段：解调 → 处理 → 调制 →（发送前静默检测）
+ * @brief LINKED 状态内部子阶段：解调 → 处理 → 调制
  */
 typedef enum {
     LINK_PHASE_DEMOD = 0,   /*!< 解调：接收并校验 BFSK 帧 */
     LINK_PHASE_PROCESS,     /*!< 处理：帧业务分发（含转发/回复） */
     LINK_PHASE_MOD,         /*!< 调制：发前监听 + 同步发送 + 等发完 */
-    LINK_PHASE_TX_GUARD,    /*!< 发送前总线能量静默检测 */
 } link_phase_t;
 
 /* ============================================================================ */
@@ -106,8 +104,8 @@ link_phase_t app_link_get_phase(void);
  *
  * @details
  * 跨任务安全：Cmd 任务仅在临界区拷贝帧 + 置请求标志即返回；
- * Fsm 在 LINK_PHASE_DEMOD 相位消费请求，执行暂存/停解调/开 ADC/武装 ax，
- * 经 TX_GUARD → MOD（LBT + try_start）发出；发完恢复解调。
+ * Fsm 在 LINK_PHASE_DEMOD 相位消费请求（复查 ax 在途锁），执行暂存/武装 ax，
+ * 直接进 MOD（LBT 发前监听 + try_start）发出；发完恢复解调。
  */
 bool app_link_request_tx(const proto_frame_t *frame, uint32_t now_tick);
 

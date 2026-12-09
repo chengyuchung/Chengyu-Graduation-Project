@@ -28,7 +28,8 @@ if(WIN32)
     list(APPEND APP_SOURCES app.rc)
 endif()
 
-qt_add_executable(BFSK_SerialTool
+# WIN32：链接为 GUI 子系统（-mwindows），双击 exe 不再弹出黑色控制台窗口
+qt_add_executable(BFSK_SerialTool WIN32
     ${APP_SOURCES}
 )
 

@@ -11,7 +11,7 @@
  */
 struct WellNodeInfo
 {
-    int addr = 0;            // 节点地址（1 基）
+    int addr = 0;            // 节点协议地址（0=井上，49=井下底节，1~48=中继）
     int state = 0;           // 0=未知 1=在线 2=告警
     QString info;            // 附加信息（温压/电量等）
     QDateTime lastUpdate;    // 最近一次数据时间
@@ -41,7 +41,7 @@ public:
     WellNodeInfo nodeInfo(int index) const { return m_nodes.value(index); }
 
 public slots:
-    /** 设置节点总数（含井上/井下节点，范围 2~14） */
+    /** 设置节点总数（含井上/井下节点，范围 2~50） */
     void setNodeCount(int count);
     /** 设置井深（米），用于深度标尺刻度与井下节点默认位置 */
     void setTotalDepth(int meters);

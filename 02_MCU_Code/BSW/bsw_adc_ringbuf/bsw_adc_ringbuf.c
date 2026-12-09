@@ -95,7 +95,7 @@ static void _dma_cplt_cb(uint16_t *buf, uint32_t len)
  * @details 运行中由 DMA 剩余计数 CNDTR 实时推算：已写点数 = CAPACITY - CNDTR，
  *          即下一个待写位置。粒度为单采样点（1ms），而非半缓冲回调的 256ms。
  *          这样 100ms 能量窗在采满 100ms 后即为真实采样，calc_rms_sq 不再恒读
- *          memset 零 → LBT/TX_GUARD/噪声监测能量检测恢复有效。
+ *          memset 零 → LBT/噪声监测能量检测恢复有效。
  *          停止时 DMA 不再推进，回退到回调维护的 s_write_idx。
  * @note   须在读者关中断临界区内调用，与随后的 memcpy 保持一致快照。
  */

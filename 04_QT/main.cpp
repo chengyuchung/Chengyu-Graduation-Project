@@ -20,9 +20,9 @@ QMainWindow {
 /* 面板容器（井筒区/节点信息/通信频点） */
 QWidget#panel {
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-                stop:0 #10203c, stop:1 #0b1526);
-    border: 1px solid #1d3a6e;
-    border-radius: 8px;
+                stop:0 rgba(30,58,110,60), stop:1 rgba(11,21,38,120));
+    border: 1px solid rgba(125,211,252,40);
+    border-radius: 12px;
 }
 QLabel#panelHeader {
     color: #7dd3fc;
@@ -37,19 +37,19 @@ QLabel#toolTitle {
     font-weight: bold;
 }
 /* 数据卡片大数字 */
-QLabel#numTemp { color: #fb923c; font-size: 30px; font-weight: bold; }
-QLabel#numPress { color: #38bdf8; font-size: 30px; font-weight: bold; }
-QLabel#numBatt { color: #4ade80; font-size: 30px; font-weight: bold; }
+QLabel#numTemp { color: #fb923c; font-size: 34px; font-weight: bold; }
+QLabel#numPress { color: #38bdf8; font-size: 34px; font-weight: bold; }
+QLabel#numBatt { color: #4ade80; font-size: 34px; font-weight: bold; }
 QLabel#verLabel { color: #c4b5fd; font-size: 14px; font-weight: bold; }
 QLabel#freqLabel { color: #22d3ee; font-size: 14px; font-weight: bold; }
 
 /* 分组卡片 */
 QGroupBox {
-    background-color: #0e1a30;
-    border: 1px solid #1d3a6e;
-    border-radius: 8px;
+    background-color: #0f1b31;
+    border: 1px solid #1c3357;
+    border-radius: 12px;
     margin-top: 12px;
-    padding: 10px 8px 8px 8px;
+    padding: 12px;
     font-weight: bold;
 }
 QGroupBox::title {
@@ -57,8 +57,16 @@ QGroupBox::title {
     subcontrol-position: top left;
     left: 12px;
     padding: 0 6px;
-    color: #7dd3fc;
-    background-color: #0e1a30;
+    color: #94a3b8;
+    font-size: 11px;
+    background-color: #0f1b31;
+}
+/* 数据卡片：玻璃质感 */
+QGroupBox#card {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+                stop:0 rgba(30,58,110,60), stop:1 rgba(11,21,38,120));
+    border: 1px solid rgba(125,211,252,40);
+    border-radius: 12px;
 }
 
 /* 按钮 */
@@ -119,19 +127,20 @@ QLabel {
 /* 节点信息表 */
 QTableWidget {
     background-color: #0d1830;
-    alternate-background-color: #12203a;
+    alternate-background-color: #182a47;
     color: #e2e8f0;
-    gridline-color: #1d3a6e;
-    border: 1px solid #1d3a6e;
+    gridline-color: transparent;
+    border: none;
     border-radius: 6px;
-    selection-background-color: #1d4ed8;
+    selection-background-color: rgba(56,189,248,70);
 }
 QHeaderView::section {
     background-color: #10203c;
     color: #7dd3fc;
     border: none;
-    border-right: 1px solid #1d3a6e;
+    border-bottom: 1px solid #2b4570;
     padding: 6px;
+    font-size: 11px;
     font-weight: bold;
 }
 
@@ -151,15 +160,15 @@ QPlainTextEdit {
 QProgressBar {
     background-color: #16233a;
     border: 1px solid #2b4570;
-    border-radius: 6px;
+    border-radius: 5px;
     text-align: center;
     font-weight: bold;
-    height: 14px;
+    height: 10px;
 }
 QProgressBar::chunk {
     background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
                 stop:0 #22c55e, stop:1 #86efac);
-    border-radius: 5px;
+    border-radius: 4px;
 }
 
 /* 状态栏 */

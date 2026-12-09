@@ -60,13 +60,13 @@
 #define LINK_MOD_TX_DONE_MAX_MS    (650U * APP_BFSK_BIT_PERIOD_MS)
 
 /**
- * @brief 发命令前总线能量检测的采样窗口（ms）= 能量窗 + 10ms 余量（当前 110ms）
+ * @brief LBT 发前监听能量窗满等待（ms）= 能量窗 + 10ms 余量（当前 110ms）
  * @details 临时开 ADC 采样，等待超过一个完整能量窗（100 点 × 1ms = 100ms）
  *          后测量，确保窗口内全是真实采样（enable() 会先 memset 缓冲，
  *          窗口不足会混入残留 0 拉低能量，误判为静默）。
  *          与比特周期解耦（与 calc_rms_sq 能量窗一致）。
  */
-#define APP_LINK_TX_GUARD_WINDOW_MS  (MCAL_SYS_CFG_ENERGY_WINDOW_MS + 10U)
+#define APP_LINK_LBT_WINDOW_MS  (MCAL_SYS_CFG_ENERGY_WINDOW_MS + 10U)
 
 /**
  * @brief 发前监听（LBT）上限（ms）= 13×BIT（当前 2600ms）
@@ -136,8 +136,6 @@ typedef struct {
     uint32_t     phase_enter_tick;   /* 进入当前子阶段的时刻（ms） */
 
     uint8_t      hard_id;            /* 本机地址缓存 */
-    uint8_t      pending_to_uplink;  /* 本帧转发方向是否上行（1=向上/上级，0=向下/下级） */
-    uint8_t      pending_forwarded;  /* 本帧是否做了跨侧透传（1=MOD 后切接收方向到对侧） */
 
     proto_frame_t pending_frame;        /* 解调还原出的待处理帧 */
     bool          pending_frame_valid;  /* 待处理帧是否有效 */
@@ -208,7 +206,7 @@ static void _set_phase(link_phase_t phase, uint32_t now_tick)
     s_ctx.phase            = phase;
     s_ctx.phase_enter_tick = now_tick;
 
-    /* 离开 DEMOD：若偷看正开着 ADC，先关掉，避免与 LBT/TX_GUARD 自行开 ADC 冲突。
+    /* 离开 DEMOD：若偷看正开着 ADC，先关掉，避免与 LBT 自行开 ADC 冲突。
      * last_cycle_tick 不清，回到 DEMOD 续跑偷看周期。 */
     if (phase != LINK_PHASE_DEMOD && s_peek.adc_on)
     {
@@ -453,7 +451,22 @@ static void _run_process(uint32_t now_tick)
     /* 帧业务处理：中继业务帧在此跨侧透传（fire-and-forget，无 ACK）；
      * 同时上报路由信息（from_uplink / to_uplink / forwarded / link_fail_down） */
     frame_handler_route_t route = { 0U, 0U, 0U, 0U };
-    (void)app_frame_handler_dispatch(&s_ctx.pending_frame, now_tick, &route);
+    frame_handler_ret_t ret = app_frame_handler_dispatch(&s_ctx.pending_frame, now_tick, &route);
+
+    if (ret != FRAME_HANDLER_OK)
+    {
+        /* 分发失败（地址不匹配/未知类型/角色不匹配/发送失败）：帧未被受理，
+         * route 保持清零，不得据此取消下游存活定时器或清故障缓存（防误判下级活着）；
+         * fire-and-forget 链路不回 NACK，记录告警后重启解调继续监听 */
+        bsw_log("[LINK] WARN: dispatch failed ret=%d type=%u src=%u\r\n",
+                (int)ret,
+                (unsigned)s_ctx.pending_frame.type_info.type,
+                (unsigned)s_ctx.pending_frame.addr.src);
+        s_ctx.pending_frame_valid = false;
+        _restart_demod(now_tick);
+        _set_phase(LINK_PHASE_DEMOD, now_tick);
+        return;
+    }
 
     /* 来自下级方向的任何有效帧都证明下级活着：取消心跳存活定时器；
      * 若帧直接来自曾缓存报死的下游邻居，顺带清除该故障缓存 */
@@ -468,9 +481,6 @@ static void _run_process(uint32_t now_tick)
      * fire-and-forget：立即向上报 ALARM_LINK_FAIL（下级地址已知时）并缓存故障 */
     if (route.link_fail_down)
     {
-        /* 本帧未转发：清除转发方向残留，避免 MOD 阶段据此误切收发方向 */
-        s_ctx.pending_to_uplink   = 0U;
-        s_ctx.pending_forwarded   = 0U;
         s_ctx.pending_frame_valid = false;
 
         if (bsw_node_id_has_downstream())
@@ -489,10 +499,6 @@ static void _run_process(uint32_t now_tick)
         _set_phase(LINK_PHASE_DEMOD, now_tick);
         return;
     }
-
-    /* 记录转发去向与是否转发，供 MOD 阶段据此切换接收方向 */
-    s_ctx.pending_to_uplink = route.to_uplink;
-    s_ctx.pending_forwarded = route.forwarded;
 
     /* 井上端点消费到业务回复（RESPOND / ALARM）：解除"命令在途"，允许再次发起。
      * 例外：HEARTBEAT_ALIVE 只是首跳中继的逐跳存活确认，端到端结果
@@ -545,7 +551,7 @@ static void _run_mod_lbt(uint32_t now_tick)
     if (!force)
     {
         /* 能量窗未采满：等待真实采样填满（避免残留 0 拉低能量误判静默） */
-        if (elapsed < APP_LINK_TX_GUARD_WINDOW_MS)
+        if (elapsed < APP_LINK_LBT_WINDOW_MS)
         {
             return;
         }
@@ -578,12 +584,10 @@ static void _run_mod_lbt(uint32_t now_tick)
 }
 
 /**
- * @brief MOD 子阶段：LBT 步（发前监听）→ TX 步（等发完）→ 跟随帧派发 → 切方向 → 重启解调
+ * @brief MOD 子阶段：LBT 步（发前监听）→ TX 步（等发完）→ 跟随帧派发 → 重启解调
  * @param now_tick 当前时刻（ms）
  *
- * @details 方向切换由"转发动作"驱动（而非标志推导）：
- *  - 本帧做了跨侧透传（pending_forwarded）→ 发完后把发送方向切到对侧
- *  - 本帧是端点回包/本地帧（未转发）→ 不切方向
+ * @details 发送方向由各发送路径在暂存前显式设定（set_tx_dir），MOD 收尾不再切方向。
  */
 static void _run_mod(uint32_t now_tick)
 {
@@ -591,6 +595,17 @@ static void _run_mod(uint32_t now_tick)
 
     if (!s_ctx.mod_tx_started)
     {
+        /* 无暂存帧且无跟随帧：本帧被本地消费且无回复（如中继逐跳消费 ALIVE、
+         * 井上消费 RESPOND/ALARM、dispatch 错误路径），MOD 无发送任务。
+         * 直接重启解调回 DEMOD，避免 LBT 对无帧可发空重试到 130s 兜底，
+         * 造成长时间接收耳聋（期间丢帧且拒收井上新命令）。 */
+        if (!app_msg_send_has_pending() && !s_ctx.followup_valid)
+        {
+            _restart_demod(now_tick);
+            _set_phase(LINK_PHASE_DEMOD, now_tick);
+            return;
+        }
+
         /* LBT 步 */
         if (!expired)
         {
@@ -601,6 +616,8 @@ static void _run_mod(uint32_t now_tick)
         bsw_adc_ringbuf_disable();
         s_ctx.mod_lbt_adc_on = false;
         app_msg_send_flush();
+        /* 帧被放弃：解除为其武装的逐跳存活定时器，防"从未发出却判下级死" */
+        s_ctx.downstream_alive_armed = false;
     }
     else
     {
@@ -658,45 +675,8 @@ static void _run_mod(uint32_t now_tick)
         /* 跟随帧暂存失败（异常）：放弃跟随帧，继续重启解调 */
     }
 
-    /* 仅中继且本帧做了跨侧透传时才切发送方向；端点恒单侧不切，本地回复也不切 */
-    if (app_node_fsm_is_relay() && (s_ctx.pending_forwarded != 0U))
-    {
-        _set_link_dir(s_ctx.pending_to_uplink ? APP_FREQ_DIR_UPLINK
-                                              : APP_FREQ_DIR_DOWNLINK);
-    }
-
     _restart_demod(now_tick);
     _set_phase(LINK_PHASE_DEMOD, now_tick);
-}
-
-static void _run_tx_guard(uint32_t now_tick)
-{
-    /* 等待能量检测采样窗口采满（APP_LINK_TX_GUARD_WINDOW_MS > 一个完整分析窗口） */
-    if ((uint32_t)(now_tick - s_ctx.phase_enter_tick) < APP_LINK_TX_GUARD_WINDOW_MS)
-    {
-        return;
-    }
-
-    /* 窗口已满：关闭 ADC 采样（数据定格），再读取总线能量 */
-    bsw_adc_ringbuf_disable();
-
-    uint32_t rms_sq = bsw_adc_ringbuf_calc_rms_sq();
-    if (rms_sq > BSW_ADC_RINGBUF_SIGNAL_THRESHOLD)
-    {
-        /* 总线忙（他人在应答 / 中继正在转发）：放弃本次发送，丢弃暂存帧，
-         * 重启解调回到空闲接收，命令作废 */
-        bsw_log("[LINK] TX guard: bus busy (rms_sq=%lu), query dropped\r\n",
-                (unsigned long)rms_sq);
-        app_msg_send_flush();
-        s_ctx.ax_query_wait = false;
-        _restart_demod(now_tick);
-        _set_phase(LINK_PHASE_DEMOD, now_tick);
-        return;
-    }
-
-    /* 总线静默：固定下行发送方向，切到 MOD 相位（LBT 后 try_start 发出） */
-    app_msg_freq_set_tx_dir(APP_FREQ_DIR_DOWNLINK);
-    _set_phase(LINK_PHASE_MOD, now_tick);
 }
 
 /* ============================================================================ */
@@ -756,7 +736,7 @@ bool app_link_request_tx(const proto_frame_t *frame, uint32_t now_tick)
     }
 
     /* 跨任务投递：Cmd 任务只拷贝帧 + 置标志（临界区保护），
-     * 所有 s_ctx 写入与停解调/开 ADC/武装 ax/进 TX_GUARD 收敛到 Fsm 消费侧 */
+     * 所有 s_ctx 写入与武装 ax/进 MOD 收敛到 Fsm 消费侧 */
     taskENTER_CRITICAL();
     s_tx_req_frame   = *frame;
     s_tx_req_pending = true;
@@ -765,7 +745,7 @@ bool app_link_request_tx(const proto_frame_t *frame, uint32_t now_tick)
 }
 
 /**
- * @brief Fsm 侧消费井上发送请求：暂存 → 停解调 → 开 ADC → 武装 ax → 进 TX_GUARD
+ * @brief Fsm 侧消费井上发送请求：暂存 → 武装 ax/alive → 进 MOD（LBT + try_start）
  * @param frame    请求帧（已从单槽取走）
  * @param now_tick 当前时刻（ms）
  * @details 原 request_tx 的发送准备 body 移入此处，全部 s_ctx 写入由 Fsm 任务执行。
@@ -778,18 +758,9 @@ static void _start_surface_tx(const proto_frame_t *frame, uint32_t now_tick)
         return;
     }
 
-    /* 暂存成功后才停解调释放 DDS，为发前能量检测与后续发送做准备 */
-    app_msg_receive_stop();
-
-    /* 临时开 ADC 采样：进入发前能量检测子阶段（确认总线静默才发送） */
-    if (bsw_adc_ringbuf_enable() != BSW_ADC_RINGBUF_OK)
-    {
-        /* ADC 不可用（异常）：保守放弃本次发送，丢弃暂存帧并恢复接收 */
-        app_msg_send_flush();
-        _restart_demod(now_tick);
-        _set_phase(LINK_PHASE_DEMOD, now_tick);
-        return;
-    }
+    /* 井上固定下行发送方向；停解调/开 ADC 由 MOD-LBT 首入统一处理，
+     * 与中继转发/井下回复路径一致（总线忙时 LBT 等待退让，不丢帧） */
+    app_msg_freq_set_tx_dir(APP_FREQ_DIR_DOWNLINK);
 
     /* 记录命令在途：数据回复回到井上前禁止再发起新发送。
      * 应答时限按目标深度缩放（井上地址=0，目标地址 = 跳数上界）：
@@ -834,8 +805,8 @@ static void _start_surface_tx(const proto_frame_t *frame, uint32_t now_tick)
     s_ctx.ax_query_wait      = true;
     s_ctx.ax_answer_deadline = now_tick + answer_timeout_ms;
 
-    /* 进入发前检测：窗口采满后测能量，静默则切 MOD（LBT + try_start）发出 */
-    _set_phase(LINK_PHASE_TX_GUARD, now_tick);
+    /* 直接进 MOD：LBT 发前监听（等总线安静，上限强制发）→ try_start → 等发完 */
+    _set_phase(LINK_PHASE_MOD, now_tick);
 }
 
 void app_link_enter(uint32_t now_tick)
@@ -844,8 +815,6 @@ void app_link_enter(uint32_t now_tick)
 
     /* 复位子状态机上下文：待处理帧、本机地址 */
     s_ctx.pending_frame_valid = false;
-    s_ctx.pending_to_uplink   = 0U;
-    s_ctx.pending_forwarded   = 0U;
     s_ctx.hard_id             = p_ctx->hard_id;
     s_ctx.ax_query_wait             = false;
     s_ctx.ax_answer_deadline        = 0U;
@@ -921,6 +890,10 @@ void app_link_enter(uint32_t now_tick)
     if (!app_msg_freq_is_locked(app_msg_freq_uplink())
         && !app_msg_freq_is_locked(app_msg_freq_downlink()))
     {
+        /* 双侧无效不启解调：井上（无上级）_detect_link_failure 恒 NONE 会静默滞留
+         * LINKED 耳聋，此处告警供现场诊断；中继/井下由状态机回落 SCAN_LISTEN */
+        bsw_log("[LINK] WARN: both up/down freq pairs invalid, demod not started (node=%u)\r\n",
+                (unsigned)bsw_node_id_get());
         return;
     }
 
@@ -1154,8 +1127,10 @@ LinkEvent_t app_link_run(uint32_t now_tick)
     switch (s_ctx.phase)
     {
     case LINK_PHASE_DEMOD:
-        /* 优先消费井上跨任务发送请求（单槽），否则推进解调流水线 */
-        if (s_tx_req_pending)
+        /* 优先消费井上跨任务发送请求（单槽），否则推进解调流水线。
+         * 复查 ax：Cmd 侧门禁在临界区外读取可能过期，消费侧权威复查，
+         * 防上一命令回复仍在途时发出新命令（半双工冲突 + ax 记账覆盖） */
+        if (s_tx_req_pending && !s_ctx.ax_query_wait)
         {
             proto_frame_t req;
             taskENTER_CRITICAL();
@@ -1176,10 +1151,6 @@ LinkEvent_t app_link_run(uint32_t now_tick)
 
     case LINK_PHASE_MOD:
         _run_mod(now_tick);
-        break;
-
-    case LINK_PHASE_TX_GUARD:
-        _run_tx_guard(now_tick);
         break;
 
     default:

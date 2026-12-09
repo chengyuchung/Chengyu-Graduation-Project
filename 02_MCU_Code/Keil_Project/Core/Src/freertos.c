@@ -24,7 +24,7 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-
+#include "bsw_log.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -59,11 +59,15 @@ void vApplicationGetIdleTaskMemory( StaticTask_t **ppxIdleTaskTCBBuffer, StackTy
 void vApplicationStackOverflowHook(xTaskHandle xTask, signed char *pcTaskName);
 
 /* USER CODE BEGIN 4 */
-__weak void vApplicationStackOverflowHook(xTaskHandle xTask, signed char *pcTaskName)
+void vApplicationStackOverflowHook(xTaskHandle xTask, signed char *pcTaskName)
 {
-   /* Run time stack overflow checking is performed if
-   configCHECK_FOR_STACK_OVERFLOW is defined to 1 or 2. This hook function is
-   called if a stack overflow is detected. */
+    (void)xTask;
+    /* 栈溢出致命：关中断防进一步调度/破坏，轮询串口记录后复位（井下无人值守节点求可恢复）。
+     * 钩子由 vTaskSwitchContext（PendSV，handler 模式）在 MSP 主栈上调用，不在溢出任务栈上，
+     * 故 bsw_log 可安全执行；mcal_uart_write 为轮询发送，关中断后仍能发完再复位。 */
+    taskDISABLE_INTERRUPTS();
+    bsw_log("FATAL: stack overflow in task '%s'\r\n", (const char *)pcTaskName);
+    NVIC_SystemReset();
 }
 /* USER CODE END 4 */
 

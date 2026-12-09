@@ -61,6 +61,7 @@ private slots:
     void onSendHeartbeat();
     void onSendHelp();
     void onSendSetId();
+    void onSendNoise();
     void onLineReceived(const QString &line);
     void onNodeCountChanged(int count);
     void onDepthChanged(int meters);
@@ -94,6 +95,8 @@ private:
     void settlePending(const QueryResult &res);
     /** 动态超时阈值（按节点数/跳数，与固件定时参数对齐，见设计方案 §4.7） */
     int timeoutForCmd(QueryResult::Type type, quint8 src) const;
+    /** 刷新在途命令倒计时显示（最近一条凭据的剩余/预算与进度条） */
+    void refreshPendingDisplay();
     void appendLog(const QString &text);
     /** 按回显源地址更新井筒示意图节点（src=0 时兼容旧固件，落到井下末端节点）
      *  @return 映射后的节点索引 */
@@ -112,8 +115,8 @@ private:
     void refreshCharts();
     double convertTempUnit(double celsius, int unitIdx) const;
     double convertPressUnit(double mpa, int unitIdx) const;
-    /** 频点按当前频点单位格式化（Hz / kHz） */
-    QString formatFreq(quint16 hz) const;
+    /** 频点按当前频点单位格式化（输入 0.1Hz 单位 deciHz；显示 Hz / kHz） */
+    QString formatFreq(quint16 dhz) const;
     double convertTemp(double celsius) const;
     double convertPress(double mpa) const;
 
@@ -146,9 +149,13 @@ private:
     QPushButton *m_btnScan = nullptr;
     QPushButton *m_btnHeartbeat = nullptr;
     QPushButton *m_btnHelp = nullptr;
+    QPushButton *m_btnNoise = nullptr;    // 噪声监测开关 (n)
     QSpinBox *m_addrSpin = nullptr;
-    QComboBox *m_targetCombo = nullptr;   // 查询目标节点（井下14/中继1~13）
+    QComboBox *m_targetCombo = nullptr;   // 查询目标节点（井下底节49/中继1~48）
     QPushButton *m_btnSetId = nullptr;
+    QLabel *m_noiseLabel = nullptr;       // 噪声监测状态/采样显示
+    QLabel *m_pendingLabel = nullptr;     // 在途命令倒计时文本（剩余/预算）
+    QProgressBar *m_pendingBar = nullptr; // 在途命令超时进度条（剩余比例递减）
 
     // 数据卡片
     SparkLine *m_tempSpark = nullptr;          // 温度卡片迷你火花线
@@ -232,9 +239,9 @@ private:
         quint8 batteryPct = 0;
         quint32 sw = 0;
         quint32 hw = 0;
-        quint16 upF0 = 0;   // 上行频对（Hz，0=未锁定）
+        quint16 upF0 = 0;   // 上行频对（0.1Hz 单位 deciHz，0=未锁定）
         quint16 upF1 = 0;
-        quint16 dnF0 = 0;   // 下行频对（Hz，0=未锁定）
+        quint16 dnF0 = 0;   // 下行频对（0.1Hz 单位 deciHz，0=未锁定）
         quint16 dnF1 = 0;
     };
     QVector<NodeData> m_nodeData;
