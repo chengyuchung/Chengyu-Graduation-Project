@@ -696,6 +696,9 @@ link_phase_t app_link_get_phase(void)
 static proto_frame_t s_tx_req_frame;
 static bool          s_tx_req_pending = false;
 
+/** 真实链深（井上→底节跳数）：上位机 depth 命令告知；未配置保持地址上界 */
+static uint8_t s_chain_depth = BSW_NODE_ADDR_UNDERGROUND;
+
 bool app_link_request_tx(const proto_frame_t *frame, uint32_t now_tick)
 {
     (void)now_tick;
@@ -744,6 +747,14 @@ bool app_link_request_tx(const proto_frame_t *frame, uint32_t now_tick)
     return true;
 }
 
+void app_link_set_chain_depth(uint8_t hops)
+{
+    if ((hops >= 1U) && (hops <= BSW_NODE_ADDR_UNDERGROUND))
+    {
+        s_chain_depth = hops;
+    }
+}
+
 /**
  * @brief Fsm 侧消费井上发送请求：暂存 → 武装 ax/alive → 进 MOD（LBT + try_start）
  * @param frame    请求帧（已从单槽取走）
@@ -763,7 +774,7 @@ static void _start_surface_tx(const proto_frame_t *frame, uint32_t now_tick)
     app_msg_freq_set_tx_dir(APP_FREQ_DIR_DOWNLINK);
 
     /* 记录命令在途：数据回复回到井上前禁止再发起新发送。
-     * 应答时限按目标深度缩放（井上地址=0，目标地址 = 跳数上界）：
+     * 应答时限按目标深度缩放（井上地址=0，目标地址换算真实链深）：
      * - 心跳巡检：总预算 = (3D-1) x 短帧预算 + 固定余量；
      * - 数据查询：总预算 = D x (短帧 + 数据帧) 预算 + 固定余量；
      * - 控制帧（如 SCAN）：无端到端回复，只覆盖下行逐跳传播 */
@@ -771,6 +782,12 @@ static void _start_surface_tx(const proto_frame_t *frame, uint32_t now_tick)
     if (frame->payload_len >= PROTO_CMD_PAYLOAD_SIZE)
     {
         depth = frame->payload[0];
+    }
+    /* 地址上界 → 真实链深：底节 49 取配置链深，中继取 min(地址, 链深)；
+     * 未配置时 s_chain_depth=49，与原地址上界等价 */
+    if (depth > s_chain_depth)
+    {
+        depth = s_chain_depth;
     }
     if (depth == 0U)
     {

@@ -421,8 +421,28 @@ static void _parse_line(uint32_t now_tick)
         _send_query(PROTO_QUERY_HEARTBEAT, BSW_NODE_ADDR_UNDERGROUND, now_tick);
         break;
 
+    case 'd':
+    case 'D':
+        /* depth <hops>：上位机告知井上真实链深（节点数-1），应答预算按此换算 */
+        if (app_node_fsm_get_role() != NODE_ROLE_SURFACE)
+        {
+            bsw_log("ERR depth cmd only for surface node\r\n");
+            break;
+        }
+        {
+            const uint8_t hops = _parse_target_arg(s_line_buf + 1);
+            if ((hops < 1U) || (hops > BSW_NODE_ADDR_UNDERGROUND))
+            {
+                bsw_log("ERR depth arg 1..49\r\n");
+                break;
+            }
+            app_link_set_chain_depth(hops);
+            bsw_log("DEPTH chain=%u\r\n", (unsigned)hops);
+        }
+        break;
+
     case '?':
-        bsw_log("CMD: v=local ver t|b|f|s[ <node 0..49>] h=full-link heartbeat id=<0..49> n=noise mon ?=help\r\n");
+        bsw_log("CMD: v=local ver t|b|f|s[ <node 0..49>] h=full-link heartbeat id=<0..49> n=noise mon d=<1..49> chain depth ?=help\r\n");
         break;
 
     default:

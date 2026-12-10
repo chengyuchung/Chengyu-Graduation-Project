@@ -93,8 +93,12 @@ private:
                   quint8 expectSrc = 0xFF);
     /** 按回显类型/来源结算在途凭据（心跳首跳 ALIVE 标记、断链清凭据、匹配算 RTT） */
     void settlePending(const QueryResult &res);
-    /** 动态超时阈值（按节点数/跳数，与固件定时参数对齐，见设计方案 §4.7） */
+    /** 动态超时阈值（按接入点/跳数，与固件定时参数对齐，见设计方案 §4.7） */
     int timeoutForCmd(QueryResult::Type type, quint8 src) const;
+    /** 协议地址 → 链上位置（0=井上，49=底节取节点数-1，中继地址即位置） */
+    int chainPosOf(int addr) const;
+    /** 按本地接入点刷新可用命令（h/s 仅井上）与顶栏连接标签 */
+    void refreshLocalAccessUi();
     /** 刷新在途命令倒计时显示（最近一条凭据的剩余/预算与进度条） */
     void refreshPendingDisplay();
     void appendLog(const QString &text);
@@ -129,6 +133,8 @@ private:
     QLabel *m_linkStateLabel = nullptr;    // 顶栏连接状态（绿点已连接/灰点未连接）
     QSpinBox *m_nodeCountSpin = nullptr;
     QSpinBox *m_depthSpin = nullptr;
+    QSpinBox *m_localAddrSpin = nullptr;   // 本地接入节点地址（串口所接节点）
+    int m_localAddr = 0;                   // 本地接入节点协议地址（0=井上）
     QLineEdit *m_dataDirEdit = nullptr;      // 数据保存目录显示（只读）
     QPushButton *m_dataDirBtn = nullptr;     // 浏览选择目录
     QTimer *m_staleTimer = nullptr;
@@ -220,13 +226,15 @@ private:
     };
     QVector<QVector<Sample>> m_samples;   // 外层索引 = 节点索引（与示意图一致）
 
-    /** 采样数据保存目录（空 = 默认应用数据目录 AppData） */
+    /** 采样数据保存目录（空 = 默认桌面/油井采样数据） */
     QString m_dataDir;
 
     /** 从磁盘载入历史采样（按节点 CSV），并裁剪超过保留期的数据 */
     void loadSamples();
     /** 单条采样追加写入节点 CSV */
     void appendSampleFile(int nodeIndex, const Sample &sample);
+    /** 采样行序列化：可读时间 + 原始单位（温压3位小数/电量整数），无值字段空串 */
+    QString formatSampleRow(const Sample &s) const;
 
     // 各节点最近一次查询数据（卡片展示用）
     struct NodeData {

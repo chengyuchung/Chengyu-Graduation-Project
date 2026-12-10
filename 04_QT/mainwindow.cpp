@@ -176,12 +176,12 @@ constexpr int kHostMarginMs     = 2000;  // 主机侧串口链路附加余量
 constexpr int kVersionTimeoutMs = 2000;  // v 为本地回显，无无线往返
 constexpr int kFirstHopAliveMs  = 51600; // 心跳首跳 ALIVE 预警阈值（app_link.c HOP_ALIVE_TIMEOUT）
 
-/** 节点采样 CSV 路径：baseDir 为空时用应用数据目录，否则用用户指定目录 */
+/** 节点采样 CSV 路径：baseDir 为空时用桌面数据文件夹，否则用用户指定目录 */
 QString sampleFilePath(int nodeIndex, const QString &baseDir)
 {
     const QString dir = baseDir.isEmpty()
-                            ? QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
-                                  + QStringLiteral("/samples")
+                            ? QStandardPaths::writableLocation(QStandardPaths::DesktopLocation)
+                                  + QStringLiteral("/油井采样数据")
                             : baseDir;
     QDir().mkpath(dir);
     return dir + QStringLiteral("/node%1.csv").arg(nodeIndex);
@@ -196,6 +196,13 @@ QString sampleField(double v)
 double parseSampleField(const QString &text)
 {
     return text.isEmpty() ? kSampleNoValue : text.toDouble();
+}
+
+/** 新建采样 CSV 时写 UTF-8 BOM + 中文表头（Excel 直开不乱码） */
+void writeSampleHeader(QFile &file)
+{
+    file.write("\xEF\xBB\xBF");
+    file.write("时间,温度(℃),压力(MPa),电量(%)\n");
 }
 
 /** Qt Charts 不走 QSS，深色主题需逐个画刷设置 */
@@ -702,11 +709,20 @@ QWidget *MainWindow::buildSettingsPage()
     cfgLayout->addRow(QStringLiteral("节点总数:"), m_nodeCountSpin);
     cfgLayout->addRow(QStringLiteral("井筒总长:"), m_depthSpin);
 
+    // 本地接入节点地址：串口实际所接节点，超时预算/可用命令按接入点换算
+    m_localAddrSpin = new QSpinBox(cfgGroup);
+    m_localAddrSpin->setRange(0, kProtoAddrBottom);
+    m_localAddrSpin->setValue(0);
+    auto *localRow = new QHBoxLayout();
+    localRow->addWidget(m_localAddrSpin);
+    localRow->addWidget(new QLabel(QStringLiteral("串口所接节点（0=井上，49=井下底节）"), cfgGroup));
+    cfgLayout->addRow(QStringLiteral("本地接入节点地址:"), localRow);
+
     // 数据保存目录：留空 = 默认应用数据目录；指定后所有采样自动写入该目录
     auto *dirRow = new QHBoxLayout();
     m_dataDirEdit = new QLineEdit(cfgGroup);
     m_dataDirEdit->setReadOnly(true);
-    m_dataDirEdit->setPlaceholderText(QStringLiteral("默认（应用数据目录 AppData）"));
+    m_dataDirEdit->setPlaceholderText(QStringLiteral("默认（桌面/油井采样数据）"));
     m_dataDirBtn = new QPushButton(QStringLiteral("浏览..."), cfgGroup);
     dirRow->addWidget(m_dataDirEdit, 1);
     dirRow->addWidget(m_dataDirBtn);
@@ -735,6 +751,12 @@ QWidget *MainWindow::buildSettingsPage()
             this, &MainWindow::onNodeCountChanged);
     connect(m_depthSpin, QOverload<int>::of(&QSpinBox::valueChanged),
             this, &MainWindow::onDepthChanged);
+    connect(m_localAddrSpin, QOverload<int>::of(&QSpinBox::valueChanged),
+            this, [this](int addr) {
+        m_localAddr = addr;
+        refreshLocalAccessUi();
+        saveSettings();
+    });
     connect(m_dataDirBtn, &QPushButton::clicked, this, &MainWindow::onBrowseDataDir);
 
     return page;
@@ -865,13 +887,19 @@ void MainWindow::loadSamples()
         }
         QTextStream in(&file);
         QVector<Sample> loaded;
+        bool pruned = false;
         while (!in.atEnd()) {
             const QStringList cols = in.readLine().split(',');
             if (cols.size() < 4) {
                 continue;
             }
-            const QDateTime time = QDateTime::fromMSecsSinceEpoch(cols[0].toLongLong());
-            if (!time.isValid() || time < cutoff) {
+            const QDateTime time =
+                QDateTime::fromString(cols[0], QStringLiteral("yyyy-MM-dd HH:mm:ss"));
+            if (!time.isValid()) {
+                continue;   // 表头或坏行
+            }
+            if (time < cutoff) {
+                pruned = true;
                 continue;
             }
             Sample s;
@@ -880,6 +908,15 @@ void MainWindow::loadSamples()
             s.pressMPa = parseSampleField(cols[2]);
             s.batteryPct = parseSampleField(cols[3]);
             loaded.append(s);
+        }
+        file.close();
+        // 超保留期的行落盘裁剪，防文件无限增长
+        if (pruned && file.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) {
+            writeSampleHeader(file);
+            QTextStream out(&file);
+            for (const Sample &s : loaded) {
+                out << formatSampleRow(s) << '\n';
+            }
         }
         if (!loaded.isEmpty()) {
             if (i >= m_samples.size()) {
@@ -896,11 +933,22 @@ void MainWindow::appendSampleFile(int nodeIndex, const Sample &sample)
     if (!file.open(QIODevice::Append | QIODevice::Text)) {
         return;
     }
+    if (file.size() == 0) {
+        writeSampleHeader(file);
+    }
     QTextStream out(&file);
-    out << sample.time.toMSecsSinceEpoch() << ','
-        << sampleField(sample.tempC) << ','
-        << sampleField(sample.pressMPa) << ','
-        << sampleField(sample.batteryPct) << '\n';
+    out << formatSampleRow(sample) << '\n';
+}
+
+QString MainWindow::formatSampleRow(const Sample &s) const
+{
+    const QString batt = (s.batteryPct <= kSampleNoValue / 2)
+                             ? QString()
+                             : QString::number(s.batteryPct, 'f', 0);
+    return s.time.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"))
+           + ',' + sampleField(s.tempC)
+           + ',' + sampleField(s.pressMPa)
+           + ',' + batt;
 }
 
 double MainWindow::convertTempUnit(double celsius, int unitIdx) const
@@ -1053,11 +1101,9 @@ void MainWindow::refreshCharts()
 
     const QString tempUnit = m_tempUnitCombo->currentText();
     const QString pressUnit = m_pressUnitCombo->currentText();
-    const QString nodeName = (m_selectedNode >= 0)
-                                 ? m_wellView->nodeName(m_selectedNode)
-                                 : QString();
-    m_axisYTemp->setTitleText(QStringLiteral("温度(%1) %2").arg(tempUnit, nodeName));
-    m_axisYPress->setTitleText(QStringLiteral("压力(%1) %2").arg(pressUnit, nodeName));
+    // 纵轴只标物理量+单位：展示节点由上方下拉框选择，不在轴标题重复
+    m_axisYTemp->setTitleText(QStringLiteral("温度(%1)").arg(tempUnit));
+    m_axisYPress->setTitleText(QStringLiteral("压力(%1)").arg(pressUnit));
 
     // 时间窗口（天，覆盖小时级到半年）
     const double windowDays[] = {1.0 / 24, 6.0 / 24, 12.0 / 24, 1.0,
@@ -1194,6 +1240,11 @@ void MainWindow::applySettings()
     m_nodeCountSpin->setValue(nodeCount);
     m_depthSpin->blockSignals(false);
     m_nodeCountSpin->blockSignals(false);
+    m_localAddrSpin->blockSignals(true);
+    m_localAddrSpin->setValue(m_settings->value("link/localAddr", 0).toInt());
+    m_localAddrSpin->blockSignals(false);
+    m_localAddr = m_localAddrSpin->value();
+    refreshLocalAccessUi();
 
     m_wellView->setTotalDepth(depth);
     m_wellView->setNodeCount(nodeCount);
@@ -1227,6 +1278,7 @@ void MainWindow::saveSettings()
     m_settings->setValue("serial/baud", m_baudCombo->currentText());
     m_settings->setValue("well/nodeCount", m_nodeCountSpin->value());
     m_settings->setValue("well/depth", m_depthSpin->value());
+    m_settings->setValue("link/localAddr", m_localAddrSpin->value());
     for (int i = 1; i < m_nodeDepthSpins.size(); ++i) {
         m_settings->setValue(QStringLiteral("well/nodeDepth%1").arg(i),
                              m_nodeDepthSpins[i]->value());
@@ -1253,7 +1305,7 @@ void MainWindow::onToggleOpen()
         m_openBtn->setText(QStringLiteral("打开串口"));
         m_portCombo->setEnabled(true);
         m_baudCombo->setEnabled(true);
-        m_linkStateLabel->setText(QStringLiteral("● 未连接"));
+        refreshLocalAccessUi();
         m_linkStateLabel->setStyleSheet(QStringLiteral("color:#94a3b8;"));
         statusBar()->showMessage(QStringLiteral("串口已关闭"), 3000);
 
@@ -1275,12 +1327,16 @@ void MainWindow::onToggleOpen()
         m_openBtn->setText(QStringLiteral("关闭串口"));
         m_portCombo->setEnabled(false);
         m_baudCombo->setEnabled(false);
-        m_linkStateLabel->setText(QStringLiteral("● 已连接"));
+        refreshLocalAccessUi();
         m_linkStateLabel->setStyleSheet(QStringLiteral("color:#4ade80;font-weight:bold;"));
         statusBar()->showMessage(QStringLiteral("串口已打开"), 3000);
         appendLog(QStringLiteral("[SYS] 串口已打开: %1 @ %2")
                       .arg(m_portCombo->currentText(), m_baudCombo->currentText()));
         saveSettings();
+        // 告知井上真实链深（固件应答预算按此换算）；仅接入井上时下发
+        if (m_localAddr == 0) {
+            sendLine(QStringLiteral("depth %1").arg(m_nodeCountSpin->value() - 1));
+        }
 
         // 井上节点标记在线
         WellNodeInfo info;
@@ -1334,24 +1390,69 @@ void MainWindow::sendLine(const QString &cmd, QueryResult::Type expectType, quin
 
 int MainWindow::timeoutForCmd(QueryResult::Type type, quint8 src) const
 {
-    // 真实链深 H（井上=0 跳，底节=节点数-1 跳），比固件的地址上界更紧
-    const int hopCount = qMax(1, m_nodeCountSpin->value() - 1);
+    // 按本地接入点换算：跳数 = 目标与接入点在链上的位置距离
+    const int origin = chainPosOf(m_localAddr);
     switch (type) {
     case QueryResult::Type::Version:
         return kVersionTimeoutMs;
-    case QueryResult::Type::Heartbeat:
-        // 心跳 h：下行每中继 2 帧（先回 ALIVE 再转发）+ 上行每跳 1 帧
-        return (3 * hopCount - 1) * kShortFrameTxMs + kBaseMarginMs + kHostMarginMs;
+    case QueryResult::Type::Heartbeat: {
+        // 心跳 h：接入点下行至底节每中继 2 帧（先回 ALIVE 再转发）+ 上行每跳 1 帧
+        const int hops = qMax(0, (m_nodeCountSpin->value() - 1) - origin);
+        if (hops == 0) {
+            return kVersionTimeoutMs;   // 接入点即底节，本地回显
+        }
+        return (3 * hops - 1) * kShortFrameTxMs + kBaseMarginMs + kHostMarginMs;
+    }
     case QueryResult::Type::TempPress:
     case QueryResult::Type::Battery:
     case QueryResult::Type::Freq: {
-        // 目标深度 D：底节（地址 49）取真实链深，中继地址即跳数
-        const int depth = (src >= kProtoAddrBottom) ? hopCount : qMax(1, static_cast<int>(src));
-        return depth * (kShortFrameTxMs + kDataFrameTxMs) + kBaseMarginMs + kHostMarginMs;
+        const int hops = qAbs(chainPosOf(src) - origin);
+        if (hops == 0) {
+            return kVersionTimeoutMs;   // 查询接入节点自身，本地回显
+        }
+        return hops * (kShortFrameTxMs + kDataFrameTxMs) + kBaseMarginMs + kHostMarginMs;
     }
     default:
         return kBaseMarginMs + kHostMarginMs;
     }
+}
+
+int MainWindow::chainPosOf(int addr) const
+{
+    if (addr <= 0) {
+        return 0;
+    }
+    if (addr >= kProtoAddrBottom) {
+        return m_nodeCountSpin->value() - 1;
+    }
+    return addr;
+}
+
+void MainWindow::refreshLocalAccessUi()
+{
+    // h/s 为井上编排命令：仅接入井上节点时可用
+    const bool surface = (m_localAddr == 0);
+    const QString tip = surface ? QString()
+                                : QStringLiteral("井上编排命令，仅接入井上节点(地址0)时可用");
+    m_btnScan->setEnabled(surface);
+    m_btnHeartbeat->setEnabled(surface);
+    m_btnScan->setToolTip(tip);
+    m_btnHeartbeat->setToolTip(tip);
+
+    if (!m_serial->isOpen()) {
+        m_linkStateLabel->setText(QStringLiteral("● 未连接"));
+        return;
+    }
+    QString name;
+    if (m_localAddr == 0) {
+        name = QStringLiteral("井上节点");
+    } else if (m_localAddr == kProtoAddrBottom) {
+        name = QStringLiteral("井下节点");
+    } else {
+        name = QStringLiteral("中继%1").arg(m_localAddr);
+    }
+    m_linkStateLabel->setText(QStringLiteral("● 已连接 · 接入:%1 %2")
+                                  .arg(m_localAddr).arg(name));
 }
 
 void MainWindow::onLineReceived(const QString &line)
@@ -1715,6 +1816,10 @@ void MainWindow::onNodeCountChanged(int count)
     m_wellView->setSelectedIndex(m_selectedNode);
     refreshCards();
     refreshCharts();
+    // 节点数变化：重新告知井上链深（串口打开且接入井上时）
+    if (m_serial->isOpen() && m_localAddr == 0) {
+        sendLine(QStringLiteral("depth %1").arg(count - 1));
+    }
 }
 
 void MainWindow::onDepthChanged(int meters)
@@ -1934,7 +2039,9 @@ void MainWindow::onExportChart()
 
 void MainWindow::onBrowseDataDir()
 {
-    const QString startDir = m_dataDir.isEmpty() ? QDir::homePath() : m_dataDir;
+    const QString startDir = m_dataDir.isEmpty()
+                                 ? QStandardPaths::writableLocation(QStandardPaths::DesktopLocation)
+                                 : m_dataDir;
     const QString dir = QFileDialog::getExistingDirectory(
         this, QStringLiteral("选择数据保存目录"), startDir);
     if (dir.isEmpty()) {
@@ -1982,15 +2089,11 @@ void MainWindow::onExportData()
         statusBar()->showMessage(QStringLiteral("导出失败，请检查路径权限"), 5000);
         return;
     }
-    // UTF-8 带 BOM：Excel 直接打开中文表头不乱码
-    file.write("\xEF\xBB\xBF");
+    // UTF-8 带 BOM + 中文表头：Excel 直接打开不乱码
+    writeSampleHeader(file);
     QTextStream out(&file);
-    out << QStringLiteral("时间,温度(C),压力(MPa),电量(%)\n");
     for (const Sample &s : m_samples[m_selectedNode]) {
-        out << s.time.toString("yyyy-MM-dd HH:mm:ss") << ','
-            << sampleField(s.tempC) << ','
-            << sampleField(s.pressMPa) << ','
-            << sampleField(s.batteryPct) << '\n';
+        out << formatSampleRow(s) << '\n';
     }
     statusBar()->showMessage(QStringLiteral("数据已导出: %1").arg(path), 6000);
 }
