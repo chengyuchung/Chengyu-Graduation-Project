@@ -156,3 +156,20 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
         HAL_UART_Receive_IT(&s_huart1, &s_rx_byte, 1);
     }
 }
+
+/* ================================================================ */
+/*                 HAL 错误回调（弱实现被本强实现覆盖）               */
+/* ================================================================ */
+/* ORE 等阻塞错误会被 HAL 中止接收（RxState=READY），必须在此清错误
+ * 标志并重装单字节中断接收，否则串口接收永久停摆。
+ * 非阻塞错误（FE/NE）时接收仍在进行，Receive_IT 返回 HAL_BUSY 无副作用。 */
+void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
+{
+    if (huart == &s_huart1)
+    {
+        __HAL_UART_CLEAR_FLAG(huart, UART_CLEAR_OREF | UART_CLEAR_NEF |
+                                     UART_CLEAR_PEF | UART_CLEAR_FEF);
+        huart->ErrorCode = HAL_UART_ERROR_NONE;
+        (void)HAL_UART_Receive_IT(huart, &s_rx_byte, 1);
+    }
+}

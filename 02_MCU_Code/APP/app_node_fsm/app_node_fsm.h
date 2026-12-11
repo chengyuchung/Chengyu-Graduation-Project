@@ -47,12 +47,20 @@ extern "C" {
  *  状态转换流程：
  *  BOOT → SCAN_LISTEN → LINKED
  *         SCAN（唯一入口：上级下发 PROTO_CONTROL_SCAN）→ LINKED
+ *
+ *  预留主状态（业务逻辑待设计，当前无任何转换入口）：
+ *  - NODE_FAULT：故障状态（LED5/PC12 指示，bsw_led 已预留 LED_STATE_FAULT）
+ *  - NODE_SLEEP：休眠状态（LED 全灭，与 BOOT 同指示）
+ *  函数表（s_entry_table/s_run_table）中对应空位由 NULL 守卫兜底，
+ *  后续实现时补充进入/运行函数与转换条件即可。
  */
 typedef enum {
     NODE_BOOT = 0,              // 启动状态
     NODE_SCAN_LISTEN,           // 被动监听上级扫频（含握手子阶段）
     NODE_SCAN,                  // 主动扫频下级（含等待回应子阶段）
-    NODE_LINKED                 // 已链接（正常通信）
+    NODE_LINKED,                // 已链接（正常通信）
+    NODE_FAULT,                 // 故障状态（预留，业务逻辑待设计）
+    NODE_SLEEP                  // 休眠状态（预留，业务逻辑待设计）
 } node_state_t;
 
 // ============================================================================

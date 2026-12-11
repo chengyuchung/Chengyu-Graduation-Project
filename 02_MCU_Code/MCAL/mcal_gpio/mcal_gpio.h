@@ -18,7 +18,7 @@ extern "C" {
 #define GPIO_PIN_AMP_EN        1    /* 功放使能 */
 #define GPIO_PIN_DS18B20       2    /* DS18B20 单总线数据脚 */
 #define GPIO_PIN_LED_LISTEN    3    /* LED1：扫频监听态指示灯（PB5，常亮） */
-#define GPIO_PIN_LED_PRELINK   4    /* LED2：预链接态指示灯（PB4，常亮） */
+#define GPIO_PIN_LED_RESERVED  4    /* LED2：预留（PB4，原预链接子状态指示已取消，保持熄灭） */
 #define GPIO_PIN_LED_LINK      5    /* LED3：工作态指示灯（PB3，常亮） */
 #define GPIO_PIN_LED_SCAN      6    /* LED4：扫频模式指示灯（PD2，常亮） */
 #define GPIO_PIN_LED_ERROR     7    /* LED5：故障模式指示灯（PC12，常亮） */

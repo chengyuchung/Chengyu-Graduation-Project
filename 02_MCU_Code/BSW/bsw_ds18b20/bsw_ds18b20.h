@@ -81,6 +81,8 @@ int bsw_ds18b20_init(void);
 /**
  * @brief   启动一次温度转换（非阻塞）
  * @retval  0=成功  <0=错误码
+ * @note    ERR（离线）态允许触发作为恢复探测，成功自动清 ERR 回 OK；
+ *          UNINIT 态拒绝。get_result() 仍仅健康（OK）态可读。
  */
 int bsw_ds18b20_trigger(void);
 

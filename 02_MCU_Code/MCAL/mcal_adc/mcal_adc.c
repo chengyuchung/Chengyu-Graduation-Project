@@ -35,9 +35,9 @@ void HAL_ADC_MspInit(ADC_HandleTypeDef *hadc)
     GPIO_InitTypeDef GPIO_InitStruct = {0};
     if (hadc == &s_hadc1) {
         __HAL_RCC_GPIOA_CLK_ENABLE();
-        /* PA6 = ADC1_IN6 */
+        /* PA6 = ADC1_IN11；L476 须用 ANALOG_ADC_CONTROL 置 ASCR 模拟开关 */
         GPIO_InitStruct.Pin = GPIO_PIN_6;
-        GPIO_InitStruct.Mode = GPIO_MODE_ANALOG;
+        GPIO_InitStruct.Mode = GPIO_MODE_ANALOG_ADC_CONTROL;
         GPIO_InitStruct.Pull = GPIO_NOPULL;
         HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
 
@@ -46,9 +46,9 @@ void HAL_ADC_MspInit(ADC_HandleTypeDef *hadc)
         __HAL_LINKDMA(hadc, DMA_Handle, *hdma);
     } else if (hadc == &s_hadc2) {
         __HAL_RCC_GPIOB_CLK_ENABLE();
-        /* PB1 = ADC2_IN9 */
+        /* PB1 = ADC2_IN16；L476 须用 ANALOG_ADC_CONTROL 置 ASCR 模拟开关 */
         GPIO_InitStruct.Pin = GPIO_PIN_1;
-        GPIO_InitStruct.Mode = GPIO_MODE_ANALOG;
+        GPIO_InitStruct.Mode = GPIO_MODE_ANALOG_ADC_CONTROL;
         GPIO_InitStruct.Pull = GPIO_NOPULL;
         HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
     }
@@ -88,7 +88,7 @@ static void _adc1_init(void)
         Error_Handler();
     }
 
-    sConfig.Channel         = ADC_CHANNEL_6;
+    sConfig.Channel         = ADC_CHANNEL_11;
     sConfig.Rank            = ADC_REGULAR_RANK_1;
     sConfig.SamplingTime    = ADC_SAMPLETIME_2CYCLES_5;
     sConfig.SingleDiff      = ADC_SINGLE_ENDED;
@@ -127,7 +127,7 @@ static void _adc2_init(void)
         Error_Handler();
     }
 
-    sConfig.Channel         = ADC_CHANNEL_9;
+    sConfig.Channel         = ADC_CHANNEL_16;
     sConfig.Rank            = ADC_REGULAR_RANK_1;
     sConfig.SamplingTime    = ADC_SAMPLETIME_2CYCLES_5;
     sConfig.SingleDiff      = ADC_SINGLE_ENDED;

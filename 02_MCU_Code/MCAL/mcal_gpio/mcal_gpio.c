@@ -1,7 +1,8 @@
 /**
  * @file    mcal_gpio.c
  * @brief   GPIO 驱动 - MCAL 层实现
- * @note    复用 CubeMX 已配置的 GPIO，向上提供统一引脚编号接口
+ * @note    本工程无 CubeMX 生成的 MX_GPIO_Init()，输出引脚由 mcal_gpio_init()
+ *          手动初始化，向上提供统一引脚编号接口
  */
 
 #include "mcal_gpio.h"
@@ -18,7 +19,7 @@ static const gpio_pin_map_t s_gpio_map[] = {
     [GPIO_PIN_AMP_EN]        = {0,                            0},                      /* 预留，BFSK 模块定义 */
     [GPIO_PIN_DS18B20]       = {DS18B20_GPIO_Port,            DS18B20_Pin},            /* PA2  */
     [GPIO_PIN_LED_LISTEN]    = {GPIOB,                        GPIO_PIN_5},             /* PB5 LED1：扫频监听态 */
-    [GPIO_PIN_LED_PRELINK]   = {GPIOB,                        GPIO_PIN_4},             /* PB4 LED2：预链接态 */
+    [GPIO_PIN_LED_RESERVED]  = {GPIOB,                        GPIO_PIN_4},             /* PB4 LED2：预留（保持熄灭） */
     [GPIO_PIN_LED_LINK]      = {GPIOB,                        GPIO_PIN_3},             /* PB3 LED3：工作态 */
     [GPIO_PIN_LED_SCAN]      = {GPIOD,                        GPIO_PIN_2},             /* PD2 LED4：扫频模式 */
     [GPIO_PIN_LED_ERROR]     = {GPIOC,                        GPIO_PIN_12},            /* PC12 LED5：故障模式 */
@@ -42,10 +43,19 @@ static GPIO_PinState _to_hal_level(uint8_t level)
 
 void mcal_gpio_init(void)
 {
-    /* CubeMX MX_GPIO_Init() 已完成所有引脚初始化，MCAL 层无需重复配置 */
+    /* 本工程无 CubeMX 生成的 MX_GPIO_Init()，所有输出引脚在此手动初始化（默认低，安全上电） */
     
     GPIO_InitTypeDef GPIO_InitStruct = {0};
     
+    /* PA12（继电器控制，5V 总线）：推挽输出低，上电默认断开（安全上电） */
+    __HAL_RCC_GPIOA_CLK_ENABLE();
+    GPIO_InitStruct.Pin   = GPIO_PIN_12;
+    GPIO_InitStruct.Mode  = GPIO_MODE_OUTPUT_PP;
+    GPIO_InitStruct.Pull  = GPIO_NOPULL;
+    GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
+    HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
+    HAL_GPIO_WritePin(GPIOA, GPIO_PIN_12, GPIO_PIN_RESET);
+
     /* PC10（比较器使能）：CubeMX 未配置，需要手动初始化 */
     __HAL_RCC_GPIOC_CLK_ENABLE();
     GPIO_InitStruct.Pin   = GPIO_PIN_10;
@@ -71,7 +81,7 @@ void mcal_gpio_init(void)
     HAL_GPIO_Init(GPIOC, &GPIO_InitStruct);
     HAL_GPIO_WritePin(GPIOC, GPIO_PIN_12, GPIO_PIN_RESET);
     
-    /* PB3/PB4/PB5（3 个 LED）：CubeMX 可能只配置了 PB5，手动初始化所有 LED */
+    /* PB3/PB5（在用 LED）+ PB4（LED2 预留）：CubeMX 可能只配置了 PB5，手动全部初始化为输出低 */
     __HAL_RCC_GPIOB_CLK_ENABLE();
     GPIO_InitStruct.Pin   = GPIO_PIN_3 | GPIO_PIN_4 | GPIO_PIN_5;
     GPIO_InitStruct.Mode  = GPIO_MODE_OUTPUT_PP;
