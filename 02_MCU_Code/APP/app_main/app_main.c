@@ -63,6 +63,7 @@ void app_init_all(void)
     uint8_t local_id = LOCAL_ADDRESS;
     if (bsw_freq_storage_load_local_addr(&local_id) != 0) {
         local_id = LOCAL_ADDRESS;
+        bsw_log("[MAIN] local addr not in Flash, fallback to default %u\r\n", (unsigned)local_id);
     }
 
     /* 节点状态机初始化（必须在所有外设就绪之后）

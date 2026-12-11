@@ -19,6 +19,7 @@
 
 #include "bsw_proto.h"
 #include "bsw_node_id.h"
+#include "bsw_log.h"
 
 #include <string.h>     /* 当前未使用，预留 */
 
@@ -634,6 +635,8 @@ static void _rx_finish_and_check_crc(proto_rx_ctx_t *p)
         p->last_error = PROTO_ERR_OK;
         p->state      = PROTO_RX_DONE;
     } else {
+        bsw_log("[PROTO] CRC fail: src=%u calc=%04X recv=%04X\r\n",
+                (unsigned)p->src_byte, (unsigned)computed, (unsigned)received);
         _rx_fail_frame(p, PROTO_ERR_BAD_CRC);
     }
 }

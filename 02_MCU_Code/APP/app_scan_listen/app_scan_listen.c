@@ -36,6 +36,7 @@
 #include "app_msg_send.h"    /* 发送握手回复帧 */
 #include "bsw_proto.h"       /* 协议层接口 */
 #include "app_frame_handler.h" /* 握手帧统一分派（ASK_FREQ_PAIR） */
+#include "bsw_log.h"          /* 诊断日志 */
 #include <string.h>
 
 /* ============================================================================ */
@@ -128,7 +129,7 @@ static struct
 
 /* 子状态机内部函数（折叠后不再对 app_node_fsm 暴露） */
 static void _enter_handshake(uint32_t now_tick);
-static void _reset_to_sweep(void);
+static void _reset_to_sweep(const char *p_reason);
 static void _run_sweep(uint32_t now_tick);
 static void _run_quiet_observe(uint32_t now_tick);
 static void _enter_reply_1010(uint32_t now_tick);
@@ -297,7 +298,7 @@ static void _run_sweep(uint32_t now_tick)
  *   2. 停止定时器输入捕获
  *   3. 子阶段切到 LISTEN_PHASE_QUIET_OBSERVE
  *   4. 清零码元节拍与重试计数
- *   5. LED 显示预链接指示
+ *   （LED 保持 LISTEN：只指示主状态，握手子阶段不切换 LED）
  * 
  * @note 握手频对 hs_f0_dhz/hs_f1_dhz 由 _run_sweep() 先行写入，本函数不复位
  */
@@ -317,21 +318,21 @@ static void _enter_handshake(uint32_t now_tick)
     
     /* 子阶段切到静默观察（同时记录进入时刻、清除握手收尾标志）*/
     _set_phase(LISTEN_PHASE_QUIET_OBSERVE, now_tick);
-    
-    /* 用户反馈 */
-    bsw_led_set_state(LED_STATE_PRELINK);
 }
 
 /**
  * @brief 放弃握手，回到 SWEEP 子阶段重新监听
- * 
+ * @param p_reason 放弃原因（英文短语，供诊断日志区分出口）
+ *
  * @details
  *   两个 giveup 出口共用：QUIET_OBSERVE 检测到他人应答、WAIT_ASK_FREQ_PAIR 重发次数用尽。
  *   原 NODE_PRE_LINKED → NODE_SCAN_LISTEN 的主状态回退已折叠为本函数，
  *   对外行为与原先一致：作废上行频对 + 按 app_scan_listen_enter() 复位软硬件。
  */
-static void _reset_to_sweep(void)
+static void _reset_to_sweep(const char *p_reason)
 {
+    bsw_log("[LISTEN] handshake give up: %s\r\n", p_reason);
+
     /* 静默发射机：giveup 可能发生在重发路径之后，功放若仍在输出会污染总线 */
     (void)bsw_dac_wave_sleep(true);
     
@@ -498,7 +499,7 @@ static void _run_quiet_observe(uint32_t now_tick)
             {
                 /* 强能量连续 200ms（LISTEN_REPLY_CONFIRM_MS）：他人在应答，本轮扫频不是发给我们的。
                  * 退让，作废上行频对并回到 SWEEP 重新监听 */
-                _reset_to_sweep();
+                _reset_to_sweep("other node replying");
                 return;
             }
         }
@@ -639,15 +640,18 @@ static ScanListenEvent_t _run_wait_ask_freq_pair(uint32_t now_tick)
         proto_frame_t frame;
         if (app_msg_receive_take_frame(&frame) == PROTO_ERR_OK)
         {
-            /* ASK_FREQ_PAIR：frame_handler 学上游地址并覆盖暂存 FREQ_PAIR 回复，
-             * 阶段门禁在 frame_handler 内靠 WAIT_ASK_FREQ_PAIR 过滤，无关帧不会误推进。*/
-            (void)app_frame_handler_dispatch(&frame, now_tick, NULL);
+            /* 仅真正的 FREQ_PAIR 握手帧才推进建链：业务帧（QUERY/CONTROL 等）
+             * dispatch 后也可能排队回复，不得仅凭 has_pending 假建链。
+             * frame_handler 内部仍按 WAIT_ASK_FREQ_PAIR 子阶段过滤。*/
+            bool is_freq_pair = (frame.type_info.type == PROTO_TYPE_ASK)
+                             && (frame.type_info.msg_num == PROTO_ASK_FREQ_PAIR);
+            frame_handler_ret_t ret = app_frame_handler_dispatch(&frame, now_tick, NULL);
 
             /* H1 修复：不再靠“调制器已离开 IDLE”推断回复已启动（异步泵时代
              * 的竞态：泵尚未运行则恒判未发 → 空等总控超时）。改为显式
              * try_start() 同步启动发送（内部先停解调），记录发完兜底时刻，
              * 切 SEND_FREQ_PAIR 等调制器回 IDLE。*/
-            if (app_msg_send_has_pending())
+            if (is_freq_pair && (ret == FRAME_HANDLER_OK) && app_msg_send_has_pending())
             {
                 (void)app_msg_send_try_start();
                 app_msg_receive_stop();
@@ -672,6 +676,8 @@ static ScanListenEvent_t _run_wait_ask_freq_pair(uint32_t now_tick)
     {
         if (_try_retry())
         {
+            bsw_log("[LISTEN] ask timeout, resend 1010 (count=%u)\r\n",
+                    (unsigned)s_ctx.resend_1010_count);
             /* 直接重发 1010：跳过静默观察/槽位等待，立即进 REPLY_1010
              * （内部停解调 + 关 ADC + 配置 DDS），发完由 _run_self_reply
              * 重新锚定 30s 总控截止。与扫频方"重试不重扫"对称。 */
@@ -681,7 +687,7 @@ static ScanListenEvent_t _run_wait_ask_freq_pair(uint32_t now_tick)
 
         /* 重发次数用尽（共 2 次尝试）：停解调、放弃握手，作废上行频对并回到 SWEEP 重新监听。*/
         app_msg_receive_stop();
-        _reset_to_sweep();
+        _reset_to_sweep("1010 resend exhausted");
         return SCAN_LISTEN_EVENT_NONE;
     }
 
@@ -715,6 +721,7 @@ static ScanListenEvent_t _run_send_freq_pair(uint32_t now_tick)
         if (!tx_done)
         {
             (void)bsw_bfsk_mod_stop();
+            bsw_log("[LISTEN] freq pair TX timeout, mod forced stop\r\n");
         }
         return SCAN_LISTEN_EVENT_LINKED;
     }

@@ -18,6 +18,7 @@
 
 #include "bsw_ds18b20.h"
 #include "mcal_ow.h"
+#include "bsw_log.h"
 
 /* ========== DS18B20 命令字 ========== */
 #define DS18B20_CMD_SKIP_ROM        0xCC
@@ -105,9 +106,14 @@ static uint8_t             s_has_cached  = 0;  /* 是否曾成功读过一次 */
 /* 时间戳来源（由上层 App 注入，参见 bsw_ds18b20_set_tick_source） */
 static bsw_ds18b20_tick_fn s_tick_fn     = 0;
 
-static inline void on_error(void)
+static inline void on_error(ds18b20_ret_t ret)
 {
     if (++s_consec_err >= BSW_DS18B20_MAX_CONSEC_ERR) {
+        /* 仅 OK→ERR 离线沿打一条，带最近错误码区分无设备/断线/CRC */
+        if (s_state != BSW_DS18B20_ERR) {
+            bsw_log("[DS18B20] offline: ret=%d after %u failures\r\n",
+                    (int)ret, (unsigned)s_consec_err);
+        }
         s_state = BSW_DS18B20_ERR;
     }
 }
@@ -140,13 +146,21 @@ int bsw_ds18b20_is_online(void)
 
 int bsw_ds18b20_trigger(void)
 {
-    if (s_state != BSW_DS18B20_OK) return -1;
+    /* 仅拦截 UNINIT；ERR 态放行作恢复探测（app_sensor 5s 快重试驱动），
+     * 转换启动成功即清 ERR 回 OK，无需复位/重 init */
+    if (s_state == BSW_DS18B20_UNINIT) return -1;
 
     ds18b20_ret_t ret = ds18b20_start_convert();
     if (ret != DS18B20_OK) {
-        on_error();
+        on_error(ret);
         return (int)ret;
     }
+    /* 仅 ERR→OK 恢复沿打一条 */
+    if (s_state == BSW_DS18B20_ERR) {
+        bsw_log("[DS18B20] recovered: convert start OK\r\n");
+    }
+    s_consec_err = 0;
+    s_state      = BSW_DS18B20_OK;
     return DS18B20_OK;
 }
 
@@ -162,7 +176,7 @@ int bsw_ds18b20_get_result(bsw_ds18b20_data_t *data)
      * 转换须由调用方先 trigger() 并等满 ≥750ms，本函数不再启动/等待转换。 */
     ret = ds18b20_read_result(&raw);
     if (ret != DS18B20_OK) {
-        on_error();
+        on_error(ret);
         return (int)ret;
     }
 

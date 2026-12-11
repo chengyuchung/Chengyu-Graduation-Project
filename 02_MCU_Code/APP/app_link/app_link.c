@@ -126,6 +126,13 @@
  */
 #define APP_LINK_PEEK_SUPPRESS_TIMEOUT_MS (30U * 60U * 1000U)
 
+/**
+ * @brief 井上下行频对失效周期告警间隔（ms）
+ * @details 井上无上行，_detect_link_failure 恒 NONE；下行频对作废后滞留 LINKED
+ *          且解调未启动，周期串口告警提示上位机重发 SCAN 重建（节点不自发 SCAN）。
+ */
+#define APP_LINK_SURFACE_WARN_INTERVAL_MS (30000U)
+
 /* ============================================================================ */
 /* 模块内部状态                                                                   */
 /* ============================================================================ */
@@ -187,6 +194,9 @@ typedef struct {
 } link_peek_ctx_t;
 
 static link_peek_ctx_t s_peek;
+
+/* 井上下行失效上次告警时刻（ms）。静态：跨 app_link_run 调用持久化以门控告警周期 */
+static uint32_t s_surface_dn_warn_tick = 0;
 
 /* ============================================================================ */
 /* 子阶段推进辅助                                                                 */
@@ -616,6 +626,7 @@ static void _run_mod(uint32_t now_tick)
         bsw_adc_ringbuf_disable();
         s_ctx.mod_lbt_adc_on = false;
         app_msg_send_flush();
+        bsw_log("[LINK] LBT timeout, pending frame dropped\r\n");
         /* 帧被放弃：解除为其武装的逐跳存活定时器，防"从未发出却判下级死" */
         s_ctx.downstream_alive_armed = false;
     }
@@ -634,6 +645,7 @@ static void _run_mod(uint32_t now_tick)
         if (!mod_idle)
         {
             (void)bsw_bfsk_mod_stop();
+            bsw_log("[LINK] TX done timeout, mod forced stop\r\n");
         }
         /* 兜底到期仍有暂存帧未发出：丢弃残留，避免重启解调后误发 */
         if (app_msg_send_has_pending())
@@ -911,6 +923,8 @@ void app_link_enter(uint32_t now_tick)
          * LINKED 耳聋，此处告警供现场诊断；中继/井下由状态机回落 SCAN_LISTEN */
         bsw_log("[LINK] WARN: both up/down freq pairs invalid, demod not started (node=%u)\r\n",
                 (unsigned)bsw_node_id_get());
+        /* LED 只指示主状态：频点无效不改变主状态 LINKED 的指示 */
+        bsw_led_set_state(LED_STATE_LINKED);
         return;
     }
 
@@ -1085,6 +1099,9 @@ static LinkEvent_t _detect_link_failure(void)
     if (!app_msg_freq_is_locked(app_msg_freq_uplink())
         || !bsw_node_id_has_upstream())
     {
+        bsw_log("[LINK] uplink lost: locked=%d upstream=%d, need listen\r\n",
+                (int)app_msg_freq_is_locked(app_msg_freq_uplink()),
+                (int)bsw_node_id_has_upstream());
         return LINK_EVENT_NEED_LISTEN;
     }
 
@@ -1093,6 +1110,7 @@ static LinkEvent_t _detect_link_failure(void)
     if (s_peek.sweep_confirmed)
     {
         s_peek.sweep_confirmed = false;
+        bsw_log("[LINK] upstream sweep detected, fall back to listen\r\n");
         return LINK_EVENT_NEED_LISTEN;
     }
 
@@ -1107,6 +1125,17 @@ LinkEvent_t app_link_run(uint32_t now_tick)
     {
         s_ctx.ax_query_wait = false;
         bsw_log("[LINK] surface query answer timeout, command unlocked\r\n");
+    }
+
+    /* 井上下行频对失效：无上行可检测，滞留 LINKED 且解调未启动（聋）。
+     * 周期串口告警提示上位机重发 SCAN 重建；恢复由 SCAN order 驱动，不自发 SCAN。 */
+    if (!app_node_fsm_has_uplink()
+        && !app_msg_freq_is_locked(app_msg_freq_downlink())
+        && ((now_tick - s_surface_dn_warn_tick) >= APP_LINK_SURFACE_WARN_INTERVAL_MS))
+    {
+        s_surface_dn_warn_tick = now_tick;
+        bsw_log("[LINK] WARN: surface downlink freq pair invalid, send SCAN to rebuild (node=%u)\r\n",
+                (unsigned)bsw_node_id_get());
     }
 
     /* 逐跳存活定时器到期：判直接下级死。
@@ -1127,9 +1156,13 @@ LinkEvent_t app_link_run(uint32_t now_tick)
 
             if (app_msg_send_report_downlink_fail(dn) == MSG_SEND_OK)
             {
+                bsw_log("[LINK] hop alive timeout: dn=%u dead, alarm staged\r\n",
+                        (unsigned)dn);
                 _set_phase(LINK_PHASE_MOD, now_tick);   /* 等告警发出后重启解调 */
                 return LINK_EVENT_NONE;
             }
+            bsw_log("[LINK] hop alive timeout: dn=%u dead, alarm stage FAILED\r\n",
+                    (unsigned)dn);
             _restart_demod(now_tick);
         }
         else if (app_node_fsm_get_role() == NODE_ROLE_SURFACE)

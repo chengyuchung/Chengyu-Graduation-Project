@@ -34,6 +34,7 @@
 #include "bsw_bfsk_mod.h"
 #include "bsw_dac_wave.h"
 #include "bsw_power_ctrl.h"
+#include "bsw_log.h"
 
 #include <string.h>
 
@@ -144,9 +145,11 @@ bsw_bfsk_mod_ret_t bsw_bfsk_mod_set_freq(uint16_t f0_dhz,
 
     /* 装载频率到 DAC（0.1Hz 单位） */
     if (bsw_dac_wave_set_freq(BSW_DAC_WAVE_REG_0, f0_dhz) != BSW_DAC_WAVE_OK) {
+        bsw_log("[MOD] DAC f0=%u load fail\r\n", (unsigned)f0_dhz);
         return BSW_BFSK_MOD_ERR_HW;
     }
     if (bsw_dac_wave_set_freq(BSW_DAC_WAVE_REG_1, f1_dhz) != BSW_DAC_WAVE_OK) {
+        bsw_log("[MOD] DAC f1=%u load fail\r\n", (unsigned)f1_dhz);
         return BSW_BFSK_MOD_ERR_HW;
     }
 
@@ -184,7 +187,10 @@ bsw_bfsk_mod_ret_t bsw_bfsk_mod_send(const uint8_t *data, uint16_t len)
 
     /* 为什么先唤醒 DAC：收发链路在用完后会把 DAC 休眠（bsw_dac_wave_sleep(true)），
      * 此处不唤醒则功放虽开但无载波输出，整帧静默丢失（与 1010 路径的 sleep(false) 同理） */
-    (void)bsw_dac_wave_sleep(false);
+    if (bsw_dac_wave_sleep(false) != BSW_DAC_WAVE_OK)
+    {
+        bsw_log("[MOD] DAC wake fail\r\n");
+    }
 
     /* 开功放进入预热。发前监听（LBT）与停解调互锁已由应用层在调用 send()
      * 之前完成，本模块只负责波形输出。功放开启失败时内部回落 IDLE。 */
@@ -202,6 +208,7 @@ static void _enter_warmup(void)
     if (bsw_power_ctrl_on(POWER_CH_PA) != POWER_CTRL_OK)
     {
         /* 功放控制失败：放弃本次发送 */
+        bsw_log("[MOD] PA on fail, tx abort\r\n");
         s_ctx.state = BSW_BFSK_MOD_IDLE;
         s_ctx.tx_len = 0;
         s_ctx.current_bit_idx = 0;

@@ -27,6 +27,7 @@
 #include "bsw_led.h"
 #include "bsw_version.h"
 #include "app_link.h"
+#include "bsw_log.h"
 
 // ============================================================================
 // 全局上下文
@@ -116,6 +117,13 @@ static void _state_transition(node_state_t next_state, uint32_t now_tick)
     {
         return;
     }
+
+    // 主状态转移日志：唯一转移漏斗，同态守卫天然构成状态沿（不会周期刷屏）
+    static const char *const s_state_names[] = {
+        "BOOT", "SCAN_LISTEN", "SCAN", "LINKED", "FAULT", "SLEEP"
+    };
+    bsw_log("[FSM] %s -> %s\r\n",
+            s_state_names[s_ctx.state], s_state_names[next_state]);
 
     // 更新状态
     s_ctx.state = next_state;

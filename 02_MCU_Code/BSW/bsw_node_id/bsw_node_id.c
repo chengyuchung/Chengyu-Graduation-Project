@@ -4,6 +4,7 @@
  */
 
 #include "bsw_node_id.h"
+#include "bsw_log.h"
 
 static uint8_t s_node_id = BSW_NODE_ID_INVALID;
 static uint8_t s_upstream_addr = BSW_NODE_ADDR_UNKNOWN;    /* 上级节点地址 */
@@ -18,6 +19,7 @@ void bsw_node_id_init(uint8_t hard_id)
 
     if (hard_id > BSW_NODE_ID_ADDR_MAX) {
         s_node_id = BSW_NODE_ID_INVALID;
+        bsw_log("[NODE_ID] illegal hard_id=%u, node will never reply\r\n", (unsigned)hard_id);
         return;
     }
     s_node_id = hard_id;

@@ -100,13 +100,14 @@ uint8_t mcal_i2c_read_reg(uint8_t id, uint8_t dev_addr, uint8_t reg)
     return val;
 }
 
-void mcal_i2c_read_buf(uint8_t id, uint8_t dev_addr, uint8_t reg, uint8_t *buf, uint16_t len)
+int mcal_i2c_read_buf(uint8_t id, uint8_t dev_addr, uint8_t reg, uint8_t *buf, uint16_t len)
 {
     I2C_HandleTypeDef *hi2c = NULL;
     switch (id) {
         case I2C_ID_1: hi2c = &s_hi2c1; break;
-        default: return;
+        default: return -1;
     }
-    HAL_I2C_Mem_Read(hi2c, dev_addr << 1, reg, I2C_MEMADD_SIZE_8BIT,
-                     buf, len, MCAL_I2C_XFER_TIMEOUT_MS);
+    HAL_StatusTypeDef st = HAL_I2C_Mem_Read(hi2c, dev_addr << 1, reg, I2C_MEMADD_SIZE_8BIT,
+                                            buf, len, MCAL_I2C_XFER_TIMEOUT_MS);
+    return (st == HAL_OK) ? 0 : -1;
 }

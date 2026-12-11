@@ -17,12 +17,19 @@
 #include <stddef.h>            /* NULL */
 #include "bsw_bfsk_demod.h"   /* 解调器 + BSW_BFSK_DEMOD_BIT_BUF_SIZE */
 #include "bsw_bfsk_mod.h"     /* 半双工互锁守卫：调制器忙时拒绝启动解调 */
+#include "bsw_log.h"          /* 诊断日志 */
 
 /* 仲裁胜出通道：run() 里据双通道状态置位，take_frame/last_error 据此定位 */
 static uint8_t s_active_channel = 0u;
 
 /* 本机地址缓存：run() 里某通道溢出时复位对应协议层通道用 */
 static uint8_t s_local_addr = 0u;
+
+/* 半双工守卫拒启日志限频间隔（ms）：坏帧密集重启解调时防刷屏 */
+#define APP_MSG_RX_GUARD_LOG_INTERVAL_MS  (1000U)
+
+/* 上次守卫拒启日志时刻（ms）：限频用 */
+static uint32_t s_guard_log_tick = 0u;
 
 /* ========== 公共 API 实现 ========== */
 
@@ -34,6 +41,11 @@ void app_msg_receive_start(uint16_t f0_a_dhz, uint16_t f1_a_dhz,
     /* 半双工互锁守卫：调制器非 IDLE（预热/发送/冷却）时拒绝启动解调，
      * 防止边发边收自采。唯一发送点 try_start 已先停解调，此为双向防御。 */
     if (bsw_bfsk_mod_get_state() != BSW_BFSK_MOD_IDLE) {
+        if ((now_tick - s_guard_log_tick) >= APP_MSG_RX_GUARD_LOG_INTERVAL_MS)
+        {
+            s_guard_log_tick = now_tick;
+            bsw_log("[MSG_RX] start reject: mod busy\r\n");
+        }
         return;
     }
 

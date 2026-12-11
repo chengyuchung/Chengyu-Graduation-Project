@@ -14,12 +14,14 @@
  *   - 时间戳注入（与平台解耦）
  *
  * 注：MCAL 层只提供 mcal_i2c_* 的寄存器读写原语。
- *     mcal_i2c_read_buf() 不返回错误码（HAL_MAX_DELAY 阻塞），
- *     因此运行时 read 的成败靠物理量合理性兜底。
+ *     mcal_i2c_read_buf() 返回 0=成功/-1=失败（100ms 有限超时），
+ *     read 连续失败 ≥ BSW_BMP280_MAX_CONSEC_ERR 置 ERR 离线；
+ *     ERR 态仍尝试读取作恢复探测，成功自动回 OK。
  */
 
 #include "bsw_bmp280.h"
 #include "mcal_i2c.h"
+#include "bsw_log.h"
 #include <stddef.h>
 #include <string.h>
 
@@ -77,6 +79,7 @@ static bmp280_calib_t       s_calib       = {0};
 static int32_t              s_t_fine      = 0;     /* 温度补偿中间变量 */
 
 static bsw_bmp280_state_t   s_state       = BSW_BMP280_STATE_UNINIT;
+static uint8_t              s_consec_err  = 0U;    /* 连续读失败计数（达阈置 ERR 离线） */
 static bsw_bmp280_data_t    s_cached      = {0};
 static uint8_t              s_has_cached  = 0U;
 static bsw_bmp280_tick_fn   s_tick_fn     = 0;
@@ -176,6 +179,7 @@ bsw_bmp280_ret_t bsw_bmp280_init(uint8_t i2c_id, uint8_t dev_addr_7bit)
     s_dev_addr = dev_addr_7bit;
     s_state      = BSW_BMP280_STATE_UNINIT;
     s_has_cached = 0U;
+    s_consec_err = 0U;
 
     /* 1) 读 chip_id 校验 */
     chip_id = mcal_i2c_read_reg(s_i2c_id, s_dev_addr, BMP280_REG_CHIPID);
@@ -202,8 +206,11 @@ bsw_bmp280_ret_t bsw_bmp280_init(uint8_t i2c_id, uint8_t dev_addr_7bit)
 
     /* 4) 读 24 字节校准参数（连续读 0x88..0x9F） */
     uint8_t calib_buf[24] = {0};
-    mcal_i2c_read_buf(s_i2c_id, s_dev_addr, BMP280_REG_DIG_T1,
-                      calib_buf, sizeof(calib_buf));
+    if (mcal_i2c_read_buf(s_i2c_id, s_dev_addr, BMP280_REG_DIG_T1,
+                          calib_buf, sizeof(calib_buf)) != 0) {
+        s_state = BSW_BMP280_STATE_ERR;
+        return BSW_BMP280_ERR_I2C;
+    }
     /* 兜底：I2C 无应答时常读出全 0x00 / 全 0xFF */
     if (bmp280_calib_blank(calib_buf, sizeof(calib_buf))) {
         s_state = BSW_BMP280_STATE_ERR;
@@ -230,8 +237,20 @@ bsw_bmp280_ret_t bsw_bmp280_read(bsw_bmp280_data_t *out)
     }
 
     /* 读 6 字节原始数据：pressure(3) + temperature(3)，起始 0xF7
-     * 注：不校验物理量范围，井下温压可能远超商业级（可超 1100 hPa / 85°C） */
-    mcal_i2c_read_buf(s_i2c_id, s_dev_addr, BMP280_REG_PRESSUREDATA, raw, 6);
+     * 注：不校验物理量范围，井下温压可能远超商业级（可超 1100 hPa / 85°C）
+     * ERR 态不拦截：本次读取即恢复探测，成功自动回 OK */
+    if (mcal_i2c_read_buf(s_i2c_id, s_dev_addr, BMP280_REG_PRESSUREDATA, raw, 6) != 0) {
+        if (++s_consec_err >= BSW_BMP280_MAX_CONSEC_ERR) {
+            /* 仅 OK→ERR 离线沿打一条，避免离线期每次重试刷屏 */
+            if (s_state != BSW_BMP280_STATE_ERR) {
+                bsw_log("[BMP280] offline: %u consecutive I2C read failures\r\n",
+                        (unsigned)s_consec_err);
+            }
+            s_state = BSW_BMP280_STATE_ERR;
+        }
+        return BSW_BMP280_ERR_I2C;
+    }
+    s_consec_err = 0U;
 
     /* 拼装 20-bit ADC 值（数据手册 §4.2.3） */
     adc_P = ((int32_t)raw[0] << 12) | ((int32_t)raw[1] << 4) | ((int32_t)raw[2] >> 4);
@@ -246,6 +265,10 @@ bsw_bmp280_ret_t bsw_bmp280_read(bsw_bmp280_data_t *out)
     /* 更新缓存 + 标记在线 */
     s_cached         = *out;
     s_has_cached     = 1U;
+    /* 仅 ERR→OK 恢复沿打一条 */
+    if (s_state == BSW_BMP280_STATE_ERR) {
+        bsw_log("[BMP280] recovered: I2C read OK\r\n");
+    }
     s_state          = BSW_BMP280_STATE_OK;
 
     return BSW_BMP280_OK;

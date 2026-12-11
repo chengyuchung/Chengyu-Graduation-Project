@@ -37,6 +37,7 @@
 #include "mcal_gpio.h"  /* 比较器电路使能控制 */
 #include "mcal_dac.h"   /* MCAL_DAC_FREQ_DECI_PER_HZ（0.1Hz 单位换算） */
 #include "mcal_syscfg.h" /* TIM1 捕获计数时钟 / 比特周期 / 步进（扫频范围推导） */
+#include "bsw_log.h"    /* 诊断日志（仅任务上下文调用点使用） */
 
 /* ========== 比较器电路控制宏 ========== */
 #define COMPARATOR_OPEN()   mcal_gpio_write(GPIO_PIN_COMP_EN, GPIO_HIGH)  /* 使能比较器电路 */
@@ -380,6 +381,9 @@ bsw_bfsk_demod_ret_t bsw_bfsk_demod_start(uint16_t f0_a_dhz,
     bool a_locked = _config_pipe(&s_ctx.pipe[0], f0_a_dhz, f1_a_dhz);
     bool b_locked = _config_pipe(&s_ctx.pipe[1], f0_b_dhz, f1_b_dhz);
     if (!a_locked && !b_locked) {
+        bsw_log("[DEMOD] start reject: no locked pair a=%u/%u b=%u/%u\r\n",
+                (unsigned)f0_a_dhz, (unsigned)f1_a_dhz,
+                (unsigned)f0_b_dhz, (unsigned)f1_b_dhz);
         return BSW_BFSK_DEMOD_ERR_PARAM;
     }
 
@@ -472,6 +476,7 @@ bsw_bfsk_demod_ret_t bsw_bfsk_demod_drain_bits(uint8_t pipe_idx,
     if (pipe->overflow) {
         pipe->overflow = false;
         *out_overflow = true;
+        bsw_log("[DEMOD] pipe%u bit overflow\r\n", (unsigned)pipe_idx);
     }
 
     /* 逐 bit 交付：自上次 drain 以来新增多少 bit 就输出多少，不再按字节对齐 */

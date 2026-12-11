@@ -70,6 +70,9 @@ static volatile uint8_t  s_inited = 0;
 /** 采样运行标志（enable/disable 幂等控制）。 */
 static volatile uint8_t  s_running = 0;
 
+/** DMA 启动失败沿标记：LINKED 偷看会反复 enable，仅首次失败/恢复成功各打一条防刷屏。 */
+static uint8_t s_dma_fail_logged = 0;
+
 /* ========== DMA 回调（中断上下文） ========== */
 
 static void _dma_half_cb(uint16_t *buf, uint32_t len)
@@ -130,6 +133,7 @@ bsw_adc_ringbuf_ret_t bsw_adc_ringbuf_init(void)
     s_write_idx  = 0;
     s_data_ready = 0;
     s_running    = 0;
+    s_dma_fail_logged = 0;
     s_inited     = 1;
 
     bsw_log("[ADC_RINGBUF] init OK (hw not started, use enable() to start sampling)\r\n");
@@ -152,6 +156,7 @@ bsw_adc_ringbuf_ret_t bsw_adc_ringbuf_deinit(void)
     s_write_idx  = 0;
     s_data_ready = 0;
     s_running    = 0;
+    s_dma_fail_logged = 0;
     s_inited     = 0;
 
     bsw_log("[ADC_RINGBUF] deinit OK\r\n");
@@ -175,6 +180,11 @@ bsw_adc_ringbuf_ret_t bsw_adc_ringbuf_enable(void)
     /* 重启 DMA（复位 DMA 内部状态，确保从头写入 s_buf） */
     if (mcal_adc_start_dma(MCAL_ADC_DEV1, s_buf, BSW_ADC_RINGBUF_CAPACITY)
         != MCAL_ADC_OK) {
+        if (!s_dma_fail_logged)
+        {
+            s_dma_fail_logged = 1;
+            bsw_log("[ADC_RINGBUF] DMA start failed, sampling off\r\n");
+        }
         return BSW_ADC_RINGBUF_ERR_STATE;
     }
 
@@ -182,6 +192,11 @@ bsw_adc_ringbuf_ret_t bsw_adc_ringbuf_enable(void)
     mcal_timer_base_start(MCAL_TIMER_TIM6);
 
     s_running = 1;
+    if (s_dma_fail_logged)
+    {
+        s_dma_fail_logged = 0;
+        bsw_log("[ADC_RINGBUF] DMA start recovered\r\n");
+    }
     bsw_log("[ADC_RINGBUF] enabled (DMA + TIM6 started, fs=%u Hz)\r\n",
             (unsigned)MCAL_SYS_CFG_ADC_FS_HZ);
     return BSW_ADC_RINGBUF_OK;

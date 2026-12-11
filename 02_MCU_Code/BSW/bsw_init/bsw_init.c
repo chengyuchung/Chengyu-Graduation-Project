@@ -18,6 +18,7 @@
 #include "bsw_bfsk_mod.h"
 #include "bsw_bfsk_demod.h"
 #include "bsw_freq_storage.h"
+#include "bsw_log.h"            /* 启动初始化失败诊断 */
 
 #include "mcal_i2c.h"           /* I2C_ID_1 宏 */
 
@@ -27,17 +28,33 @@ void bsw_init_all(void)
     bsw_ds18b20_set_tick_source(HAL_GetTick);
     bsw_bmp280_set_tick_source(HAL_GetTick);
 
+    /* DS18B20 初始化（1-Wire 复位存在性检测；3.3V 常开域供电，不依赖 5V 继电器）
+     * 失败不阻断启动：模块置离线态，app_sensor 按温度无效降级处理 */
+    int ds18b20_ret = bsw_ds18b20_init();
+    if (ds18b20_ret != DS18B20_OK)
+    {
+        bsw_log("[INIT] DS18B20 init failed ret=%d, offline at boot\r\n", ds18b20_ret);
+    }
+
     /* 电源控制模块初始化（管理继电器、功放等所有电源开关）
      * 必须在所有需要供电的外设初始化之前调用！
      * 初始化后所有通道默认关闭（安全上电） */
     bsw_power_ctrl_init();
 
     /* BMP280 初始化（地址 0x76，SDO 拉低；如硬件 SDO 接 VDD 改为 0x77） */
-    bsw_bmp280_init(I2C_ID_1, BSW_BMP280_I2C_ADDR_0x76);
+    bsw_bmp280_ret_t bmp280_ret = bsw_bmp280_init(I2C_ID_1, BSW_BMP280_I2C_ADDR_0x76);
+    if (bmp280_ret != BSW_BMP280_OK)
+    {
+        bsw_log("[INIT] BMP280 init failed ret=%d, offline at boot\r\n", (int)bmp280_ret);
+    }
 
     /* DAC 波形发生器初始化（STM32L476 内置 DAC1_CH1/PA4，替代外置 AD9833）
      * 必须在 mcal_dac_init() 之后调用（依赖 DAC/TIM4/DMA 句柄） */
-    (void)bsw_dac_wave_init();
+    bsw_dac_wave_ret_t dac_wave_ret = bsw_dac_wave_init();
+    if (dac_wave_ret != BSW_DAC_WAVE_OK)
+    {
+        bsw_log("[INIT] DAC wave init failed ret=%d, no TX carrier\r\n", (int)dac_wave_ret);
+    }
 
     /* 5V 母线上电（此时外设全部初始化完毕） */
     bsw_power_ctrl_on(POWER_CH_RELAY);
@@ -45,7 +62,11 @@ void bsw_init_all(void)
     /* ADC1 环形缓冲区采集启动（必须在 5V 稳态下开始，避免上电尖峰污染首个分析窗口）
      * 启动后约一个容量时长（当前 512 点 / 1000Hz = 512ms）环形 buffer 一圈采样满，
      * 之后上层方可信任 snapshot() 返回值。 */
-    bsw_adc_ringbuf_init();
+    bsw_adc_ringbuf_ret_t adc_ringbuf_ret = bsw_adc_ringbuf_init();
+    if (adc_ringbuf_ret != BSW_ADC_RINGBUF_OK)
+    {
+        bsw_log("[INIT] ADC ringbuf init failed ret=%d, RX deaf\r\n", (int)adc_ringbuf_ret);
+    }
 
     /* 通信链路底层模块（注册定时器回调 + 状态机复位，须在状态机首次进入前就绪） */
     (void)bsw_bfsk_mod_init();

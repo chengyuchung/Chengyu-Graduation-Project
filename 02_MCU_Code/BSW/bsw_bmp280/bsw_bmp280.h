@@ -33,6 +33,7 @@ extern "C" {
 #define BSW_BMP280_I2C_ADDR_0x76        0x76U   /* SDO 拉低 */
 #define BSW_BMP280_I2C_ADDR_0x77        0x77U   /* SDO 拉高 */
 #define BSW_BMP280_CHIP_ID_EXPECTED     0x58U   /* BMP280 芯片 ID */
+#define BSW_BMP280_MAX_CONSEC_ERR       3U      /* 连续读失败阈值：达到即置 ERR 离线 */
 
 /* ========== 返回码定义 ========== */
 typedef enum {
@@ -93,9 +94,10 @@ bsw_bmp280_ret_t bsw_bmp280_init(uint8_t i2c_id, uint8_t dev_addr_7bit);
  * @retval  BSW_BMP280_OK            成功
  *          BSW_BMP280_ERR_PARAM     out 为 NULL
  *          BSW_BMP280_ERR_NOT_INIT  未初始化
+ *          BSW_BMP280_ERR_I2C       I2C 读失败（连续失败 ≥ BSW_BMP280_MAX_CONSEC_ERR 置 ERR 离线）
  *
  * @note    不校验物理量范围：井下温压可远超商业级，由 App 层判定有效性。
- *          失败仅在芯片未初始化时返回；运行时采集到的数据直接输出。
+ *          ERR（离线）态仍尝试读取作恢复探测，成功自动清 ERR 回 OK。
  */
 bsw_bmp280_ret_t bsw_bmp280_read(bsw_bmp280_data_t *out);
 

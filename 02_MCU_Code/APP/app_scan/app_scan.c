@@ -32,6 +32,7 @@
 #include "app_frame_handler.h"
 #include "app_link.h"
 #include "mcal_timer.h"
+#include "bsw_log.h"
 
 /* ============================================================================ */
 /* 宏定义                                                                       */
@@ -263,6 +264,8 @@ static ScanEvent_t _small_loop_failed(uint32_t now_tick)
 
     if (s_ctx.small_loop_count < SCAN_MAX_SMALL_LOOPS)
     {
+        bsw_log("[SCAN] small loop %u/%u failed, re-wait 1010\r\n",
+                (unsigned)s_ctx.small_loop_count, (unsigned)SCAN_MAX_SMALL_LOOPS);
         _enter_wait_reply(now_tick);
         return SCAN_EVENT_NONE;
     }
@@ -282,6 +285,9 @@ static ScanEvent_t _small_loop_failed(uint32_t now_tick)
  */
 static void _abandon_scan(void)
 {
+    bsw_log("[SCAN] scan abandoned: small_loops=%u, downlink invalidated\r\n",
+            (unsigned)s_ctx.small_loop_count);
+
     /* 作废本轮学到的下行频对（未确认的握手结果不得残留） */
     app_msg_freq_clear_downlink();
 

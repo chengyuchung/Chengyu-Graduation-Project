@@ -9,6 +9,7 @@
  */
 
 #include "bsw_freq_storage.h"
+#include "bsw_log.h"
 #include "mcal_dac.h"
 #include "stm32l4xx_hal.h"
 #include <string.h>
@@ -16,15 +17,24 @@
 
 /* ========== Flash 存储配置 ========== */
 
-/* STM32L476 有 1MB Flash (0x08000000 ~ 0x080FFFFF)
- * 每页 2KB，共 512 页
- * 使用最后一页（Page 511）作为配置存储区
+/* STM32L476VG 1MB Flash，出厂默认双 Bank（DBANK=1）：
+ *   Bank1: 0x08000000 ~ 0x0807FFFF，Bank2: 0x08080000 ~ 0x080FFFFF
+ *   每 Bank 256 页，每页 2KB
+ * 配置区使用 Bank2 最后一页（Bank 内页号 255，全局页号 511），
+ * 地址 0x080FFE00，远离代码区。
+ * 注意：HAL 擦除按 Bank 内页号寻址，Page 必须传 255 而非 511。
  */
-#define FREQ_STORAGE_PAGE_SIZE  2048U
-#define FREQ_STORAGE_BASE_ADDR  0x08000000U
-#define FREQ_STORAGE_TOTAL_SIZE (1024U * 1024U)
-#define FREQ_STORAGE_PAGE_NUM   511U
-#define FREQ_STORAGE_ADDR       (FREQ_STORAGE_BASE_ADDR + FREQ_STORAGE_TOTAL_SIZE - FREQ_STORAGE_PAGE_SIZE)
+#define FREQ_STORAGE_PAGE_SIZE      2048U
+#define FREQ_STORAGE_BASE_ADDR      0x08000000U
+#define FREQ_STORAGE_TOTAL_SIZE     (1024U * 1024U)
+#define FREQ_STORAGE_BANK_PAGE_NUM  255U
+#define FREQ_STORAGE_ADDR           (FREQ_STORAGE_BASE_ADDR + FREQ_STORAGE_TOTAL_SIZE - FREQ_STORAGE_PAGE_SIZE)
+
+/* 地址一致性：Bank2 基址 + Bank 内页号×页大小 必须等于配置区地址，
+ * 防止 Bank/页号/地址再次漂移（编译期检查） */
+typedef char freq_storage_addr_check[
+    (0x08080000U + FREQ_STORAGE_BANK_PAGE_NUM * FREQ_STORAGE_PAGE_SIZE
+     == FREQ_STORAGE_ADDR) ? 1 : -1];
 
 /* 魔术字 "FRQQ" (FReQuency) */
 #define FREQ_MAGIC              0x46525151U
@@ -93,8 +103,8 @@ static int32_t _erase_config_page(void)
     uint32_t page_error = 0;
 
     erase_init.TypeErase = FLASH_TYPEERASE_PAGES;
-    erase_init.Banks     = FLASH_BANK_1;  /* STM32L476 只有一个 Bank */
-    erase_init.Page      = FREQ_STORAGE_PAGE_NUM;
+    erase_init.Banks     = FLASH_BANK_2;  /* 配置区位于 Bank2（0x08080000 起） */
+    erase_init.Page      = FREQ_STORAGE_BANK_PAGE_NUM;
     erase_init.NbPages   = 1;
 
     if (HAL_FLASHEx_Erase(&erase_init, &page_error) != HAL_OK) {
@@ -205,6 +215,7 @@ int32_t bsw_freq_storage_save_all(uint16_t uplink_f0_dhz,
     /* 擦除配置页 */
     if (_erase_config_page() != 0) {
         _flash_lock();
+        bsw_log("[FREQ_ST] save failed: erase page err\r\n");
         return -1;
     }
 
@@ -218,11 +229,13 @@ int32_t bsw_freq_storage_save_all(uint16_t uplink_f0_dhz,
 
     if (_write_doubleword(FREQ_STORAGE_ADDR, data0) != 0) {
         _flash_lock();
+        bsw_log("[FREQ_ST] save failed: program data0 err\r\n");
         return -1;
     }
 
     if (_write_doubleword(FREQ_STORAGE_ADDR + 8U, data1) != 0) {
         _flash_lock();
+        bsw_log("[FREQ_ST] save failed: program data1 err (half page)\r\n");
         return -1;
     }
 
@@ -260,6 +273,11 @@ int32_t bsw_freq_storage_load_all(uint16_t *uplink_f0_dhz,
 
     /* 校验魔术字 */
     if (p_config->magic != FREQ_MAGIC) {
+        /* 0xFFFFFFFF=空白 Flash（首次上电正常，不打）；其他值=曾保存过但损坏 */
+        if (p_config->magic != 0xFFFFFFFFU) {
+            bsw_log("[FREQ_ST] load: corrupt magic=0x%08lX, config discarded\r\n",
+                    (unsigned long)p_config->magic);
+        }
         return -1;  /* 未初始化或数据损坏（输出已为 0） */
     }
 

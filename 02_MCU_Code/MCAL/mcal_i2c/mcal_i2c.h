@@ -49,8 +49,9 @@ uint8_t mcal_i2c_read_reg(uint8_t id, uint8_t dev_addr, uint8_t reg);
  * @param   reg     起始寄存器地址
  * @param   buf     接收缓冲区
  * @param   len     长度
+ * @retval  0=成功 -1=失败（I2C 号无效或 HAL 传输失败/超时）
  */
-void mcal_i2c_read_buf(uint8_t id, uint8_t dev_addr, uint8_t reg, uint8_t *buf, uint16_t len);
+int mcal_i2c_read_buf(uint8_t id, uint8_t dev_addr, uint8_t reg, uint8_t *buf, uint16_t len);
 
 /* ========== Getter（给 stm32l4xx_it.c 用） ========== */
 I2C_HandleTypeDef *mcal_i2c_get_handle1(void);
