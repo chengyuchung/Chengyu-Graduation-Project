@@ -25,6 +25,7 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "bsw_log.h"
+#include "mcal_clock.h"   /* mcal_iwdg_refresh（idle hook 喂狗） */
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -68,6 +69,15 @@ void vApplicationStackOverflowHook(xTaskHandle xTask, signed char *pcTaskName)
     taskDISABLE_INTERRUPTS();
     bsw_log("FATAL: stack overflow in task '%s'\r\n", (const char *)pcTaskName);
     NVIC_SystemReset();
+}
+
+void vApplicationIdleHook(void)
+{
+    /* idle 运行 = 三任务均阻塞让出 = 系统正常。在此喂狗：
+     * 任何关中断死循环（HardFault/Error_Handler/configASSERT）或饿死 idle 的忙等
+     * 都会使 idle 不再运行 → 停止喂狗 → IWDG ~2s 超时复位。
+     * tickless 睡前本钩子已执行，单次 WFI 睡眠 ≤~10ms << 超时，不会误复位。 */
+    mcal_iwdg_refresh();
 }
 /* USER CODE END 4 */
 

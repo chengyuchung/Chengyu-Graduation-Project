@@ -44,6 +44,15 @@
 /* ========== 推导：比特周期 = 4 × 最小频率周期（当前 4 × 50ms = 200ms） ========== */
 #define MCAL_SYS_CFG_BIT_PERIOD_MS      (4U * 1000U * MCAL_DAC_FREQ_DECI_PER_HZ / MCAL_SYS_CFG_SWEEP_START_DHZ)
 
+/* ========== 推导：功放冷却时间 = 最大载波周期 + 一个调制器 run 节拍裕量（当前 50 + 10 = 60ms） ==========
+ * 最大载波周期 = 最小频率周期 = BIT_PERIOD_MS / 4（当前 200/4 = 50ms）。
+ * 解调窗口锚点滞后一个载波周期，整帧末 bit 需帧结束后再延续一个完整周期才能 push；
+ * 冷却期 DAC 保持末位频率，故冷却须 ≥ 最大载波周期，保证接收端凑出该周期，
+ * 避免低频段尾帧滞留到下一帧。+10ms 为 Fsm 任务 run() 节拍裕量（调制器按 10ms
+ * 粒度关 PA），确保末 bit 所需完整周期的结束边沿必然落在 PA 关闭之前。
+ * 改扫频范围（SWEEP_START）即自动传播，无需改动 bsw_bfsk_mod。 */
+#define MCAL_SYS_CFG_PA_COOLDOWN_MS     (MCAL_SYS_CFG_BIT_PERIOD_MS / 4U + 10U)
+
 /* ========== 扫频驻留：每个频点发送时长 = DWELL_BITS × 比特周期（当前 2×200 = 400ms） ==========
  * 驻留取 2 个比特周期，使扫频分析窗口（窗口时长 = 驻留）的频率分辨率 = 1/驻留时长
  * = 2.5Hz < 步进 10Hz，相邻频点不再混叠（见 ADC_WINDOW_LEN）。改 DWELL_BITS 即可调节分辨率。 */

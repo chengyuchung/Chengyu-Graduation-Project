@@ -30,6 +30,7 @@
 #include "mcal_timer.h"      /* 定时器控制 */
 #include "bsw_led.h"         /* LED 指示 */
 #include "bsw_dac_wave.h"      /* DDS 发射频率配置 */
+#include "bsw_power_ctrl.h"   /* 功放电源开关（1010 上总线前必须上电） */
 #include "bsw_node_id.h"     /* 应答时间槽 */
 #include "app_msg_receive.h"  /* 解调接收 */
 #include "bsw_bfsk_mod.h"    /* 调制器状态查询（等回复帧发完）*/
@@ -325,7 +326,8 @@ static void _enter_handshake(uint32_t now_tick)
  * @param p_reason 放弃原因（英文短语，供诊断日志区分出口）
  *
  * @details
- *   两个 giveup 出口共用：QUIET_OBSERVE 检测到他人应答、WAIT_ASK_FREQ_PAIR 重发次数用尽。
+ *   三个 giveup 出口共用：QUIET_OBSERVE 检测到他人应答、WAIT_ASK_FREQ_PAIR 重发次数用尽、
+ *   SEND_FREQ_PAIR 发送失败/兜底超时。
  *   原 NODE_PRE_LINKED → NODE_SCAN_LISTEN 的主状态回退已折叠为本函数，
  *   对外行为与原先一致：作废上行频对 + 按 app_scan_listen_enter() 复位软硬件。
  */
@@ -335,6 +337,7 @@ static void _reset_to_sweep(const char *p_reason)
 
     /* 静默发射机：giveup 可能发生在重发路径之后，功放若仍在输出会污染总线 */
     (void)bsw_dac_wave_sleep(true);
+    (void)bsw_power_ctrl_off(POWER_CH_PA);
     
     /* 作废本轮决选出的上行频对（与 app_link 断链出口行为一致）*/
     app_msg_freq_clear_uplink();
@@ -536,7 +539,8 @@ static void _run_quiet_observe(uint32_t now_tick)
  * @details
  *   发 1010 前统一配置发射机：
  *   1. 关 ADC 能量采样 + 停解调：发射期间不能采到自己的波形
- *   2. 唤醒 DDS（_reset_to_sweep()/上一轮收发可能将其掉电，不唤醒则发不出）
+ *   2. 功放上电 + 唤醒 DDS（_reset_to_sweep()/上一轮收发可能将其掉电，不唤醒则发不出；
+ *      PA 失败仅日志诊断，握手总控超时/重发/giveup 兜底）
  *   3. 按握手频对 hs_f0_dhz/hs_f1_dhz 配置 REG_0/REG_1 并选 REG_0（从 f0 起发）
  *   4. 切到 LISTEN_PHASE_REPLY_1010（_set_phase 内复位码元节拍）
  *
@@ -547,6 +551,14 @@ static void _enter_reply_1010(uint32_t now_tick)
 {
     bsw_adc_ringbuf_disable();
     app_msg_receive_stop();
+
+    /* 功放上电：1010 经 DAC 输出后必须经功放放大上总线，否则上级检不到应答。
+     * 失败仅日志诊断、不改流程：握手总控超时/重发/giveup 即诚实出口。
+     * PA 预热 10ms 相对 200ms 码元周期可忽略，无需额外预热状态。 */
+    if (bsw_power_ctrl_on(POWER_CH_PA) != POWER_CTRL_OK)
+    {
+        bsw_log("[LISTEN] PA on fail, 1010 may not reach peer\r\n");
+    }
 
     (void)bsw_dac_wave_sleep(false);
     (void)bsw_dac_wave_set_freq(BSW_DAC_WAVE_REG_0, s_ctx.hs_f0_dhz);
@@ -596,6 +608,7 @@ static void _run_self_reply(uint32_t now_tick)
          * 各给独立预算，否则重发后 deadline 已过期，重发形同虚设。
          * 本代码块每次 1010 发完只执行一次（随即切 WAIT_ASK），无条件赋值安全。 */
         (void)bsw_dac_wave_sleep(true);
+        (void)bsw_power_ctrl_off(POWER_CH_PA);  /* 1010 发完→WAIT_ASK 转接收，功放下电 */
 
         _restart_rx_demod(now_tick);
         s_ctx.handshake_total_deadline = now_tick + LISTEN_HANDSHAKE_TOTAL_TIMEOUT_MS;
@@ -697,13 +710,15 @@ static ScanListenEvent_t _run_wait_ask_freq_pair(uint32_t now_tick)
 /**
  * @brief LISTEN_PHASE_SEND_FREQ_PAIR：回传 FREQ_PAIR 后等调制器发完 → LINKED
  * @param now_tick 当前时刻（ms）
- * @return SCAN_LISTEN_EVENT_LINKED / SCAN_LISTEN_EVENT_NONE
+ * @return SCAN_LISTEN_EVENT_LINKED（真正发完）/ SCAN_LISTEN_EVENT_NONE（等待或诚实放弃）
  *
  * @details
  *   ③ 已回传 FREQ_PAIR，等调制器把回复帧发完（释放 DAC）后直接上报 LINKED。
  *   三次握手精简：不再等扫频方 ACK，建链完成由 LINKED 阶段首帧自然确认。
- *   tx_done_deadline 为兜底：调制器状态机若未被周期任务推进，get_state()
- *   永远不回 IDLE，无兜底则握手卡死于此。
+ *   tx_done_deadline 为兜底：try_start() 启动失败（PA/DAC 故障保留暂存）或
+ *   调制器未被周期任务推进时，发完判据永远不满足。到期仍未发完 → 诚实放弃：
+ *   stop 调制器 + flush 暂存 + _reset_to_sweep 退回 SWEEP 重新监听（返回 NONE，
+ *   主状态留 SCAN_LISTEN），不再谎报 LINKED 造成与扫频方状态失步。
  */
 static ScanListenEvent_t _run_send_freq_pair(uint32_t now_tick)
 {
@@ -712,18 +727,23 @@ static ScanListenEvent_t _run_send_freq_pair(uint32_t now_tick)
     bool tx_done = (bsw_bfsk_mod_get_state() == BSW_BFSK_MOD_IDLE) && !app_msg_send_has_pending();
     bool expired = ((int32_t)(now_tick - s_ctx.send_freq_pair_tx_done_deadline) >= 0);
 
-    if (tx_done || expired)
+    /* 真正发完（调制器回 IDLE 且无暂存）→ 建链完成，上报 LINKED */
+    if (tx_done)
     {
-        /* 兜底到期而调制器未回 IDLE（如 mod_run 未接周期任务）：
-         * stop() = 立即关功放 + 清缓冲 + 状态强制回 IDLE，
-         * 避免发射残留干扰 LINKED 即将开启的解调器，
-         * 同时保证后续 mod_send() 的 IDLE 前置检查不被卡住 */
-        if (!tx_done)
-        {
-            (void)bsw_bfsk_mod_stop();
-            bsw_log("[LISTEN] freq pair TX timeout, mod forced stop\r\n");
-        }
         return SCAN_LISTEN_EVENT_LINKED;
     }
+
+    /* 兜底到期仍未发完：try_start() 启动失败（PA/DAC 故障，回复帧仍暂存）
+     * 或调制器未被周期任务推进。诚实放弃本轮握手——关功放释放总线、丢弃
+     * 过期暂存帧，作废上行频对退回 SWEEP 重新监听，不再谎报 LINKED。
+     * enter 不停调制器/不清暂存，须显式收尾（与 app_link._run_mod 兜底同范式）。 */
+    if (expired)
+    {
+        (void)bsw_bfsk_mod_stop();
+        app_msg_send_flush();
+        _reset_to_sweep("freq pair tx failed");
+        return SCAN_LISTEN_EVENT_NONE;
+    }
+
     return SCAN_LISTEN_EVENT_NONE;
 }

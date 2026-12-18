@@ -43,6 +43,8 @@ void HAL_UART_MspInit(UART_HandleTypeDef *huart)
 {
     GPIO_InitTypeDef GPIO_InitStruct = {0};
     if (huart == &s_huart1) {
+        /* USART1 内核时钟必须使能，否则 HAL_UART_Init 等 TEACK/REACK 超时 → Error_Handler 开机挂死 */
+        __HAL_RCC_USART1_CLK_ENABLE();
         __HAL_RCC_GPIOA_CLK_ENABLE();
         GPIO_InitStruct.Pin       = GPIO_PIN_9 | GPIO_PIN_10;   /* PA9=TX, PA10=RX */
         GPIO_InitStruct.Mode      = GPIO_MODE_AF_PP;

@@ -34,6 +34,8 @@ void HAL_ADC_MspInit(ADC_HandleTypeDef *hadc)
 {
     GPIO_InitTypeDef GPIO_InitStruct = {0};
     if (hadc == &s_hadc1) {
+        /* ADC 内核时钟必须使能，否则寄存器写入无效、HAL_ADC_Start_DMA 等 ADRDY 超时失败 */
+        __HAL_RCC_ADC_CLK_ENABLE();
         __HAL_RCC_GPIOA_CLK_ENABLE();
         /* PA6 = ADC1_IN11；L476 须用 ANALOG_ADC_CONTROL 置 ASCR 模拟开关 */
         GPIO_InitStruct.Pin = GPIO_PIN_6;

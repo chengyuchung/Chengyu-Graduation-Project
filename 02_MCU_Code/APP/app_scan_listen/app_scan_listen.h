@@ -150,7 +150,7 @@ listen_phase_t app_scan_listen_get_phase(void);
 
 /**
  * @brief SCAN_LISTEN 状态事件
- * @details 只上报"需要主状态转移"的事件：子阶段推进、避让/重发用尽的
+ * @details 只上报"需要主状态转移"的事件：子阶段推进、避让/重发用尽/发送失败的
  *          回退（clear_uplink + 退回 SWEEP）全部在模块内部消化
  */
 typedef enum {
@@ -178,7 +178,7 @@ typedef enum {
  *                      WAIT_ASK_FREQ_PAIR
  *  WAIT_ASK_FREQ_PAIR: 校验频对回复 FREQ_PAIR 发完后转 SEND_FREQ_PAIR；
  *                      总控超时（发完 1010 起 SCAN_HANDSHAKE_TOTAL_TIMEOUT_MS）直接重发 1010，用尽放弃
- *  SEND_FREQ_PAIR   : 等 FREQ_PAIR 发完（调制器回 IDLE）→ LINKED
+ *  SEND_FREQ_PAIR   : 等 FREQ_PAIR 发完（调制器回 IDLE）→ LINKED；兜底到期未发完 → 放弃退回 SWEEP
  */
 ScanListenEvent_t app_scan_listen_run(uint32_t now_tick);
 

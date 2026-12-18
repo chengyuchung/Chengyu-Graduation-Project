@@ -183,7 +183,17 @@ static uint8_t _parse_target_arg(const char *p)
  */
 static void _parse_set_id(void)
 {
-    const char *p = s_line_buf + 2;   /* 跳过 "id" */
+    /* 命令格式 "id <n>"：须至少 2 字符且第 2 字符为 'd'/'D'。
+     * 否则对短行（如单字符 "i"）p = buf+2 会越过 NUL 终止符，读到上一条
+     * 命令残留字节，可能误解析出地址并写 Flash；非 "id" 格式也一律拒绝。 */
+    if ((s_line_len < 2u)
+        || ((s_line_buf[1] != 'd') && (s_line_buf[1] != 'D')))
+    {
+        bsw_log("ERR usage: id <0..49>\r\n");
+        return;
+    }
+
+    const char *p = s_line_buf + 2;   /* 跳过 "id"（此时必在终止符处或之前） */
 
     while (*p == ' ' || *p == '\t')
     {

@@ -54,6 +54,19 @@ extern "C" {
 void bsw_freq_storage_init(void);
 
 /**
+ * @brief 获取 Flash 配置页互斥锁（阻塞直到获得）
+ * @details 与 bsw_freq_storage_unlock 配对。凡涉及 Flash 擦写或"读回+写回"
+ *          复合操作，调用方须持锁，防止 Cmd/Fsm 并发擦写冲突与丢失更新。
+ *          互斥量非重入，同一任务不可嵌套加锁。
+ */
+void bsw_freq_storage_lock(void);
+
+/**
+ * @brief 释放 Flash 配置页互斥锁
+ */
+void bsw_freq_storage_unlock(void);
+
+/**
  * @brief 保存上行 + 下行频对与上下级节点地址到 Flash
  *
  * @param uplink_f0_dhz    上行频点 0 (0.1Hz 单位)
@@ -68,6 +81,8 @@ void bsw_freq_storage_init(void);
  * 注意：
  * - Flash 擦除/写入较慢（~20ms），不要在时间敏感路径调用
  * - 失败不影响系统运行，只是下次掉电无法快速恢复
+ * - 本函数不自锁：调用方须先 bsw_freq_storage_lock() 持锁、完成后 unlock()，
+ *   以保证跨任务擦写互斥；"读回+写回"复合操作须整体在同一把锁内完成
  */
 int32_t bsw_freq_storage_save_all(uint16_t uplink_f0_dhz,
                                   uint16_t uplink_f1_dhz,

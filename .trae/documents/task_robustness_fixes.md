@@ -154,3 +154,14 @@ TIM7 致命中断缺失已修复（`stm32l4xx_it.c` 恢复 `TIM7_IRQHandler`，�
    - `app_sensor.c` 含 `SENSOR_PHASE_WAIT_TEMP` / `BSW_DS18B20_CONVERT_MIN_MS` / `bsw_ds18b20_trigger`。
 3. **数值核对**：Sensor 256w=1024B、Cmd 384w=1536B、Fsm 512w=2048B；栈合计 4608B + TCB/块头 ~300B ≈ 4.9KB < 15360B 堆。
 4. 本轮不做硬件在环；低危次要项不动。
+
+## 后续闭环核实（2026-12-18）
+
+本文件 L17-18 记录的"低危次要项"及后续低危5/6 均已闭环，经读码核实：
+- Cmd 噪声 `n` 与 Fsm-LBT 跨任务 TOCTOU：已加 `taskENTER/EXIT_CRITICAL` 互斥，`bsw_log` 移临界区外。
+- 低危5 `'i'` 命令越界读：`_parse_set_id` 已加"行长≥2 且第2字符 d/D"守卫，杜绝越过 NUL 读残留误写 Flash。
+- 低危6 临界区内打印：核实三处临界区内均无 `bsw_log`，已干净。
+- `app_link _run_process` dispatch 返回值：核实早已接收 `ret` 并判 `!= FRAME_HANDLER_OK` 安全收敛（route 清零、失败先 return），非 `(void)` 忽略。
+- `app_link_enter` 双侧频点无效早退滞留：核实已有进场 WARN + 井上每 30s 周期 WARN（`APP_LINK_SURFACE_WARN_INTERVAL_MS`），中继/井下由 `_detect_link_failure` 回落 SCAN_LISTEN。属设计取舍，非缺陷。
+
+整个审查清单（中危1-4 + 低危5/6 + 上述次要项）全部闭环，Keil 编译 0 Error/0 Warning，无需再改。

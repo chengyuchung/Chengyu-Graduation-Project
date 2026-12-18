@@ -14,6 +14,7 @@
 #include "app_main.h"
 
 #include "mcal_init.h"              /* MCAL 层初始化聚合 */
+#include "mcal_clock.h"             /* mcal_iwdg_init（看门狗，初始化末尾启动） */
 #include "bsw_init.h"               /* BSW 层初始化聚合 */
 
 #include "bsw_log.h"
@@ -86,6 +87,11 @@ void app_main_init(void)
 
     /* ============ 创建所有 FreeRTOS 任务（任务管理由 app_task 模块负责） ============ */
     app_task_create_all();
+
+    /* 所有 MCAL/BSW/APP 初始化与任务创建已完成，最后启动看门狗：
+     * 慢初始化（BMP280 I2C / DS18B20）均在开狗前结束，杜绝启动期误复位。
+     * 随后 main 调 osKernelStart → idle 运行 → idle hook 首喂（间隔 ms 级 << 2s）。 */
+    mcal_iwdg_init();
 
     /* 注意：osKernelStart() 由 main.c 调用 */
 }

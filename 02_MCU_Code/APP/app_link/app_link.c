@@ -25,6 +25,7 @@
 #include "bsw_log.h"
 #include "app_msg_receive.h"
 #include "bsw_bfsk_mod.h"
+#include "bsw_dac_wave.h"       /* bsw_dac_wave_sleep：LINKED 发完帧休眠 DAC，仅发射时唤醒 */
 #include "bsw_freq_analyzer.h"  /* Goertzel 频率分析：LINKED 偷看快照分析 */
 #include "app_sweep_ident.h"    /* 扫频识别共享算法：幅度表 max-hold + 频对决选（与监听方共用门限） */
 #include "app_scan.h"           /* SWEEP_SESSION_TIMEOUT_MS：偷看会话清陈旧周期 */
@@ -687,6 +688,11 @@ static void _run_mod(uint32_t now_tick)
         /* 跟随帧暂存失败（异常）：放弃跟随帧，继续重启解调 */
     }
 
+    /* 收尾休眠 DAC：本帧已发完（mod 回 IDLE、PA 已关）或兜底强制停发，且无跟随帧
+     * 接力发射。DAC 仅调制发射时唤醒、发完即休眠，避免 LINKED 空闲监听期
+     * DAC/TIM4/DMA 空转耗电（与握手路径 app_scan_stop 对齐）。强制 stop 分支
+     * fall-through 到此，故一处即覆盖正常收尾与强制停发两条路径。 */
+    (void)bsw_dac_wave_sleep(true);
     _restart_demod(now_tick);
     _set_phase(LINK_PHASE_DEMOD, now_tick);
 }

@@ -26,6 +26,8 @@ void HAL_I2C_MspInit(I2C_HandleTypeDef *hi2c)
 {
     GPIO_InitTypeDef GPIO_InitStruct = {0};
     if (hi2c == &s_hi2c1) {
+        /* I2C1 内核时钟必须使能，否则寄存器写入无效、BMP280 每次传输 100ms 超时失败 */
+        __HAL_RCC_I2C1_CLK_ENABLE();
         __HAL_RCC_GPIOB_CLK_ENABLE();
         GPIO_InitStruct.Pin       = GPIO_PIN_8 | GPIO_PIN_9;   /* PB8=SCL, PB9=SDA */
         GPIO_InitStruct.Mode      = GPIO_MODE_AF_OD;

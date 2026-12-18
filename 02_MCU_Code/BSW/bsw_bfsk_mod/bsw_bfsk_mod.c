@@ -10,7 +10,7 @@
  *
  * 功放时序管理：
  *   ┌─────────────────────────────────────────────────────────────────┐
- *   │ PA_OFF  │ [10ms预热] │ SENDING (N*比特周期) │ [10ms冷却] │ PA_OFF  │
+ *   │ PA_OFF  │ [10ms预热] │ SENDING (N*比特周期) │ [冷却载波] │ PA_OFF  │
  *   │         │  PA_ON     │ (逐bit切频率)    │ PA_OFF     │         │
  *   └─────────────────────────────────────────────────────────────────┘
  *        ↑                                          ↑
@@ -49,10 +49,12 @@
 
 /**
  * @brief 功放冷却时间（ms）
- * @details 最后一个 bit 发送完后，到关闭功放的等待时间
- *          用于防止频率切换残留和功放的软启动
+ * @details 最后一个 bit 发送完后，到关闭功放的等待时间。
+ *          由系统单一真相 mcal_syscfg 推导（最大载波周期 + run 节拍裕量，当前 60ms）：
+ *          冷却期 DAC 保持末位频率，保证接收端解调凑出整帧末 bit 所需的完整周期，
+ *          避免低频段尾帧滞留；同时覆盖功放软启动残留。改扫频范围自动传播。
  */
-#define BSW_BFSK_MOD_PA_COOLDOWN_MS  (10U)
+#define BSW_BFSK_MOD_PA_COOLDOWN_MS  (MCAL_SYS_CFG_PA_COOLDOWN_MS)
 
 /* ========== 内部状态 ========== */
 
@@ -91,7 +93,7 @@ static bsw_bfsk_mod_ctx_t s_ctx = {0};
 
 /* ========== 内部函数 ========== */
 
-static void _enter_warmup(void);
+static bsw_bfsk_mod_ret_t _enter_warmup(void);
 
 /**
  * @brief   从字节缓冲中提取第 bit_idx 个 bit（MSB first）
@@ -186,37 +188,45 @@ bsw_bfsk_mod_ret_t bsw_bfsk_mod_send(const uint8_t *data, uint16_t len)
     s_ctx.phase_start_ms = 0u;  /* 等 run() 更新为当前时刻 */
 
     /* 为什么先唤醒 DAC：收发链路在用完后会把 DAC 休眠（bsw_dac_wave_sleep(true)），
-     * 此处不唤醒则功放虽开但无载波输出，整帧静默丢失（与 1010 路径的 sleep(false) 同理） */
+     * 此处不唤醒则功放虽开但无载波输出，整帧静默丢失（与 1010 路径的 sleep(false) 同理）。
+     * 唤醒失败必须 abort：功放开但无载波是"假发送"，比 PA 失败更隐蔽，
+     * 清状态回 IDLE 并返回 ERR_HW，由上层保留帧重试，绝不进入 WARMUP。 */
     if (bsw_dac_wave_sleep(false) != BSW_DAC_WAVE_OK)
     {
-        bsw_log("[MOD] DAC wake fail\r\n");
+        bsw_log("[MOD] DAC wake fail, tx abort\r\n");
+        s_ctx.tx_len = 0u;
+        s_ctx.tx_bit_count = 0u;
+        s_ctx.current_bit_idx = 0u;
+        return BSW_BFSK_MOD_ERR_HW;
     }
 
     /* 开功放进入预热。发前监听（LBT）与停解调互锁已由应用层在调用 send()
-     * 之前完成，本模块只负责波形输出。功放开启失败时内部回落 IDLE。 */
-    _enter_warmup();
-
-    return BSW_BFSK_MOD_OK;
+     * 之前完成，本模块只负责波形输出。如实传播启动结果：OK 仅当真正进入
+     * WARMUP；PA 开启失败返回 ERR_HW（_enter_warmup 内部已清状态回 IDLE）。 */
+    return _enter_warmup();
 }
 
 /**
  * @brief 进入预热：开功放
- * @details 功放控制失败则放弃本次发送回 IDLE（调用方按调制器忙结算）
+ * @retval BSW_BFSK_MOD_OK     功放开启成功，状态进入 WARMUP
+ * @retval BSW_BFSK_MOD_ERR_HW 功放开启失败，已清状态回 IDLE（调用方应保留帧重试）
  */
-static void _enter_warmup(void)
+static bsw_bfsk_mod_ret_t _enter_warmup(void)
 {
     if (bsw_power_ctrl_on(POWER_CH_PA) != POWER_CTRL_OK)
     {
-        /* 功放控制失败：放弃本次发送 */
+        /* 功放控制失败：放弃本次发送，清状态回 IDLE 并如实上报 ERR_HW */
         bsw_log("[MOD] PA on fail, tx abort\r\n");
         s_ctx.state = BSW_BFSK_MOD_IDLE;
-        s_ctx.tx_len = 0;
-        s_ctx.current_bit_idx = 0;
-        return;
+        s_ctx.tx_len = 0u;
+        s_ctx.tx_bit_count = 0u;
+        s_ctx.current_bit_idx = 0u;
+        return BSW_BFSK_MOD_ERR_HW;
     }
 
     s_ctx.state = BSW_BFSK_MOD_WARMUP;
     s_ctx.phase_start_ms = 0;   /* 由 run() 首次进入时锚定 */
+    return BSW_BFSK_MOD_OK;
 }
 
 void bsw_bfsk_mod_run(uint32_t now_tick)

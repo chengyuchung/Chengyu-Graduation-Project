@@ -23,6 +23,7 @@
 #include "app_msg_freq.h"
 #include "bsw_adc_ringbuf.h"
 #include "bsw_dac_wave.h"
+#include "bsw_power_ctrl.h"
 #include "app_msg_receive.h"
 #include "bsw_bfsk_mod.h"
 #include "bsw_led.h"
@@ -138,6 +139,14 @@ static void _start_sweep_session(uint32_t now_tick)
     s_ctx.scan_freq_index  = 0;
     s_ctx.scan_freq_next_tick = now_tick + SCAN_FREQ_DURATION_MS;
     
+    /* 功放上电：扫频点经 DAC 输出后必须经功放放大上总线，否则下级检不到扫频信号。
+     * 失败仅日志诊断、不改流程：会话超时/小循环重试即诚实出口。
+     * PA 预热 10ms 相对单点 400ms 驻留可忽略，无需额外预热状态。 */
+    if (bsw_power_ctrl_on(POWER_CH_PA) != POWER_CTRL_OK)
+    {
+        bsw_log("[SCAN] PA on fail, sweep may not reach peer\r\n");
+    }
+
     /* 唤醒 DAC 并发送第一个频点 */
     (void)bsw_dac_wave_sleep(false);
     uint16_t first_freq = APP_MSG_FREQ_START;
@@ -159,6 +168,7 @@ void app_scan_enter(uint32_t now_tick)
 void app_scan_stop(void)
 {
     (void)bsw_dac_wave_sleep(true);
+    (void)bsw_power_ctrl_off(POWER_CH_PA);
     bsw_adc_ringbuf_disable();
     mcal_timer_ic_stop(MCAL_TIMER_TIM1);
     s_ctx.is_active = 0;
@@ -221,6 +231,7 @@ static ScanEvent_t _run_sweep(uint32_t now_tick)
 static void _enter_wait_reply(uint32_t now_tick)
 {
     (void)bsw_dac_wave_sleep(true);
+    (void)bsw_power_ctrl_off(POWER_CH_PA);  /* SWEEP→WAIT_1010 转接收，功放下电 */
     bsw_adc_ringbuf_enable();
     
     s_ctx.scan_phase                 = SCAN_PHASE_WAIT_1010;
@@ -492,7 +503,16 @@ static ScanEvent_t _run_wait_freq_pair(uint32_t now_tick)
             /* 统一分派：frame_handler 在 NODE_SCAN + WAIT_FREQ_PAIR 收到 FREQ_PAIR
              * 时会写下级地址、落盘，并调 app_scan_on_freq_pair_accepted() 置起
              * link_ready（三次握手不再回 ACK）。 */
-            (void)app_frame_handler_dispatch(&frame, now_tick, NULL);
+            frame_handler_ret_t ret = app_frame_handler_dispatch(&frame, now_tick, NULL);
+            if (ret != FRAME_HANDLER_OK)
+            {
+                /* 失败时 link_ready 必不置起（frame_handler 任一步校验不过即丢帧、不做写入），
+                 * 继续等待交 peer_reply 超时出口；此处仅补诊断日志，与 app_link 一致 */
+                bsw_log("[SCAN] WARN: dispatch failed ret=%d type=%u src=%u\r\n",
+                        (int)ret,
+                        (unsigned)frame.type_info.type,
+                        (unsigned)frame.addr.src);
+            }
 
             /* FREQ_PAIR 已受理：停解调，直接上报 LINKED（无 ACK 需等发完） */
             if (s_ctx.link_ready)

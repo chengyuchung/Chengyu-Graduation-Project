@@ -87,3 +87,38 @@ void mcal_clock_init(void)
     _system_clock_config();
     _periph_clock_config();
 }
+
+/* ================================================================ */
+/*        IWDG 独立看门狗（LSI 驱动，系统安全网；共置时钟域模块）         */
+/* ================================================================ */
+
+/* IWDG 仅一个实例；句柄需文件作用域持久，供 refresh 复用 */
+static IWDG_HandleTypeDef s_hiwdg;
+
+void mcal_iwdg_init(void)
+{
+    /* 调试器 halt 内核时冻结 IWDG，避免开发期断点触发复位（正常运行仍计数） */
+    __HAL_DBGMCU_FREEZE_IWDG();
+
+    s_hiwdg.Instance       = IWDG;
+    s_hiwdg.Init.Prescaler = MCAL_IWDG_PRESCALER;
+    s_hiwdg.Init.Reload    = MCAL_IWDG_RELOAD;
+    s_hiwdg.Init.Window    = IWDG_WINDOW_DISABLE;   /* 禁用窗口，任意时刻可喂 */
+
+    /* HAL_IWDG_Init 内部先启动 IWDG（自动开 LSI）、再写 PR/RLR、等 SR 更新、退出前 reload。
+     * 一旦启动不可软件停止（仅复位可停）。若返回失败（SR 更新超时），IWDG 其实已启动，
+     * Error_Handler 关中断死循环将由 IWDG ~2s 超时复位重启（安全恢复，不会永久挂死）。 */
+    if (HAL_IWDG_Init(&s_hiwdg) != HAL_OK)
+    {
+        Error_Handler();
+    }
+
+    /* 立即喂狗，确保从启动到 idle 首喂之间计数器为满量程 */
+    mcal_iwdg_refresh();
+}
+
+void mcal_iwdg_refresh(void)
+{
+    /* 快寄存器写（KR=0xAAAA），无阻塞，可在 idle hook 安全调用 */
+    HAL_IWDG_Refresh(&s_hiwdg);
+}

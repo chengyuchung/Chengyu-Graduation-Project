@@ -21,10 +21,10 @@
  * 功放硬件时序：
  *   - 发送前：开启功放 → 等待 10ms 预热 → 开始发送 bit 流
  *   - 发送中：逐 bit 切换频率（每个 bit 一个比特周期，随扫频推导，当前 200ms）
- *   - 发送后：等待 10ms 冷却 → 关闭功放 → 回到空闲
+ *   - 发送后：等待冷却载波（随扫频推导，当前 60ms）→ 关闭功放 → 回到空闲
  *   时序图：
- *     PA_OFF → [10ms] → SENDING (N×比特周期) → [10ms] → PA_OFF
- *             PA_ON                        PA_OFF
+ *     PA_OFF → [10ms预热] → SENDING (N×比特周期) → [冷却载波] → PA_OFF
+ *             PA_ON                              PA_OFF
  *
  * 频率对来源：
  *   - 从 app_node_fsm 的 s_ctx.cur_freq 注入 f0_dhz / f1_dhz（0.1Hz 单位）
@@ -65,7 +65,7 @@ typedef enum
     BSW_BFSK_MOD_IDLE        = 0,   /**< 空闲，可以发送（功放已关闭）*/
     BSW_BFSK_MOD_WARMUP      = 1,   /**< 预热中（功放开启，等待 10ms 功放输出稳定）*/
     BSW_BFSK_MOD_SENDING     = 2,   /**< 正在发送 bit 流（功放开启，逐 bit 切频率，每 bit 一个比特周期）*/
-    BSW_BFSK_MOD_COOLDOWN    = 3,   /**< 冷却中（所有 bit 已发完，等待 10ms 频率稳定后关闭功放）*/
+    BSW_BFSK_MOD_COOLDOWN    = 3,   /**< 冷却中（所有 bit 已发完，保持末位载波供接收端解调末 bit，随后关闭功放）*/
 } bsw_bfsk_mod_state_t;
 
 /* ========== 返回码 ========== */
@@ -73,7 +73,7 @@ typedef enum {
     BSW_BFSK_MOD_OK        =  0,
     BSW_BFSK_MOD_ERR_PARAM = -1,   /**< 参数非法（NULL / 长度溢出）*/
     BSW_BFSK_MOD_ERR_STATE = -2,   /**< 状态不允许（正在发送时重复调用）*/
-    BSW_BFSK_MOD_ERR_HW    = -3,   /**< 硬件错误（DAC 故障）*/
+    BSW_BFSK_MOD_ERR_HW    = -3,   /**< 硬件错误（DAC 唤醒失败 / 功放开启失败）*/
 } bsw_bfsk_mod_ret_t;
 
 /* ========== 发送缓冲区大小 ========== */
@@ -117,9 +117,11 @@ bsw_bfsk_mod_ret_t bsw_bfsk_mod_set_freq(uint16_t f0_dhz,
  * @retval  BSW_BFSK_MOD_OK           启动发送（状态进入 WARMUP）
  *          BSW_BFSK_MOD_ERR_PARAM    data=NULL / len=0 / len>MAX
  *          BSW_BFSK_MOD_ERR_STATE    上一帧还在处理中（未回到 IDLE）
+ *          BSW_BFSK_MOD_ERR_HW       DAC 唤醒失败 / 功放开启失败（未进入 WARMUP，
+ *                                    状态保持 IDLE，调用方应保留帧重试）
  *
  * @note    1) 拷贝数据到内部缓冲区
- *          2) 唤醒 DAC、开启功放，状态置 WARMUP
+ *          2) 唤醒 DAC、开启功放成功才置 WARMUP；任一失败返回 ERR_HW 且保持 IDLE
  *          3) bsw_bfsk_mod_run() 自动推进：WARMUP → SENDING → COOLDOWN → IDLE
  *          4) 应用层通过 bsw_bfsk_mod_get_state() 查询何时完全回到 IDLE
  *          5) 半双工互锁由调用方保证：发送前须先停解调（app_msg_receive_stop）

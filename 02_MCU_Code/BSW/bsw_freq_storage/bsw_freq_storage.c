@@ -12,6 +12,7 @@
 #include "bsw_log.h"
 #include "mcal_dac.h"
 #include "stm32l4xx_hal.h"
+#include "cmsis_os.h"   /* osMutex：Flash 配置页跨任务擦写互斥 */
 #include <string.h>
 #include <stdbool.h>
 
@@ -74,6 +75,11 @@ typedef char freq_config_size_check[(sizeof(freq_config_t) == 16u) ? 1 : -1];
 
 /* ========== 静态变量 ========== */
 static uint8_t s_initialized = 0;
+
+/* Flash 配置页互斥量：Cmd（串口改地址）与 Fsm（握手落盘）同优先级并发擦写，
+ * 须互斥保护 unlock→erase→program→lock 整段，并让"读回+写回"复合操作在同一
+ * 把锁内完成以闭合 TOCTOU。非重入：save_all 不自锁，由调用方持锁。 */
+static osMutexId s_flash_mutex = NULL;
 
 /* ========== 内部函数 ========== */
 
@@ -184,9 +190,33 @@ static uint8_t _validated_local_addr(uint8_t version, uint8_t addr)
 
 void bsw_freq_storage_init(void)
 {
+    /* 调度器启动前创建（FreeRTOS 允许）；创建失败仅日志，lock/unlock 退化为空操作 */
+    s_flash_mutex = osMutexCreate(NULL);
+    if (s_flash_mutex == NULL)
+    {
+        bsw_log("[STORAGE] WARN flash mutex create fail");
+    }
     s_initialized = 1;
 }
 
+void bsw_freq_storage_lock(void)
+{
+    if (s_flash_mutex != NULL)
+    {
+        (void)osMutexWait(s_flash_mutex, osWaitForever);
+    }
+}
+
+void bsw_freq_storage_unlock(void)
+{
+    if (s_flash_mutex != NULL)
+    {
+        (void)osMutexRelease(s_flash_mutex);
+    }
+}
+
+/* 底层整页擦写：不自锁。调用方须先 bsw_freq_storage_lock() 持锁、完成后 unlock()，
+ * 以保证跨任务擦写互斥及"读回+写回"原子性（当前调用方 save_local_addr/persist 均持锁）。 */
 int32_t bsw_freq_storage_save_all(uint16_t uplink_f0_dhz,
                                   uint16_t uplink_f1_dhz,
                                   uint16_t downlink_f0_dhz,
@@ -372,11 +402,16 @@ int32_t bsw_freq_storage_save_local_addr(uint8_t local_addr)
     uint8_t up = BSW_NODE_ADDR_UNKNOWN;
     uint8_t dn = BSW_NODE_ADDR_UNKNOWN;
     uint8_t ignored_local = BSW_NODE_ID_INVALID;
+
+    /* 读回 + 写回须在同一把锁内：防止与 Fsm persist 并发擦写造成丢失更新
+     * （读到的旧频点/邻居被写回覆盖新值）或 HAL_FLASH 寄存器冲突。 */
+    bsw_freq_storage_lock();
     (void)bsw_freq_storage_load_all(&uf0, &uf1, &df0, &df1,
                                     &up, &dn, &ignored_local);
-
     /* 频点 / 邻居保持读回值不变，仅更新本机地址后整页写回 */
-    return bsw_freq_storage_save_all(uf0, uf1, df0, df1, up, dn, local_addr);
+    int32_t ret = bsw_freq_storage_save_all(uf0, uf1, df0, df1, up, dn, local_addr);
+    bsw_freq_storage_unlock();
+    return ret;
 }
 
 int32_t bsw_freq_storage_load_local_addr(uint8_t *local_addr)

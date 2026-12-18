@@ -251,13 +251,17 @@ int32_t app_msg_freq_persist(void)
      * 运行时 bsw_node_id_get()（编译期默认值）回写，会覆盖用户串口设置。
      * 故先读回 Flash 里的本机地址原样写回。 */
     uint8_t persisted_local = BSW_NODE_ID_INVALID;
-    (void)bsw_freq_storage_load_local_addr(&persisted_local);
 
-    /* 执行保存 */
-    return bsw_freq_storage_save_all(save_uf0, save_uf1,
-                                     save_df0, save_df1,
-                                     save_up_addr, save_dn_addr,
-                                     persisted_local);
+    /* 读回本机地址 + 写回频点/邻居须在同一把 Flash 锁内：防止与 Cmd 'id'
+     * 命令并发擦写造成丢失更新（旧本机地址覆盖新值）或 HAL_FLASH 冲突。 */
+    bsw_freq_storage_lock();
+    (void)bsw_freq_storage_load_local_addr(&persisted_local);
+    int32_t ret = bsw_freq_storage_save_all(save_uf0, save_uf1,
+                                            save_df0, save_df1,
+                                            save_up_addr, save_dn_addr,
+                                            persisted_local);
+    bsw_freq_storage_unlock();
+    return ret;
 }
 
 /* ============================================================================ */
