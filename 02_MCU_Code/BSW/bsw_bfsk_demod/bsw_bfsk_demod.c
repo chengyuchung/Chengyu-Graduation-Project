@@ -471,27 +471,35 @@ bsw_bfsk_demod_ret_t bsw_bfsk_demod_drain_bits(uint8_t pipe_idx,
     /* 每条流水线独立 drain：上行/下行各自交付各自的 bit 流 */
     demod_pipe_t *pipe = &s_ctx.pipe[pipe_idx];
 
+    /* 游标"读-拷-写"与 overflow 检查/清零须对 ISR 原子：_reset_pipe /
+     * _push_bit 溢出复位随时可能清零 bit_count/consumed_bits，落入本窗口
+     * 会吞新 bit / 误喂旧 bit（帧 CRC 错）。临界区含至多 256 字节 memcpy
+     * （~µs 级），有界；区内不打印（轮询 UART ms 级），WARN 移到出区后。 */
+    bool overflow_seen = false;
+    uint16_t new_bits = 0u;
+    taskENTER_CRITICAL();
     /* M2：本流水线 bit 缓冲曾溢出 → 上报 overflow（上层丢半帧）并清标志。
      * 须在"无新增 bit"早退之前判定：溢出复位后 bit_count 归零，仍要上报。 */
     if (pipe->overflow) {
         pipe->overflow = false;
+        overflow_seen = true;
+    }
+    /* 逐 bit 交付：自上次 drain 以来新增多少 bit 就输出多少，不再按字节对齐 */
+    if (pipe->bit_count > pipe->consumed_bits) {
+        new_bits = (uint16_t)(pipe->bit_count - pipe->consumed_bits);
+        if (new_bits > buf_bits) {
+            new_bits = buf_bits;
+        }
+        /* bit_buf 每个元素存 0/1（占 1 字节），故 bit 数 = 元素数，直接整段拷贝 */
+        memcpy(bit_buf, &pipe->bit_buf[pipe->consumed_bits], new_bits);
+        pipe->consumed_bits += new_bits;
+    }
+    taskEXIT_CRITICAL();
+
+    if (overflow_seen) {
         *out_overflow = true;
         bsw_log("[DEMOD] pipe%u bit overflow\r\n", (unsigned)pipe_idx);
     }
-
-    /* 逐 bit 交付：自上次 drain 以来新增多少 bit 就输出多少，不再按字节对齐 */
-    if (pipe->bit_count <= pipe->consumed_bits) {
-        return BSW_BFSK_DEMOD_OK;  /* 无新增 bit */
-    }
-
-    uint16_t new_bits = (uint16_t)(pipe->bit_count - pipe->consumed_bits);
-    if (new_bits > buf_bits) {
-        new_bits = buf_bits;
-    }
-
-    /* bit_buf 每个元素存 0/1（占 1 字节），故 bit 数 = 元素数，直接整段拷贝 */
-    memcpy(bit_buf, &pipe->bit_buf[pipe->consumed_bits], new_bits);
-    pipe->consumed_bits += new_bits;
     *out_bit_count = new_bits;
     return BSW_BFSK_DEMOD_OK;
 }

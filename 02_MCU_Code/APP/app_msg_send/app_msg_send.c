@@ -151,11 +151,12 @@ msg_send_ret_t app_msg_send_frame(const proto_frame_t *p_frame)
 
     /* 只打包暂存；物理发送由调用方在 TX 相位显式调
      * app_msg_send_try_start() 启动（调制器 IDLE 时才可发） */
+    uint32_t packed_len_tmp = 0U;
     proto_err_t pack_ret = proto_frame_pack(
         s_tx_buffer.packed_buf,
         sizeof(s_tx_buffer.packed_buf),
         p_frame,
-        (uint32_t *)&s_tx_buffer.packed_len
+        &packed_len_tmp
     );
 
     if (pack_ret != PROTO_ERR_OK)
@@ -163,6 +164,9 @@ msg_send_ret_t app_msg_send_frame(const proto_frame_t *p_frame)
         return MSG_SEND_ERR_PARAM;  /* 打包失败 */
     }
 
+    /* pack 保证输出 ≤ 缓冲容量（PROTO_FRAME_MAX），窄化 uint16 安全；
+     * 局部 uint32 接收避免 (uint32_t*)&uint16 成员的别名/越界写 */
+    s_tx_buffer.packed_len = (uint16_t)packed_len_tmp;
     s_tx_buffer.is_staged = true;
     return MSG_SEND_OK;
 }
@@ -252,11 +256,12 @@ msg_send_ret_t app_msg_send_ack(const proto_frame_t *p_frame)
      * 由调用方显式 try_start() 物理发送（握手路径跳过 LBT）。
      * 覆盖式写入：握手帧优先级高于可能残留的普通业务帧（断点续传的
      * 旧帧在重建链路前本就会被新链路流量替代），故不检查 is_staged。 */
+    uint32_t packed_len_tmp = 0U;
     proto_err_t pack_ret = proto_frame_pack(
         s_tx_buffer.packed_buf,
         sizeof(s_tx_buffer.packed_buf),
         p_frame,
-        (uint32_t *)&s_tx_buffer.packed_len
+        &packed_len_tmp
     );
 
     if (pack_ret != PROTO_ERR_OK)
@@ -264,6 +269,7 @@ msg_send_ret_t app_msg_send_ack(const proto_frame_t *p_frame)
         return MSG_SEND_ERR_PARAM;
     }
 
+    s_tx_buffer.packed_len = (uint16_t)packed_len_tmp;
     s_tx_buffer.is_staged = true;
     return MSG_SEND_OK;
 }

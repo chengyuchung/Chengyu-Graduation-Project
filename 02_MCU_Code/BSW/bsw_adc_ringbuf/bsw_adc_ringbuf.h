@@ -97,6 +97,8 @@ bsw_adc_ringbuf_ret_t bsw_adc_ringbuf_deinit(void);
  * @note    由节点状态机在进入 SCAN_LISTEN/SCAN/LINKED 态时调用，
  *          对应协议 §6.2 "开启连续采样"（采样率随扫频范围推导，当前 1000 Hz）。
  *          幂等：已在运行状态返回 OK。
+ *          静默原语：内部不打印日志（成功/失败均仅返回错误码），
+ *          可在关中断临界区内调用；失败可观测性由调用方承担。
  */
 bsw_adc_ringbuf_ret_t bsw_adc_ringbuf_enable(void);
 
@@ -105,6 +107,7 @@ bsw_adc_ringbuf_ret_t bsw_adc_ringbuf_enable(void);
  * @note    由节点状态机在进入 SLEEP/FAULT/TX 态时调用，
  *          对应协议 §6.2 "关闭连续采样，切入间歇巡检"。
  *          幂等：已停止状态返回 OK。
+ *          静默原语：内部不打印日志，可在关中断临界区内调用。
  */
 bsw_adc_ringbuf_ret_t bsw_adc_ringbuf_disable(void);
 

@@ -194,7 +194,7 @@ void bsw_freq_storage_init(void)
     s_flash_mutex = osMutexCreate(NULL);
     if (s_flash_mutex == NULL)
     {
-        bsw_log("[STORAGE] WARN flash mutex create fail");
+        bsw_log("[STORAGE] WARN flash mutex create fail\r\n");
     }
     s_initialized = 1;
 }

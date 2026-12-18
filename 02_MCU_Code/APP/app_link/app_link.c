@@ -38,11 +38,19 @@
 /* ============================================================================ */
 
 /**
- * @brief LINKED 态 ADC 扫频偷看窗口长度（点）= 单比特窗（当前 200 点 = 200ms @1000Hz）
+ * @brief LINKED 态 ADC 扫频偷看窗口长度（点）= 单比特窗（当前 200 点）
  * @details 窗 W < 扫频驻留 D(400ms)，保证偷看窗可干净落入单个驻留；N=200 时各频点
- *          Goertzel k=N·f/fs 为整数，纯音零泄漏。enable() 先 memset，须等 ≥W ms 再快照。
+ *          Goertzel k=N·f/fs 为整数，纯音零泄漏。enable() 先 memset，
+ *          须等 ≥ APP_LINK_PEEK_WAIT_MS 再快照。
  */
 #define APP_LINK_PEEK_WINDOW_LEN   (MCAL_SYS_CFG_ADC_WINDOW_1BIT_LEN)
+
+/**
+ * @brief 偷看窗填满等待阈值（ms）= 窗口点数 × 1000 / 采样率（显式推导，当前 200ms）
+ * @details enable() 先 memset，须等满 W 个真实采样点再快照；等待时长由 fs 推导，
+ *          改扫频 END 频率（fs 随之变化）后自动跟随，消除"点数当 ms"的隐含 1kHz 假设。
+ */
+#define APP_LINK_PEEK_WAIT_MS      (APP_LINK_PEEK_WINDOW_LEN * 1000U / MCAL_SYS_CFG_ADC_FS_HZ)
 
 /**
  * @brief LINKED 态 ADC 扫频偷看周期（ms）
@@ -350,7 +358,7 @@ static void _run_sweep_peek(uint32_t now_tick)
     }
 
     /* 已开窗：等真实采样填满 W（enable 先 memset，不足会混入残留 0） */
-    if ((uint32_t)(now_tick - s_peek.enable_tick) < APP_LINK_PEEK_WINDOW_LEN)
+    if ((uint32_t)(now_tick - s_peek.enable_tick) < APP_LINK_PEEK_WAIT_MS)
     {
         return;
     }

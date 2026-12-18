@@ -270,6 +270,16 @@ void bsw_bfsk_mod_run(uint32_t now_tick)
              * 不再用 target = elapsed/period 直接赋值跳 bit——任务调度延迟时
              * 那样会跳过若干 bit、缩短帧空中时长导致对端解调错位。
              * 改为起点累加一个周期、索引递增 1：延迟时拉长帧而非丢 bit。 */
+
+            /* 调度延迟 ≥2 比特周期时重锚起始时刻：否则起点累加落后 now 超过
+             * 2 个周期，后续 bit 按 run 节拍连发追平（每 bit 空中被压至 ~10ms
+             * 致对端错位）。重锚后当前 bit 延续完整周期，真正"拉长帧"，
+             * 后续 bit 仍按 period 正常推进。 */
+            if ((now_tick - s_ctx.bit_start_ms) >= (2U * s_ctx.bit_period_ms))
+            {
+                s_ctx.bit_start_ms = now_tick;
+            }
+
             if ((now_tick - s_ctx.bit_start_ms) < s_ctx.bit_period_ms)
             {
                 return;  /* 当前 bit 未发满，继续等待 */

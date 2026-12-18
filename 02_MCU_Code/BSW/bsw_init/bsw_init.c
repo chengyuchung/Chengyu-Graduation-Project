@@ -24,6 +24,9 @@
 
 void bsw_init_all(void)
 {
+    /* 日志服务初始化（创建跨任务打印互斥量，先于任何 bsw_log 与调度器启动） */
+    bsw_log_init();
+
     /* BSW 传感器驱动需要时间戳 → 注入 HAL_GetTick 入口（CubeMX 约定） */
     bsw_ds18b20_set_tick_source(HAL_GetTick);
     bsw_bmp280_set_tick_source(HAL_GetTick);

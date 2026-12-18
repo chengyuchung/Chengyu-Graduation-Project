@@ -612,7 +612,7 @@ static frame_handler_ret_t _handle_query_temp_press(const proto_frame_t *frame,
     {
         /* 两个传感器都失败：fire-and-forget 下不回复任何帧（无 NACK），
          * 井上由查询超时兜底感知 */
-        bsw_log("WARN temp/press query: all sensors invalid, no reply\r\n");
+        bsw_log("[FRAME_HANDLER] WARN temp/press query: all sensors invalid, no reply\r\n");
         *p_reply_count = 0;
         return FRAME_HANDLER_OK;
     }
@@ -661,7 +661,7 @@ static frame_handler_ret_t _handle_query_battery(const proto_frame_t *frame,
     (void)frame;
     (void)p_reply_buf;
 
-    bsw_log("WARN battery query: source not wired, no reply\r\n");
+    bsw_log("[FRAME_HANDLER] WARN battery query: source not wired, no reply\r\n");
 
     *p_reply_count = 0;
     return FRAME_HANDLER_OK;
@@ -737,7 +737,7 @@ static frame_handler_ret_t _handle_query_heartbeat(const proto_frame_t *frame,
 
     *p_reply_count = 1;
 
-    bsw_log("QUERY_HEARTBEAT: target reached, node=%u\r\n", (unsigned)self);
+    bsw_log("[FRAME_HANDLER] QUERY_HEARTBEAT: target reached, node=%u\r\n", (unsigned)self);
     return FRAME_HANDLER_OK;
 }
 
@@ -809,7 +809,7 @@ static frame_handler_ret_t _handle_control_scan(const proto_frame_t *frame,
     }
     else
     {
-        bsw_log("WARN scan order ignored: no linked neighbor\r\n");
+        bsw_log("[FRAME_HANDLER] WARN scan order ignored: no linked neighbor\r\n");
     }
 
     return FRAME_HANDLER_OK;
@@ -1083,7 +1083,7 @@ static frame_handler_ret_t _handle_alarm_link_fail(const proto_frame_t *frame,
     {
         unsigned node_addr = (unsigned)frame->payload[0];
         unsigned dn_addr   = (unsigned)frame->payload[1];
-        bsw_log("LINK_FAIL: between node %u and %u\r\n", node_addr, dn_addr);
+        bsw_log("[FRAME_HANDLER] LINK_FAIL: between node %u and %u\r\n", node_addr, dn_addr);
     }
 
     return FRAME_HANDLER_OK;
@@ -1115,7 +1115,7 @@ static frame_handler_ret_t _handle_alarm_link_restore(const proto_frame_t *frame
     {
         unsigned node_addr = (unsigned)frame->payload[0];
         unsigned dn_addr   = (unsigned)frame->payload[1];
-        bsw_log("LINK_RESTORE: between node %u and %u\r\n", node_addr, dn_addr);
+        bsw_log("[FRAME_HANDLER] LINK_RESTORE: between node %u and %u\r\n", node_addr, dn_addr);
     }
 
     return FRAME_HANDLER_OK;

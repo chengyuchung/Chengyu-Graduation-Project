@@ -141,6 +141,8 @@ bsw_bfsk_demod_state_t bsw_bfsk_demod_get_state(void);
  * @note    物理层只负责累加 bit 流；帧是否收齐由协议层 proto_rx_feed_bits 用
  *          HEAD + TYPE_INFO 定长 + CRC 计数判定。上层在解调 RUNNING 期间周期性 drain 并喂给 proto。
  *          缓冲满仅复位本流水线（不停 TIM1、不关比较器），另一通道继续收。
+ *          游标读-拷-写与 overflow 检查在关中断临界区内完成，与 ISR 复位原子；
+ *          仅任务上下文调用（临界区内不打印）。
  */
 bsw_bfsk_demod_ret_t bsw_bfsk_demod_drain_bits(uint8_t pipe_idx,
                                                uint8_t *bit_buf,

@@ -259,6 +259,7 @@ static void _noise_monitor_run(uint32_t now_tick)
          * 必须用相位门控避让（不与收发业务冲突）。
          * 门控判定 + enable 包进临界区：屏蔽 Fsm 抢占，消除"判 DEMOD 后
          * Fsm 切 MOD-LBT"的跨任务 TOCTOU（ADC 归属竞态）。 */
+        bsw_adc_ringbuf_ret_t en_ret = BSW_ADC_RINGBUF_OK;
         taskENTER_CRITICAL();
         if ((app_node_fsm_get_state() != NODE_LINKED)
             || (app_link_get_phase() != LINK_PHASE_DEMOD)
@@ -268,11 +269,23 @@ static void _noise_monitor_run(uint32_t now_tick)
         }
         else
         {
-            bsw_adc_ringbuf_enable();
-            s_noise_sample_start = now_tick;
-            s_noise_phase = NOISE_MON_SAMPLING;
+            /* enable 为静默原语（内部无日志），临界区内安全；
+             * 返回值带出临界区外判定，失败 WARN 不得在关中断内打印 */
+            en_ret = bsw_adc_ringbuf_enable();
+            if (en_ret == BSW_ADC_RINGBUF_OK)
+            {
+                s_noise_sample_start = now_tick;
+                s_noise_phase = NOISE_MON_SAMPLING;
+            }
         }
         taskEXIT_CRITICAL();
+
+        if (en_ret != BSW_ADC_RINGBUF_OK)
+        {
+            /* 启动失败：保持 IDLE，按监测间隔重试（限频 1 条/s 防刷屏） */
+            bsw_log("NOISE WARN adc enable failed, retry later\r\n");
+            s_noise_next_tick = now_tick + NOISE_MON_INTERVAL_MS;
+        }
         break;
     }
 

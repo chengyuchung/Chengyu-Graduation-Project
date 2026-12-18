@@ -163,10 +163,10 @@ void app_task_create_all(void)
         *s_task_table[i].handle = osThreadCreate(s_task_table[i].def, NULL);
 
         if (*s_task_table[i].handle == NULL) {
-            bsw_log("app_task: FAILED to create task '%s'\r\n",
+            bsw_log("[TASK] FAILED to create task '%s'\r\n",
                     s_task_table[i].name);
         }
     }
 
-    bsw_log("app_task: %u task(s) created\r\n", (unsigned)n);
+    bsw_log("[TASK] %u task(s) created\r\n", (unsigned)n);
 }

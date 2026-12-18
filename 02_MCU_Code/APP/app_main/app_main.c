@@ -56,7 +56,7 @@ void app_init_all(void)
      * 失败仅记录不阻断启动（降级为无法建链）。 */
     if (app_freq_detector_init() != APP_FREQ_DETECTOR_OK)
     {
-        bsw_log("app_main: FAILED to init app_freq_detector\r\n");
+        bsw_log("[MAIN] FAILED to init app_freq_detector\r\n");
     }
 
     /* 从 Flash 恢复本机地址（串口可配 + 掉电保存）：
@@ -83,7 +83,7 @@ void app_main_init(void)
     app_init_all();                  /* APP 模块（依赖 BSW） */
 
     /* ============ BSW 日志首发（验证 MCAL UART → BSW log 链路） ============ */
-    bsw_log("UnderGround node boot OK (RTOS online)\r\n");
+    bsw_log("[MAIN] UnderGround node boot OK (RTOS online)\r\n");
 
     /* ============ 创建所有 FreeRTOS 任务（任务管理由 app_task 模块负责） ============ */
     app_task_create_all();
