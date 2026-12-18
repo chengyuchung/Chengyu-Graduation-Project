@@ -625,6 +625,9 @@ QWidget *MainWindow::buildCommandPage()
     m_btnVersion = new QPushButton(QStringLiteral("查看版本 (v)"), cmdGroup);
     m_btnTempPress = new QPushButton(QStringLiteral("查询温压 (t)"), cmdGroup);
     m_btnBattery = new QPushButton(QStringLiteral("查询电量 (b)"), cmdGroup);
+    // 固件电量采集未接线（_handle_query_battery 故意不回包），禁用避免假超时告警
+    m_btnBattery->setEnabled(false);
+    m_btnBattery->setToolTip(QStringLiteral("固件电量采集未接线，暂不支持查询（硬件就绪后启用）"));
     m_btnFreq = new QPushButton(QStringLiteral("查询频点 (f)"), cmdGroup);
     m_btnScan = new QPushButton(QStringLiteral("命令扫频 (s)"), cmdGroup);
     m_btnHeartbeat = new QPushButton(QStringLiteral("心跳排查 (h)"), cmdGroup);
@@ -1335,7 +1338,7 @@ void MainWindow::onToggleOpen()
         saveSettings();
         // 告知井上真实链深（固件应答预算按此换算）；仅接入井上时下发
         if (m_localAddr == 0) {
-            sendLine(QStringLiteral("depth %1").arg(m_nodeCountSpin->value() - 1));
+            sendLine(QStringLiteral("d %1").arg(m_nodeCountSpin->value() - 1));
         }
 
         // 井上节点标记在线
@@ -1348,7 +1351,8 @@ void MainWindow::onToggleOpen()
     // 失败时错误信息经 errorOccurred 信号在状态栏提示
 }
 
-void MainWindow::onSendVersion()   { sendLine(QStringLiteral("v"), QueryResult::Type::Version, 0); }
+// v 为本地回显（src=所接节点地址），无无线往返；不按 src 匹配（0xFF），避免接入非井上节点时假超时
+void MainWindow::onSendVersion()   { sendLine(QStringLiteral("v"), QueryResult::Type::Version, 0xFF); }
 void MainWindow::onSendTempPress() { const int addr = protoAddrOf(m_targetCombo->currentData().toInt(), m_nodeCountSpin->value()); sendLine(QStringLiteral("t %1").arg(addr), QueryResult::Type::TempPress, static_cast<quint8>(addr)); }
 void MainWindow::onSendBattery()   { const int addr = protoAddrOf(m_targetCombo->currentData().toInt(), m_nodeCountSpin->value()); sendLine(QStringLiteral("b %1").arg(addr), QueryResult::Type::Battery, static_cast<quint8>(addr)); }
 void MainWindow::onSendFreq()      { const int addr = protoAddrOf(m_targetCombo->currentData().toInt(), m_nodeCountSpin->value()); sendLine(QStringLiteral("f %1").arg(addr), QueryResult::Type::Freq, static_cast<quint8>(addr)); }
@@ -1430,14 +1434,21 @@ int MainWindow::chainPosOf(int addr) const
 
 void MainWindow::refreshLocalAccessUi()
 {
-    // h/s 为井上编排命令：仅接入井上节点时可用
+    // h/s/t/f/n 在固件中均为井上专属命令（app_remote_cmd 角色门控）：仅接入井上节点时可用
+    // b 恒禁用（固件电量采集未接线，见 buildCommandPage）
     const bool surface = (m_localAddr == 0);
     const QString tip = surface ? QString()
-                                : QStringLiteral("井上编排命令，仅接入井上节点(地址0)时可用");
+                                : QStringLiteral("固件限定该命令仅井上节点可用，接入地址0时才能发送");
     m_btnScan->setEnabled(surface);
     m_btnHeartbeat->setEnabled(surface);
+    m_btnTempPress->setEnabled(surface);
+    m_btnFreq->setEnabled(surface);
+    m_btnNoise->setEnabled(surface);
     m_btnScan->setToolTip(tip);
     m_btnHeartbeat->setToolTip(tip);
+    m_btnTempPress->setToolTip(tip);
+    m_btnFreq->setToolTip(tip);
+    m_btnNoise->setToolTip(tip);
 
     if (!m_serial->isOpen()) {
         m_linkStateLabel->setText(QStringLiteral("● 未连接"));
@@ -1818,7 +1829,7 @@ void MainWindow::onNodeCountChanged(int count)
     refreshCharts();
     // 节点数变化：重新告知井上链深（串口打开且接入井上时）
     if (m_serial->isOpen() && m_localAddr == 0) {
-        sendLine(QStringLiteral("depth %1").arg(count - 1));
+        sendLine(QStringLiteral("d %1").arg(count - 1));
     }
 }
 
