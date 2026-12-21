@@ -8,7 +8,7 @@
  * - LISTEN_PHASE_QUIET_OBSERVE：静默观察等待自己的时隙，监测总线避让他人
  * - LISTEN_PHASE_REPLY_1010   ：在决选频对上回发 1010 波形
  * - LISTEN_PHASE_WAIT_ASK_FREQ_PAIR：等待上级 ASK_FREQ_PAIR 确认，校验频对后回复
- * - LISTEN_PHASE_SEND_FREQ_PAIR：回传 FREQ_PAIR，等发完 → LINKED（三次握手无 WAIT_ACK）
+ * - LISTEN_PHASE_SEND_ASK_FREQ_PAIR：回传 FREQ_PAIR，等发完 → LINKED（三次握手无 WAIT_ACK）
  * 
  * 架构：
  * - 子阶段推进、上行频点写入（app_msg_freq）、失败回退（clear_uplink +
@@ -16,9 +16,9 @@
  * - app_scan_listen_get_phase() 只读，供 app_frame_handler 帧过滤
  * 
  * 并发安全：
- * - 模块维护的所有静态数据访问由 app_node_fsm 单一任务独占
- * - ISR 中的 ADC 中断经 app_scan_listen_on_freq_detected() 更新幅度表
- * - 不含锁/信号量；调用方负责外部同步
+ * - 模块维护的所有静态数据由 Fsm 任务独占（app_node_fsm 与 app_freq_detector_task 同任务串行）
+ * - 幅度表由 Fsm 任务上下文经 app_scan_listen_on_freq_detected() 注入（非 ISR）
+ * - 不含锁/信号量；单任务上下文天然无竞态
  */
 
 #include "app_scan_listen.h"
@@ -87,9 +87,9 @@
  *   避免全局污染，降低测试成本
  * 
  * @thread-safe:
- *   - 访问者：app_node_fsm 主任务（独占）+ ADC 中断 ISR（写幅度表）
- *   - 同步机制：app_node_fsm 负责外部同步，ISR 经 app_scan_listen_on_freq_detected() 更新
- *   - 幅度表更新：ADC ISR 单向写，app_node_fsm 读取（无竞态）
+ *   - 访问者：Fsm 任务独占（app_node_fsm 驱动子阶段，app_freq_detector_task 注入幅度表，同任务串行）
+ *   - 同步机制：单任务上下文，无需锁；幅度表经 app_scan_listen_on_freq_detected() 注入
+ *   - 幅度表更新与读取均在 Fsm 任务内串行执行（无竞态）
  *   - 握手子阶段：app_node_fsm 独占驱动（仅通过 app_scan_listen_run()，子阶段推进全部内部完成）
  */
 static struct
@@ -554,7 +554,8 @@ static void _enter_reply_1010(uint32_t now_tick)
 
     /* 功放上电：1010 经 DAC 输出后必须经功放放大上总线，否则上级检不到应答。
      * 失败仅日志诊断、不改流程：握手总控超时/重发/giveup 即诚实出口。
-     * PA 预热 10ms 相对 200ms 码元周期可忽略，无需额外预热状态。 */
+     * PA 启动瞬态（手册 15ms，预热预算 60ms）仅影响首个码元起始段；1010 回发持续
+     * 4000ms（多个码元），对端按确认窗检出且握手超时重发兜底，无需额外预热状态。 */
     if (bsw_power_ctrl_on(POWER_CH_PA) != POWER_CTRL_OK)
     {
         bsw_log("[LISTEN] PA on fail, 1010 may not reach peer\r\n");
@@ -708,7 +709,7 @@ static ScanListenEvent_t _run_wait_ask_freq_pair(uint32_t now_tick)
 }
 
 /**
- * @brief LISTEN_PHASE_SEND_FREQ_PAIR：回传 FREQ_PAIR 后等调制器发完 → LINKED
+ * @brief LISTEN_PHASE_SEND_ASK_FREQ_PAIR：回传 FREQ_PAIR 后等调制器发完 → LINKED
  * @param now_tick 当前时刻（ms）
  * @return SCAN_LISTEN_EVENT_LINKED（真正发完）/ SCAN_LISTEN_EVENT_NONE（等待或诚实放弃）
  *

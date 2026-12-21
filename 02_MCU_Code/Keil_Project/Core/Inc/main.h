@@ -61,8 +61,6 @@ void Error_Handler(void);
 #define DS18B20_GPIO_Port GPIOA
 #define Voltage_Acquisition_Pin GPIO_PIN_3
 #define Voltage_Acquisition_GPIO_Port GPIOA
-#define Relay_Control_Pin GPIO_PIN_12
-#define Relay_Control_GPIO_Port GPIOA
 #define LED_Control_Pin GPIO_PIN_5
 #define LED_Control_GPIO_Port GPIOB
 

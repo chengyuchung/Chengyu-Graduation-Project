@@ -775,7 +775,7 @@ static frame_handler_ret_t _handle_control_frame(const proto_frame_t *frame,
 
 /**
  * @brief 处理扫频命令（中心化扫频控制的唯一帧入口）
- * @param frame 控制帧（PROTO_CONTROL_SCAN，空载荷）
+ * @param frame 控制帧（PROTO_CONTROL_SCAN，payload[0]=目标节点地址）
  * @param p_reply_buf 回复帧缓冲区
  * @param p_reply_count 输出：回复帧数量
  * @return 处理结果
@@ -848,24 +848,25 @@ static frame_handler_ret_t _handle_ask_frame(const proto_frame_t *frame,
 }
 
 /**
- * @brief 处理频点确认帧（FREQ_PAIR）- 仅服务 NODE_LINKED
+ * @brief 处理频点确认帧（FREQ_PAIR）- LINKED 一致性确认 + 握手期频对落定
  * @param frame 接收到的帧
- * @param p_reply_buf 回复帧缓冲区（本函数不回复，仅为函数表签名统一而保留）
- * @param p_reply_count 回复帧数量（恒为 0）
+ * @param p_reply_buf 回复帧缓冲区（LINKED 分支不回复；SCAN_LISTEN 握手分支暂存 FREQ_PAIR 回复）
+ * @param p_reply_count 回复帧数量（LINKED 恒 0；SCAN_LISTEN 握手分支为 1）
  * @return 处理结果
  * 
  * @design 校验顺序（任一步不过即丢帧，不做任何写入）：
  * 1. 载荷长度 == 0（无载荷：半周期法用扫频确认频点解调，解出合法帧即频点正确）
  * 2. SRC 是表内单播地址（0x0~0x31）且非本机；广播地址 0x7F 只允许出现在 DST
- * 3. 状态门禁：只受理 NODE_LINKED。握手期（NODE_SCAN / NODE_SCAN_LISTEN）的
- *    FREQ_PAIR 由 app_scan / app_scan_listen 在各自子阶段内联收帧处理，
- *    不走本函数（它们要直接操作自己的握手上下文与发帧收尾计时）
+ * 3. 状态门禁：NODE_LINKED 直接受理；NODE_SCAN / NODE_SCAN_LISTEN 须处于
+ *    握手收帧子阶段（WAIT_ASK_FREQ_PAIR）才受理；子阶段推进与发帧收尾计时
+ *    仍由 app_scan / app_scan_listen 内部完成
  * 4. 方向校验 + 地址刷新（地址越小越靠井上）：
  *    - peer > 本机（下级）：本机须允许有下级 → 刷新下级地址
  *    - peer < 本机（上级）：本机须有上级 → 刷新上级地址
  *    频点已由本地检测锁定，本帧不再携带/改写频对；解调成功（CRC 通过）即频点正确。
  *    换频必须走显式控制命令，不能由 ASK_FREQ_PAIR 隐式完成。
- * 5. 不回复：避免总线往复；回复只发生在握手内联通道
+ * 5. LINKED 不回复（避免总线往复）；SCAN_LISTEN 握手分支回 FREQ_PAIR
+ *    （ack 覆盖式暂存，由调用方 try_start 发出）
  *
  * @note 校验通过后由尾部的 app_node_fsm_on_freq_pair_received() 刷新活动方向并落盘
  */
@@ -873,7 +874,8 @@ static frame_handler_ret_t _handle_ask_freq_pair(const proto_frame_t *frame,
                                                   proto_frame_t *p_reply_buf,
                                                   uint8_t *p_reply_count)
 {
-    /* 本帧一律不回复：LINKED 期频点与地址已协商完成，只做一致性确认与地址刷新 */
+    /* LINKED 分支不回复：频点与地址已协商完成，只做一致性确认与地址刷新；
+     * 握手 SCAN_LISTEN 分支在尾部另行暂存 FREQ_PAIR 回复 */
     *p_reply_count = 0;
 
     /* 1. 载荷长度校验：必须为 0（无载荷） */

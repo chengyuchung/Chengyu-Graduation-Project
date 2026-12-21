@@ -51,7 +51,7 @@ extern "C" {
 /* 握手参数（原 app_node_fsm.h 的 PRE_* 宏，随子状态下沉到本模块）                 */
 /* ============================================================================ */
 
-#define LISTEN_QUIET_OBSERVE_MAX_MS   ((BSW_NODE_ADDR_UNDERGROUND * BSW_NODE_REPLY_STEP_MS) + (10U * APP_MSG_FREQ_BIT_PERIOD_MS)) /* 静默观察最大时长（ms）= 最大槽偏移(49×BSW_NODE_REPLY_STEP_MS=300ms) + 10×BIT 余量，当前 16700ms */
+#define LISTEN_QUIET_OBSERVE_MAX_MS   ((BSW_NODE_ADDR_UNDERGROUND * BSW_NODE_REPLY_STEP_MS) + (10U * APP_MSG_FREQ_BIT_PERIOD_MS)) /* 静默观察最大时长（ms）= 最大槽偏移(49×BSW_NODE_REPLY_STEP_MS=14700ms，步长300ms) + 10×BIT 余量，当前 16700ms */
 #define LISTEN_REPLY_1010_MS      (SCAN_1010_WAVE_MS) /* 回应发送时长（ms）= 1010 波形持续时间 = 扫频会话向上取整整秒，当前 4000ms（与扫描方 SCAN_1010_TAIL_MS 同源） */
 
 /**
@@ -80,7 +80,8 @@ extern "C" {
  * @brief NODE_SCAN_LISTEN 子阶段
  * @details 原 pre_linked_phase_t（PRE_QUIET_OBSERVE/SELF_REPLY/WAIT_ACK）
  *          折叠进本模块后新增 SWEEP 阶段（原 SCAN_LISTEN 主逻辑）；
- *          三次握手精简后 WAIT_ACK 由 SEND_FREQ_PAIR 替代（回传频对、发完即 LINKED）
+ *          三次握手精简后 WAIT_ACK 由 SEND_ASK_FREQ_PAIR 替代（回传频对、发完即 LINKED）。
+ *          命名沿用历史：SEND_ASK_FREQ_PAIR 阶段实际发送的是 FREQ_PAIR 回复帧（非 ASK）
  */
 typedef enum {
     LISTEN_PHASE_SELECT_FREQ = 0,           /*!< 监听上级扫频、累积幅度表、决选频对 */

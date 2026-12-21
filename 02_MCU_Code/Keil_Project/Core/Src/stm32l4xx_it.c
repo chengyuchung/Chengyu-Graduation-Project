@@ -28,6 +28,39 @@
 /* ========== Cortex-M4 异常处理（保留原样） ========== */
 void NMI_Handler(void)
 {
+    /* Flash 双比特 ECC 错误（ECCD）硬连线到 NMI，是本工程唯一启用的 NMI 源
+     * （系统时钟用 HSI、未启用 CSS）。原 while(1) 会使设备永久挂死：启动阶段
+     * app_init_all 首次直读 Flash 配置页早于 mcal_iwdg_init，挂死时连看门狗
+     * 复位都尚未就绪。改为按出错地址分类恢复：
+     *  - 配置数据页（Bank2 末页 0x080FF800~0x080FFFFF）：双比特 ECC 不阻断总线，
+     *    该次数据读以垃圾值完成并触发 NMI；清标志后 return 让上层继续，
+     *    magic/合理性/版本校验拒收垃圾并回退默认配置，避免"复位→再读→再 NMI"
+     *    的 boot loop，设备仍正常启动并可经握手/串口重建配置。
+     *  - 其他地址（代码区取指等）：return 会重新取指执行不可信指令或反复 NMI，
+     *    直接系统复位；瞬时错误复位后恢复，持久代码损坏属固件级故障须重刷。 */
+    uint32_t eccr = FLASH->ECCR;
+
+    if ((eccr & FLASH_ECCR_ECCD) != 0U)
+    {
+        /* 出错绝对地址 = Bank 基址 + Bank 内字节偏移 ADDR_ECC[18:0] */
+        uint32_t bank_base = ((eccr & FLASH_ECCR_BK_ECC) != 0U)
+                             ? 0x08080000U : 0x08000000U;
+        uint32_t fail_addr = bank_base + (eccr & FLASH_ECCR_ADDR_ECC);
+
+        /* 写 1 清 ECCD（w1c）；其余位写 0 无副作用（ECCC 同 w1c，ECCIE 本就关闭） */
+        FLASH->ECCR = FLASH_ECCR_ECCD;
+
+        /* 仅配置数据页（非系统 Flash）允许 return 降级，靠上层校验拒收垃圾 */
+        if (((eccr & FLASH_ECCR_SYSF_ECC) == 0U)
+            && (fail_addr >= 0x080FF800U) && (fail_addr <= 0x080FFFFFU))
+        {
+            return;
+        }
+
+        NVIC_SystemReset();
+    }
+
+    /* 其他 NMI 源（本工程未启用）：保留原死循环兜底，运行期由 IWDG 复位 */
     while (1) { }
 }
 

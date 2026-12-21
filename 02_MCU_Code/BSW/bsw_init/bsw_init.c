@@ -31,7 +31,7 @@ void bsw_init_all(void)
     bsw_ds18b20_set_tick_source(HAL_GetTick);
     bsw_bmp280_set_tick_source(HAL_GetTick);
 
-    /* DS18B20 初始化（1-Wire 复位存在性检测；3.3V 常开域供电，不依赖 5V 继电器）
+    /* DS18B20 初始化（1-Wire 复位存在性检测；3.3V 常开域供电）
      * 失败不阻断启动：模块置离线态，app_sensor 按温度无效降级处理 */
     int ds18b20_ret = bsw_ds18b20_init();
     if (ds18b20_ret != DS18B20_OK)
@@ -39,7 +39,7 @@ void bsw_init_all(void)
         bsw_log("[INIT] DS18B20 init failed ret=%d, offline at boot\r\n", ds18b20_ret);
     }
 
-    /* 电源控制模块初始化（管理继电器、功放等所有电源开关）
+    /* 电源控制模块初始化（管理功放等电源开关）
      * 必须在所有需要供电的外设初始化之前调用！
      * 初始化后所有通道默认关闭（安全上电） */
     bsw_power_ctrl_init();
@@ -59,10 +59,7 @@ void bsw_init_all(void)
         bsw_log("[INIT] DAC wave init failed ret=%d, no TX carrier\r\n", (int)dac_wave_ret);
     }
 
-    /* 5V 母线上电（此时外设全部初始化完毕） */
-    bsw_power_ctrl_on(POWER_CH_RELAY);
-
-    /* ADC1 环形缓冲区采集启动（必须在 5V 稳态下开始，避免上电尖峰污染首个分析窗口）
+    /* ADC1 环形缓冲区采集启动（5V 母线由硬件直供常开，继电器已取消，无需等待上电时序）
      * 启动后约一个容量时长（当前 512 点 / 1000Hz = 512ms）环形 buffer 一圈采样满，
      * 之后上层方可信任 snapshot() 返回值。 */
     bsw_adc_ringbuf_ret_t adc_ringbuf_ret = bsw_adc_ringbuf_init();

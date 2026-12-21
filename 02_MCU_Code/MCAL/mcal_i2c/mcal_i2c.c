@@ -7,6 +7,7 @@
  */
 
 #include "mcal_i2c.h"
+#include "mcal_timer.h"   /* mcal_timer_delay_us：总线恢复位 bang 时序 */
 
 extern void Error_Handler(void);
 
@@ -66,6 +67,62 @@ static void _i2c1_init(void)
 }
 
 /* ================================================================ */
+/*                           总线恢复                                 */
+/* ================================================================ */
+
+/**
+ * @brief I2C1 总线恢复（传输失败后调用）
+ * @details 从机可能在被打断的读传输中拉住 SDA 不放，导致后续所有传输超时。
+ *          标准恢复流程：禁外设（PE=0 复位内部状态机）→ SCL/SDA 切 GPIO 开漏
+ *          → 最多 9 个 SCL 时钟把从机残留位移 out → STOP → 重初始化外设。
+ *          仅 Sensor 任务上下文调用（BMP280 是唯一 I2C 设备），无跨任务竞态。
+ *          尽力而为：重初始化失败不致命，后续传输会再次失败并重新触发恢复。
+ */
+static void _i2c1_bus_recover(void)
+{
+    GPIO_InitTypeDef gpio = {0};
+
+    /* 1) 禁外设：PE=0 复位 I2C 内部状态机、清 BUSY，释放总线控制 */
+    __HAL_I2C_DISABLE(&s_hi2c1);
+
+    /* 2) SCL/SDA 切 GPIO 开漏（外部上拉），先释放两线 */
+    gpio.Pin   = GPIO_PIN_8 | GPIO_PIN_9;
+    gpio.Mode  = GPIO_MODE_OUTPUT_OD;
+    gpio.Pull  = GPIO_NOPULL;
+    gpio.Speed = GPIO_SPEED_FREQ_HIGH;
+    HAL_GPIO_Init(GPIOB, &gpio);
+    HAL_GPIO_WritePin(GPIOB, GPIO_PIN_8 | GPIO_PIN_9, GPIO_PIN_SET);
+    mcal_timer_delay_us(5U);
+
+    /* 3) SDA 仍被拉低时：最多 9 个 SCL 时钟让从机移完残留位 */
+    for (uint8_t i = 0U; i < 9U; i++) {
+        if (HAL_GPIO_ReadPin(GPIOB, GPIO_PIN_9) == GPIO_PIN_SET) {
+            break;   /* SDA 已释放 */
+        }
+        HAL_GPIO_WritePin(GPIOB, GPIO_PIN_8, GPIO_PIN_RESET);
+        mcal_timer_delay_us(5U);
+        HAL_GPIO_WritePin(GPIOB, GPIO_PIN_8, GPIO_PIN_SET);
+        mcal_timer_delay_us(5U);
+    }
+
+    /* 4) 产生 STOP：SCL 低时拉低 SDA → SCL 拉高 → SDA 上升沿 = STOP，总线回空闲 */
+    HAL_GPIO_WritePin(GPIOB, GPIO_PIN_8, GPIO_PIN_RESET);
+    HAL_GPIO_WritePin(GPIOB, GPIO_PIN_9, GPIO_PIN_RESET);
+    mcal_timer_delay_us(5U);
+    HAL_GPIO_WritePin(GPIOB, GPIO_PIN_8, GPIO_PIN_SET);
+    mcal_timer_delay_us(5U);
+    HAL_GPIO_WritePin(GPIOB, GPIO_PIN_9, GPIO_PIN_SET);
+    mcal_timer_delay_us(5U);
+
+    /* 5) 重初始化：DeInit 清句柄态，Init 重配时序/滤波器，MspInit 恢复引脚 AF4 */
+    (void)HAL_I2C_DeInit(&s_hi2c1);
+    if (HAL_I2C_Init(&s_hi2c1) == HAL_OK) {
+        (void)HAL_I2CEx_ConfigAnalogFilter(&s_hi2c1, I2C_ANALOGFILTER_ENABLE);
+        (void)HAL_I2CEx_ConfigDigitalFilter(&s_hi2c1, 0);
+    }
+}
+
+/* ================================================================ */
 /*                           公共接口实现                              */
 /* ================================================================ */
 void mcal_i2c_init(uint8_t id)
@@ -86,7 +143,11 @@ int mcal_i2c_write_reg(uint8_t id, uint8_t dev_addr, uint8_t reg, uint8_t data)
     HAL_StatusTypeDef st = HAL_I2C_Mem_Write(hi2c, dev_addr << 1, reg,
                                              I2C_MEMADD_SIZE_8BIT,
                                              &data, 1, MCAL_I2C_XFER_TIMEOUT_MS);
-    return (st == HAL_OK) ? 0 : -1;
+    if (st != HAL_OK) {
+        _i2c1_bus_recover();
+        return -1;
+    }
+    return 0;
 }
 
 uint8_t mcal_i2c_read_reg(uint8_t id, uint8_t dev_addr, uint8_t reg)
@@ -97,8 +158,12 @@ uint8_t mcal_i2c_read_reg(uint8_t id, uint8_t dev_addr, uint8_t reg)
         default: return 0;
     }
     uint8_t val = 0;
-    HAL_I2C_Mem_Read(hi2c, dev_addr << 1, reg, I2C_MEMADD_SIZE_8BIT,
-                     &val, 1, MCAL_I2C_XFER_TIMEOUT_MS);
+    HAL_StatusTypeDef st = HAL_I2C_Mem_Read(hi2c, dev_addr << 1, reg, I2C_MEMADD_SIZE_8BIT,
+                                            &val, 1, MCAL_I2C_XFER_TIMEOUT_MS);
+    if (st != HAL_OK) {
+        _i2c1_bus_recover();
+        return 0;
+    }
     return val;
 }
 
@@ -111,5 +176,9 @@ int mcal_i2c_read_buf(uint8_t id, uint8_t dev_addr, uint8_t reg, uint8_t *buf, u
     }
     HAL_StatusTypeDef st = HAL_I2C_Mem_Read(hi2c, dev_addr << 1, reg, I2C_MEMADD_SIZE_8BIT,
                                             buf, len, MCAL_I2C_XFER_TIMEOUT_MS);
-    return (st == HAL_OK) ? 0 : -1;
+    if (st != HAL_OK) {
+        _i2c1_bus_recover();
+        return -1;
+    }
+    return 0;
 }

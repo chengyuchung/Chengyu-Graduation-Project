@@ -189,7 +189,7 @@ static void _parse_set_id(void)
     if ((s_line_len < 2u)
         || ((s_line_buf[1] != 'd') && (s_line_buf[1] != 'D')))
     {
-        bsw_log("ERR usage: id <0..49>\r\n");
+        bsw_log("ERR usage: id <1..49>\r\n");
         return;
     }
 
@@ -221,7 +221,7 @@ static void _parse_set_id(void)
 
     if (!has_digit || *p != '\0' || val > BSW_NODE_ID_ADDR_MAX)
     {
-        bsw_log("ERR usage: id <0..49>\r\n");
+        bsw_log("ERR usage: id <1..49>\r\n");
         return;
     }
 

@@ -3,9 +3,9 @@
  * @brief   定时器驱动 - MCAL 层
  * @note    STM32L476 定时器统一管理：
  *              TIM1: 输入捕获（BFSK 信号测频）
- *              TIM2: 1ms 周期基础定时器
- *              TIM3: 500ms 周期定时器（LINKED 工作模式心跳/超时管理）
- *              TIM6: 10us 周期定时器，TRGO 触发 ADC1
+ *              TIM2: 1ms 周期基础定时器（预留，未启动）
+ *              TIM3: 预留（当前未启用）
+ *              TIM6: 1ms 周期（1kHz），TRGO 触发 ADC1
  *
  *          本层仅做两件事：
  *              1) 硬件初始化（init）
@@ -39,9 +39,9 @@ typedef enum {
 /**
  * @brief   初始化 TIM1/TIM2/TIM3/TIM6
  *          - TIM1: 输入捕获（BFSK 测频）
- *          - TIM2: 1ms 周期
- *          - TIM3: 500ms 周期（LINKED 工作模式心跳）
- *          - TIM6: 10us 触发 ADC
+ *          - TIM2: 1ms 周期（预留，未启动）
+ *          - TIM3: 预留（当前未启用）
+ *          - TIM6: 1ms（1kHz）触发 ADC
  * @note    必须在 HAL_Init() 之后、调用 ADC 采集之前调用
  */
 void mcal_timer_init(void);

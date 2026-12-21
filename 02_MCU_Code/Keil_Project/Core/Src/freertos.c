@@ -24,7 +24,7 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-#include "bsw_log.h"
+#include "mcal_uart.h"    /* 栈溢出钩子无锁直写（handler 模式禁用含互斥量的 bsw_log） */
 #include "mcal_clock.h"   /* mcal_iwdg_refresh（idle hook 喂狗） */
 /* USER CODE END Includes */
 
@@ -63,11 +63,16 @@ void vApplicationStackOverflowHook(xTaskHandle xTask, signed char *pcTaskName);
 void vApplicationStackOverflowHook(xTaskHandle xTask, signed char *pcTaskName)
 {
     (void)xTask;
-    /* 栈溢出致命：关中断防进一步调度/破坏，轮询串口记录后复位（井下无人值守节点求可恢复）。
-     * 钩子由 vTaskSwitchContext（PendSV，handler 模式）在 MSP 主栈上调用，不在溢出任务栈上，
-     * 故 bsw_log 可安全执行；mcal_uart_write 为轮询发送，关中断后仍能发完再复位。 */
+    /* 栈溢出致命：关中断防进一步调度/破坏，轮询串口直写后复位（井下无人值守节点求可恢复）。
+     * 钩子由 vTaskSwitchContext（PendSV，handler 模式）在 MSP 主栈上调用，不在溢出任务栈上。
+     * 为什么不用 bsw_log：其内含 osMutexWait 阻塞 API，handler 模式调用违反 FreeRTOS 契约；
+     * 且关中断后 tick 冻结、20ms 超时永不到期，互斥量被占用时会在 handler 内死等。
+     * mcal_uart_puts 为纯轮询直写：无锁、无 tick 依赖；若 UART 正忙则发送失败，
+     * 不影响随后立即复位（IWDG 为最终兜底）。 */
     taskDISABLE_INTERRUPTS();
-    bsw_log("FATAL: stack overflow in task '%s'\r\n", (const char *)pcTaskName);
+    mcal_uart_puts(UART_ID_DEBUG, "FATAL: stack overflow in task '");
+    mcal_uart_puts(UART_ID_DEBUG, (const char *)pcTaskName);
+    mcal_uart_puts(UART_ID_DEBUG, "'\r\n");
     NVIC_SystemReset();
 }
 

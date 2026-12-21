@@ -75,7 +75,8 @@ void bsw_freq_storage_unlock(void);
  * @param downlink_f1_dhz  下行频点 1 (0.1Hz 单位)
  * @param upstream_addr   上级节点地址（未学到时传 BSW_NODE_ADDR_UNKNOWN）
  * @param downstream_addr 下级节点地址（未学到时传 BSW_NODE_ADDR_UNKNOWN）
- * @param local_addr      本机地址（1~49；传 BSW_NODE_ID_INVALID 表示不写本机地址）
+ * @param local_addr      本机地址（1~49；按传入值原样写入，无 INVALID 特殊处理——
+ *                        调用方须先读回现有值再传入，避免误清本机地址）
  * @return 0 成功，-1 失败
  *
  * 注意：

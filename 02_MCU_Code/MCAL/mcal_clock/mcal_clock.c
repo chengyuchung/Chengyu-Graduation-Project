@@ -2,7 +2,7 @@
  * @file    mcal_clock.c
  * @brief   系统时钟初始化 - MCAL 层实现
  * @note    从原 main.c 的 SystemClock_Config() / PeriphCommonClock_Config() 移植
- *          HSI 16MHz → PLL (×10, /7) → SYSCLK 80MHz
+ *          HSI 16MHz → PLL (×10, /2) → SYSCLK 80MHz
  *          PLLSAI1 → ADC 时钟源
  */
 
@@ -27,7 +27,8 @@ static void _system_clock_config(void)
         Error_Handler();
     }
 
-    /* 配置 HSI + PLL：HSI 16MHz × 10 / 7 ≈ 80MHz */
+    /* 配置 HSI + PLL：HSI 16MHz × 10 / 2 = 80MHz（PLLM=1, PLLN=10, PLLR=2；
+     * PLLP=7 为 SAI 分频输出，不在 SYSCLK 路径上） */
     RCC_OscInitStruct.OscillatorType      = RCC_OSCILLATORTYPE_HSI;
     RCC_OscInitStruct.HSIState            = RCC_HSI_ON;
     RCC_OscInitStruct.HSICalibrationValue = RCC_HSICALIBRATION_DEFAULT;

@@ -15,7 +15,6 @@ typedef struct {
 } gpio_pin_map_t;
 
 static const gpio_pin_map_t s_gpio_map[] = {
-    [GPIO_PIN_RELAY]         = {Relay_Control_GPIO_Port,      Relay_Control_Pin},      /* PA12 */
     [GPIO_PIN_AMP_EN]        = {0,                            0},                      /* 预留，BFSK 模块定义 */
     [GPIO_PIN_DS18B20]       = {DS18B20_GPIO_Port,            DS18B20_Pin},            /* PA2  */
     [GPIO_PIN_LED_LISTEN]    = {GPIOB,                        GPIO_PIN_5},             /* PB5 LED1：扫频监听态 */
@@ -24,8 +23,8 @@ static const gpio_pin_map_t s_gpio_map[] = {
     [GPIO_PIN_LED_SCAN]      = {GPIOD,                        GPIO_PIN_2},             /* PD2 LED4：扫频模式 */
     [GPIO_PIN_LED_ERROR]     = {GPIOC,                        GPIO_PIN_12},            /* PC12 LED5：故障模式 */
     [GPIO_PIN_AD9833_FSYNC]  = {AD9833_FSYNC_GPIO_Port,       AD9833_FSYNC_Pin},       /* PC4 预留：AD9833 备用方案 */
-    [GPIO_PIN_COMP_EN]       = {GPIOC,                        GPIO_PIN_10},            /* PC10 比较器电路使能（直接硬编码） */
     [GPIO_PIN_PA_POWER]      = {GPIOC,                        GPIO_PIN_8},             /* PC8 功率放大器电源控制 */
+    [GPIO_PIN_AP_ERRO]       = {GPIOC,                        GPIO_PIN_7},             /* PC7 功放故障检测输入（FAULTZ） */
 };
 
 /* ========== 引脚数量 ========== */
@@ -43,27 +42,14 @@ static GPIO_PinState _to_hal_level(uint8_t level)
 
 void mcal_gpio_init(void)
 {
-    /* 本工程无 CubeMX 生成的 MX_GPIO_Init()，所有输出引脚在此手动初始化（默认低，安全上电） */
+    /* 本工程无 CubeMX 生成的 MX_GPIO_Init()，输出引脚在此手动初始化（默认低，安全上电），输入引脚在此配置模式 */
     
     GPIO_InitTypeDef GPIO_InitStruct = {0};
     
-    /* PA12（继电器控制，5V 总线）：推挽输出低，上电默认断开（安全上电） */
+    /* 端口时钟使能：GPIOA（DS18B20/PA2，mcal_ow 动态切换模式）、
+       GPIOC（PC8 功放电源 / PC7 故障检测 / PC12 故障 LED） */
     __HAL_RCC_GPIOA_CLK_ENABLE();
-    GPIO_InitStruct.Pin   = GPIO_PIN_12;
-    GPIO_InitStruct.Mode  = GPIO_MODE_OUTPUT_PP;
-    GPIO_InitStruct.Pull  = GPIO_NOPULL;
-    GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
-    HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
-    HAL_GPIO_WritePin(GPIOA, GPIO_PIN_12, GPIO_PIN_RESET);
-
-    /* PC10（比较器使能）：CubeMX 未配置，需要手动初始化 */
     __HAL_RCC_GPIOC_CLK_ENABLE();
-    GPIO_InitStruct.Pin   = GPIO_PIN_10;
-    GPIO_InitStruct.Mode  = GPIO_MODE_OUTPUT_PP;
-    GPIO_InitStruct.Pull  = GPIO_NOPULL;
-    GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
-    HAL_GPIO_Init(GPIOC, &GPIO_InitStruct);
-    HAL_GPIO_WritePin(GPIOC, GPIO_PIN_10, GPIO_PIN_RESET);
     
     /* PC8（功率放大器电源控制）：CubeMX 未配置，需要手动初始化 */
     GPIO_InitStruct.Pin   = GPIO_PIN_8;
@@ -72,6 +58,13 @@ void mcal_gpio_init(void)
     GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
     HAL_GPIO_Init(GPIOC, &GPIO_InitStruct);
     HAL_GPIO_WritePin(GPIOC, GPIO_PIN_8, GPIO_PIN_RESET);  /* 初始状态：功放断电 */
+
+    /* PC7（AP_ERRO 功放故障检测）：输入。TPA3116D2 FAULTZ 为开漏输出，
+       板载 R25 10kΩ 上拉到 3.3V，无需内部上下拉；高=正常，低=故障 */
+    GPIO_InitStruct.Pin   = GPIO_PIN_7;
+    GPIO_InitStruct.Mode  = GPIO_MODE_INPUT;
+    GPIO_InitStruct.Pull  = GPIO_NOPULL;
+    HAL_GPIO_Init(GPIOC, &GPIO_InitStruct);
     
     /* PC12（LED_ERROR 故障指示灯）：CubeMX 未配置，需要手动初始化 */
     GPIO_InitStruct.Pin   = GPIO_PIN_12;

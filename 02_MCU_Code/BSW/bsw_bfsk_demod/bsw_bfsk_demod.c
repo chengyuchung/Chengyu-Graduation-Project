@@ -34,14 +34,9 @@
 #include "FreeRTOS.h"  /* xTaskGetTickCountFromISR() */
 #include "task.h"      /* FreeRTOS task API */
 #include "mcal_timer.h"
-#include "mcal_gpio.h"  /* 比较器电路使能控制 */
 #include "mcal_dac.h"   /* MCAL_DAC_FREQ_DECI_PER_HZ（0.1Hz 单位换算） */
 #include "mcal_syscfg.h" /* TIM1 捕获计数时钟 / 比特周期 / 步进（扫频范围推导） */
 #include "bsw_log.h"    /* 诊断日志（仅任务上下文调用点使用） */
-
-/* ========== 比较器电路控制宏 ========== */
-#define COMPARATOR_OPEN()   mcal_gpio_write(GPIO_PIN_COMP_EN, GPIO_HIGH)  /* 使能比较器电路 */
-#define COMPARATOR_CLOSE()  mcal_gpio_write(GPIO_PIN_COMP_EN, GPIO_LOW)   /* 关闭比较器电路（节省功耗） */
 
 /* ========== 解调配置参数 ========== */
 #define DEMOD_TIM1_CLK_HZ         (MCAL_SYS_CFG_TIM1_IC_CNT_CLK_HZ)  /* TIM1 计数时钟（mcal_syscfg 推导，当前 200kHz，须与 mcal_timer.c TIM1 PSC 同源） */
@@ -51,6 +46,12 @@
 #define DEMOD_PIPE_COUNT          2U          /* 解调流水线数量（上行/下行各一条） */
 #define DEMOD_BIT_BUF_SIZE        256U        /* bit 缓冲区大小（256 bit = 32 字节）*/
 #define DEMOD_MIN_BIT_DURATION_MS (MCAL_SYS_CFG_BIT_PERIOD_MS * 5U / 8U)  /* bit 最小持续时间（ms）= 62.5% 比特周期，低于此值视为噪声/偏移残留 */
+/* A-1：连续 UNKNOWN 复位阈值。连续相位 DAC 切频在 bit 边界产生单个"混合周期"
+ * （等效频率落 f0/f1 盲区）→ 单周期 UNKNOWN，是合法跳变的物理伪影而非噪声：
+ * 跳过并保持窗口，让下一个纯新频周期经机制 2 正常 push 旧 bit。
+ * 仅当连续 UNKNOWN 达本阈值（持续噪声/错频/停发）才复位流水线，提供明确出口。
+ * 阈值=2：合法跳变最多 1 个混合周期，绝不会误复位；≥2 连续 UNKNOWN 必为异常。 */
+#define DEMOD_UNKNOWN_RESET_STREAK  2U
 #define DEMOD_FREQ_NOT_LOCKED     0U          /* 频率未锁定标志 */
 /* 注：
  * - bit_period = 200ms（mcal_syscfg 推导），使用 125ms 作为门槛（62.5%）
@@ -99,6 +100,7 @@ typedef struct {
     freq_id_t window_current_freq;  /* 当前窗口主导频率（用于切换检测） */
     uint16_t window_stable_count;   /* 当前频率连续稳定的周期数 */
     uint8_t  window_bit_pushed;     /* 当前窗口是否已 push bit（防重复） */
+    uint8_t  unknown_streak;        /* A-1：连续 UNKNOWN 周期计数（命中已知频率或复位时清零） */
 
     /* bit 流缓冲（物理层职责：只输出 bit，不解析帧，每流水线独立） */
     uint8_t  bit_buf[DEMOD_BIT_BUF_SIZE];  /* bit 流缓冲 */
@@ -150,6 +152,7 @@ static void _reset_pipe(demod_pipe_t *pipe, uint32_t now_tick)
     pipe->window_current_freq = FREQ_UNKNOWN;
     pipe->window_stable_count = 0;
     pipe->window_bit_pushed = 0;
+    pipe->unknown_streak = 0u;
 
     /* 清空 bit 游标（数据靠覆盖，不 memset） */
     pipe->bit_count = 0;
@@ -238,10 +241,19 @@ static void _compute_pipe_bounds(demod_pipe_t *pipe)
 static void _process_freq_result(demod_pipe_t *pipe, freq_id_t freq, uint32_t now_tick)
 {
     if (freq == FREQ_UNKNOWN) {
-        /* 无效周期（该频对未命中） → 复位本流水线 */
-        _reset_pipe(pipe, now_tick);
+        /* A-1：单个 UNKNOWN 多为连续相位切频的"混合周期"伪影（落 f0/f1 盲区），
+         * 不是噪声。跳过本周期但保持窗口/在途 bit，让下一个纯新频周期经机制 2
+         * 正常 push 旧 bit；避免复位摧毁合法跳变帧（整帧跳变 bit 全丢）。
+         * 连续 UNKNOWN 达阈值才复位（持续噪声/错频/停发的明确出口）。 */
+        pipe->unknown_streak++;
+        if (pipe->unknown_streak >= DEMOD_UNKNOWN_RESET_STREAK) {
+            _reset_pipe(pipe, now_tick);
+        }
         return;
     }
+
+    /* 命中已知频率（F0/F1）：清连续 UNKNOWN 计数 */
+    pipe->unknown_streak = 0u;
 
     /* ---- 机制 2：频率切换检测（同步触发器） ---- */
     if (pipe->window_current_freq != FREQ_UNKNOWN
@@ -297,7 +309,7 @@ static void _process_freq_result(demod_pipe_t *pipe, freq_id_t freq, uint32_t no
 static void _push_bit(demod_pipe_t *pipe, uint8_t bit)
 {
     /* M2：缓冲区满 → 仅复位本流水线并置 overflow 标志，由上层丢半帧后继续监听。
-     * 不再置全局 DONE_ERR、不停 TIM1、不关比较器——另一通道仍可正常收帧。 */
+     * 不再置全局 DONE_ERR、不停 TIM1——另一通道仍可正常收帧。 */
     if (pipe->bit_count >= DEMOD_BIT_BUF_SIZE) {
         pipe->bit_count = 0;
         pipe->consumed_bits = 0;
@@ -414,9 +426,6 @@ static void _launch(uint32_t now_tick)
     /* 复位边沿状态 + 所有流水线 */
     _reset_all(now_tick);
 
-    /* 使能比较器电路（正弦波→方波转换） */
-    COMPARATOR_OPEN();
-
     /* 启动 TIM1 IC */
     mcal_timer_ic_start(MCAL_TIMER_TIM1);
 
@@ -426,9 +435,6 @@ static void _launch(uint32_t now_tick)
 bsw_bfsk_demod_ret_t bsw_bfsk_demod_stop(void)
 {
     mcal_timer_ic_stop(MCAL_TIMER_TIM1);
-
-    /* 关闭比较器电路（节省功耗） */
-    COMPARATOR_CLOSE();
 
     /* 传递虚拟时间戳（stop 不需要实际时间，只用于重置） */
     _reset_all(0);

@@ -10,7 +10,7 @@
  *
  * 功放时序管理：
  *   ┌─────────────────────────────────────────────────────────────────┐
- *   │ PA_OFF  │ [10ms预热] │ SENDING (N*比特周期) │ [冷却载波] │ PA_OFF  │
+ *   │ PA_OFF  │ [60ms预热] │ SENDING (N*比特周期) │ [冷却载波] │ PA_OFF  │
  *   │         │  PA_ON     │ (逐bit切频率)    │ PA_OFF     │         │
  *   └─────────────────────────────────────────────────────────────────┘
  *        ↑                                          ↑
@@ -21,8 +21,8 @@
  *   IDLE → 调用 send() → WARMUP（开启功放，等待预热）
  *   WARMUP → 预热完成 → SENDING（逐 bit 发送）
  *   SENDING → 所有 bit 完成 → COOLDOWN（等待冷却）
- *   COOLDOWN → 冷却完成 → IDLE（关闭功放）
- *   任何状态 → 调用 stop() → IDLE（立即停止，关闭功放）
+ *   COOLDOWN → 冷却完成 → IDLE（关闭功放、休眠 DAC）
+ *   任何状态 → 调用 stop() → IDLE（立即停止，关闭功放、休眠 DAC）
  *
  * 半双工：本模块不触碰 ADC、不做发前监听。LBT 与"先停解调再发送"的互锁
  *         由应用层（app_msg_send / app_link）编排。
@@ -42,10 +42,11 @@
 
 /**
  * @brief 功放预热时间（ms）
- * @details 从功放使能到可以开始发送的等待时间
- *          需留足时间让功放输出稳定
+ * @details 从功放使能到可以开始发送的等待时间。
+ *          TPA3116D2 手册标称启动时间 15ms，取 4 倍裕量 60ms，
+ *          确保功放输出充分稳定后再开始发送 bit 流。
  */
-#define BSW_BFSK_MOD_PA_WARMUP_MS    (10U)
+#define BSW_BFSK_MOD_PA_WARMUP_MS    (60U)
 
 /**
  * @brief 功放冷却时间（ms）
@@ -215,8 +216,11 @@ static bsw_bfsk_mod_ret_t _enter_warmup(void)
 {
     if (bsw_power_ctrl_on(POWER_CH_PA) != POWER_CTRL_OK)
     {
-        /* 功放控制失败：放弃本次发送，清状态回 IDLE 并如实上报 ERR_HW */
+        /* 功放控制失败：放弃本次发送，清状态回 IDLE 并如实上报 ERR_HW。
+         * A-4：撤销 send() 已做的 DAC 唤醒，避免硬件失败重试期 DAC 空转；
+         * 重试再经 send() 重新唤醒，功能无损。 */
         bsw_log("[MOD] PA on fail, tx abort\r\n");
+        (void)bsw_dac_wave_sleep(true);
         s_ctx.state = BSW_BFSK_MOD_IDLE;
         s_ctx.tx_len = 0u;
         s_ctx.tx_bit_count = 0u;
@@ -269,12 +273,13 @@ void bsw_bfsk_mod_run(uint32_t now_tick)
             /* M1：逐 bit 顺序推进，每个 bit 必须发满 bit_period_ms 才切换下一个。
              * 不再用 target = elapsed/period 直接赋值跳 bit——任务调度延迟时
              * 那样会跳过若干 bit、缩短帧空中时长导致对端解调错位。
-             * 改为起点累加一个周期、索引递增 1：延迟时拉长帧而非丢 bit。 */
+             * 改为推进时起点重锚为实际发送时刻、索引递增 1：任何调度延迟都拉长帧
+             * 而非丢 bit（不跳 bit、也不压缩下一 bit 空中时长）。 */
 
-            /* 调度延迟 ≥2 比特周期时重锚起始时刻：否则起点累加落后 now 超过
-             * 2 个周期，后续 bit 按 run 节拍连发追平（每 bit 空中被压至 ~10ms
-             * 致对端错位）。重锚后当前 bit 延续完整周期，真正"拉长帧"，
-             * 后续 bit 仍按 period 正常推进。 */
+            /* 极端延迟（≥2 比特周期）重锚并暂缓推进：让当前 bit 再延续一个完整
+             * 周期，严重饥饿下进一步拉长帧。注：下方推进起点已重锚为实际发送
+             * 时刻 now，任何延迟都不会压缩下一 bit 空中时长（原防连发追平压缩
+             * 由 =now 推进根本保证）。 */
             if ((now_tick - s_ctx.bit_start_ms) >= (2U * s_ctx.bit_period_ms))
             {
                 s_ctx.bit_start_ms = now_tick;
@@ -285,12 +290,16 @@ void bsw_bfsk_mod_run(uint32_t now_tick)
                 return;  /* 当前 bit 未发满，继续等待 */
             }
 
-            /* 当前 bit 已发满：推进到下一个 bit，起点累加一个周期保持节拍 */
-            s_ctx.bit_start_ms += s_ctx.bit_period_ms;
+            /* 当前 bit 已发满：推进到下一个 bit。起点重锚为本次实际发送时刻 now，
+             * 保证下一 bit 从实际发送起发满整个周期（空中时长恒 ≥period）：
+             * 调度延迟晚点推进时只拉长帧，绝不压缩下一 bit 致接收端 (<125ms) 丢 bit。
+             * 正常节拍下 10ms tick 整除 200ms，推进恰在 elapsed=period 发生，
+             * now == 旧起点+period，与累加等价 → 正常零行为变化。 */
+            s_ctx.bit_start_ms = now_tick;
             s_ctx.current_bit_idx++;
 
             /* 为什么完成后进入 COOLDOWN 而非直接 IDLE：
-             * 1. 硬件要求：频率切换后需稳定 10ms 才能关闭功放
+             * 1. 硬件要求：频率切换后需稳定 60ms（随扫频推导）才能关闭功放
              * 2. 防止残留：防止频率叠加、功放不稳定
              * 3. 硬件保护：功放平稳关闭，延长寿命
              */
@@ -313,7 +322,7 @@ void bsw_bfsk_mod_run(uint32_t now_tick)
              * 立即关闭可能导致：
              * - 频率尖峰
              * - 接收端解调失败
-             * 等待 10ms 确保功放输出稳定后再关
+             * 等待 60ms（随扫频推导）确保功放输出稳定后再关
              */
             uint32_t cooldown_elapsed = now_tick - s_ctx.phase_start_ms;
             if (cooldown_elapsed < BSW_BFSK_MOD_PA_COOLDOWN_MS)
@@ -323,6 +332,10 @@ void bsw_bfsk_mod_run(uint32_t now_tick)
 
             /* 冷却完成，关闭功放，回到空闲状态 */
             bsw_power_ctrl_off(POWER_CH_PA);
+            /* A-4：发完即归还 DAC（与 send() 的唤醒配对）。冷却期内 DAC 保持末位
+             * 频率供接收端凑满末 bit 完整周期，冷却结束方可休眠；否则握手成功
+             * 出口（不经 app_link 业务收尾）会让 DAC/TIM4/DMA 长期空转耗电。 */
+            (void)bsw_dac_wave_sleep(true);
             s_ctx.state = BSW_BFSK_MOD_IDLE;
             s_ctx.current_bit_idx = 0;
             s_ctx.tx_len = 0;
@@ -350,6 +363,10 @@ bsw_bfsk_mod_ret_t bsw_bfsk_mod_stop(void)
      * 3. 安全起见立即断电，不需要正常关闭时序
      */
     bsw_power_ctrl_off(POWER_CH_PA);
+    /* A-4：立即停止同样归还 DAC（send() 唤醒的载波不再需要）。幂等：
+     * 已休眠/未运行时 sine_stop 直接返回 OK。调用方后续如需直接 DAC 输出
+     * （扫频 _start_sweep_session）会自行 sleep(false) 唤醒，顺序安全。 */
+    (void)bsw_dac_wave_sleep(true);
 
     /* 清空所有状态 */
     s_ctx.state = BSW_BFSK_MOD_IDLE;

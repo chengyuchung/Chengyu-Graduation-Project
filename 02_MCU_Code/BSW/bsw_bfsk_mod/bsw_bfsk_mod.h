@@ -19,11 +19,11 @@
  *   5. 每个 bit 持续 bit_period_ms（协议层统一配置）
  *
  * 功放硬件时序：
- *   - 发送前：开启功放 → 等待 10ms 预热 → 开始发送 bit 流
+ *   - 发送前：开启功放 → 等待 60ms 预热 → 开始发送 bit 流
  *   - 发送中：逐 bit 切换频率（每个 bit 一个比特周期，随扫频推导，当前 200ms）
  *   - 发送后：等待冷却载波（随扫频推导，当前 60ms）→ 关闭功放 → 回到空闲
  *   时序图：
- *     PA_OFF → [10ms预热] → SENDING (N×比特周期) → [冷却载波] → PA_OFF
+ *     PA_OFF → [60ms预热] → SENDING (N×比特周期) → [冷却载波] → PA_OFF
  *             PA_ON                              PA_OFF
  *
  * 频率对来源：
@@ -63,7 +63,7 @@ extern "C" {
 typedef enum
 {
     BSW_BFSK_MOD_IDLE        = 0,   /**< 空闲，可以发送（功放已关闭）*/
-    BSW_BFSK_MOD_WARMUP      = 1,   /**< 预热中（功放开启，等待 10ms 功放输出稳定）*/
+    BSW_BFSK_MOD_WARMUP      = 1,   /**< 预热中（功放开启，等待 60ms 功放输出稳定）*/
     BSW_BFSK_MOD_SENDING     = 2,   /**< 正在发送 bit 流（功放开启，逐 bit 切频率，每 bit 一个比特周期）*/
     BSW_BFSK_MOD_COOLDOWN    = 3,   /**< 冷却中（所有 bit 已发完，保持末位载波供接收端解调末 bit，随后关闭功放）*/
 } bsw_bfsk_mod_state_t;

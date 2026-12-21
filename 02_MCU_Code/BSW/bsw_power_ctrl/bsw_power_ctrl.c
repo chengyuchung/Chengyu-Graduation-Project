@@ -1,7 +1,7 @@
 /**
  * @file    bsw_power_ctrl.c
  * @brief   电源控制模块 - BSW 层实现
- * @note    多通道电源开关控制，支持继电器、功放等
+ * @note    多通道电源开关控制，支持功放等
  */
 
 #include "bsw_power_ctrl.h"
@@ -35,13 +35,6 @@ static uint8_t s_inited = 0;
  *  - state: 运行时状态，初始化时设为 0（关闭）
  */
 static power_channel_config_t s_channel_config[POWER_CH_COUNT] = {
-    /* POWER_CH_RELAY: 继电器（5V 母线） */
-    {
-        .gpio_pin     = GPIO_PIN_RELAY,
-        .active_level = POWER_ACTIVE_HIGH,   /* 高电平吸合（NPN 驱动） */
-        .state        = 0,                   /* 初始关闭 */
-    },
-    
     /* POWER_CH_PA: 功率放大器电源 */
     {
         .gpio_pin     = GPIO_PIN_PA_POWER,

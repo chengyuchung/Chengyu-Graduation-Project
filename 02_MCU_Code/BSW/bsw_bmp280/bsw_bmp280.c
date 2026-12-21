@@ -21,6 +21,7 @@
 
 #include "bsw_bmp280.h"
 #include "mcal_i2c.h"
+#include "mcal_timer.h"   /* mcal_timer_delay_ms：软复位后等待 t_startup */
 #include "bsw_log.h"
 #include <stddef.h>
 #include <string.h>
@@ -40,6 +41,7 @@
 #define BMP280_REG_DIG_P9         0x9EU
 #define BMP280_REG_CHIPID         0xD0U
 #define BMP280_REG_RESET          0xE0U
+#define BMP280_RESET_VALUE        0xB6U   /* 软复位魔数（数据手册 §3.3.3） */
 #define BMP280_REG_CONTROL        0xF4U   /* ctrl_meas */
 #define BMP280_REG_CONFIG         0xF5U
 #define BMP280_REG_PRESSUREDATA   0xF7U
@@ -190,21 +192,31 @@ bsw_bmp280_ret_t bsw_bmp280_init(uint8_t i2c_id, uint8_t dev_addr_7bit)
         return BSW_BMP280_ERR_CHIP_ID;
     }
 
-    /* 2) 写 ctrl_meas：温度×1、压力×1、NORMAL 模式 */
-    if (mcal_i2c_write_reg(s_i2c_id, s_dev_addr, BMP280_REG_CONTROL,
-                           BMP280_CTRL_MEAS_VALUE) != 0) {
+    /* 2) 软复位：回到 sleep 态并清除上次运行残留配置（热重启场景）。
+     * 为什么必须先复位：config 寄存器在 normal 模式下的写入可能被芯片忽略
+     * （数据手册 §3.3.2），只有 sleep 态写入才保证生效。 */
+    if (mcal_i2c_write_reg(s_i2c_id, s_dev_addr, BMP280_REG_RESET,
+                           BMP280_RESET_VALUE) != 0) {
         s_state = BSW_BMP280_STATE_ERR;
         return BSW_BMP280_ERR_I2C;
     }
+    mcal_timer_delay_ms(2U);   /* t_startup：复位后 NVM 校准重载完成 */
 
-    /* 3) 写 config：1s 待机、IIR 关闭、SPI3W 关闭 */
+    /* 3) sleep 态写 config：1s 待机、IIR 关闭、SPI3W 关闭（此时写入保证生效） */
     if (mcal_i2c_write_reg(s_i2c_id, s_dev_addr, BMP280_REG_CONFIG,
                            BMP280_CONFIG_VALUE) != 0) {
         s_state = BSW_BMP280_STATE_ERR;
         return BSW_BMP280_ERR_I2C;
     }
 
-    /* 4) 读 24 字节校准参数（连续读 0x88..0x9F） */
+    /* 4) 写 ctrl_meas：温度×1、压力×1、进入 NORMAL 模式（config 已就位） */
+    if (mcal_i2c_write_reg(s_i2c_id, s_dev_addr, BMP280_REG_CONTROL,
+                           BMP280_CTRL_MEAS_VALUE) != 0) {
+        s_state = BSW_BMP280_STATE_ERR;
+        return BSW_BMP280_ERR_I2C;
+    }
+
+    /* 5) 读 24 字节校准参数（连续读 0x88..0x9F） */
     uint8_t calib_buf[24] = {0};
     if (mcal_i2c_read_buf(s_i2c_id, s_dev_addr, BMP280_REG_DIG_T1,
                           calib_buf, sizeof(calib_buf)) != 0) {

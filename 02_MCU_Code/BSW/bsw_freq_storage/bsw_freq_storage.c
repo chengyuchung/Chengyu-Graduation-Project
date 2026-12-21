@@ -190,6 +190,12 @@ static uint8_t _validated_local_addr(uint8_t version, uint8_t addr)
 
 void bsw_freq_storage_init(void)
 {
+    /* 幂等：bsw_init_all 与 app_msg_freq_init 各调一次，已创建则直接返回，
+     * 避免覆盖 s_flash_mutex 泄漏首个互斥量（首次创建失败时允许重试）。 */
+    if (s_flash_mutex != NULL)
+    {
+        return;
+    }
     /* 调度器启动前创建（FreeRTOS 允许）；创建失败仅日志，lock/unlock 退化为空操作 */
     s_flash_mutex = osMutexCreate(NULL);
     if (s_flash_mutex == NULL)

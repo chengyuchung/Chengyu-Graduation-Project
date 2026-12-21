@@ -141,7 +141,8 @@ static void _start_sweep_session(uint32_t now_tick)
     
     /* 功放上电：扫频点经 DAC 输出后必须经功放放大上总线，否则下级检不到扫频信号。
      * 失败仅日志诊断、不改流程：会话超时/小循环重试即诚实出口。
-     * PA 预热 10ms 相对单点 400ms 驻留可忽略，无需额外预热状态。 */
+     * PA 启动瞬态（手册 15ms，预热预算 60ms）相对单点 400ms 驻留可忽略，且功放仅
+     * 在会话起点上电一次，后续频点功放已稳定，无需额外预热状态。 */
     if (bsw_power_ctrl_on(POWER_CH_PA) != POWER_CTRL_OK)
     {
         bsw_log("[SCAN] PA on fail, sweep may not reach peer\r\n");
@@ -473,6 +474,17 @@ static ScanEvent_t _run_send_ask_freq_pair(uint32_t now_tick)
 
     if (tx_done || expired)
     {
+        /* A-5：兜底到期仍未发完（!tx_done 即 expired 且调制器忙或 ASK 仍暂存）：
+         * 先强制停调制器（关 PA 释放总线、回 IDLE 使解调守卫放行）+ 丢弃暂存 ASK
+         * （防陈旧握手帧随后续 LINKED 进场被 app_link_enter 当业务帧误发），
+         * 再开解调。与 app_link._run_mod / app_scan_listen 兜底同范式。
+         * 正常 tx_done 路径调制器已 IDLE 且无暂存，不进此分支、零行为变化。 */
+        if (!tx_done)
+        {
+            (void)bsw_bfsk_mod_stop();
+            app_msg_send_flush();
+            bsw_log("[SCAN] ASK tx done timeout, mod forced stop + pending flushed\r\n");
+        }
         _arm_rx(now_tick, true);
         s_ctx.scan_phase = SCAN_PHASE_WAIT_ASK_FREQ_PAIR;
     }

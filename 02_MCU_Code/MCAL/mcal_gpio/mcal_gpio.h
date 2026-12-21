@@ -1,7 +1,7 @@
 /**
  * @file    mcal_gpio.h
  * @brief   GPIO 驱动 - MCAL 层
- * @note    统一 GPIO 读写接口，供继电器/功放/DS18B20 等使用
+ * @note    统一 GPIO 读写接口，供功放/DS18B20/LED 等使用
  */
 
 #ifndef MCAL_GPIO_H
@@ -14,17 +14,16 @@ extern "C" {
 #include "main.h"
 
 /* ========== 宏定义：引脚编号（按项目实际分配） ========== */
-#define GPIO_PIN_RELAY         0    /* 继电器控制 */
-#define GPIO_PIN_AMP_EN        1    /* 功放使能 */
-#define GPIO_PIN_DS18B20       2    /* DS18B20 单总线数据脚 */
-#define GPIO_PIN_LED_LISTEN    3    /* LED1：扫频监听态指示灯（PB5，常亮） */
-#define GPIO_PIN_LED_RESERVED  4    /* LED2：预留（PB4，原预链接子状态指示已取消，保持熄灭） */
-#define GPIO_PIN_LED_LINK      5    /* LED3：工作态指示灯（PB3，常亮） */
-#define GPIO_PIN_LED_SCAN      6    /* LED4：扫频模式指示灯（PD2，常亮） */
-#define GPIO_PIN_LED_ERROR     7    /* LED5：故障模式指示灯（PC12，常亮） */
-#define GPIO_PIN_AD9833_FSYNC  8    /* PC4 - 预留：AD9833 备用方案片选 */
-#define GPIO_PIN_COMP_EN       9    /* 比较器电路使能（正弦波→方波转换电路） */
-#define GPIO_PIN_PA_POWER      10   /* 功率放大器电源控制（PC8） */
+#define GPIO_PIN_AMP_EN        0    /* 功放使能 */
+#define GPIO_PIN_DS18B20       1    /* DS18B20 单总线数据脚 */
+#define GPIO_PIN_LED_LISTEN    2    /* LED1：扫频监听态指示灯（PB5，常亮） */
+#define GPIO_PIN_LED_RESERVED  3    /* LED2：预留（PB4，原预链接子状态指示已取消，保持熄灭） */
+#define GPIO_PIN_LED_LINK      4    /* LED3：工作态指示灯（PB3，常亮） */
+#define GPIO_PIN_LED_SCAN      5    /* LED4：扫频模式指示灯（PD2，常亮） */
+#define GPIO_PIN_LED_ERROR     6    /* LED5：故障模式指示灯（PC12，常亮） */
+#define GPIO_PIN_AD9833_FSYNC  7    /* PC4 - 预留：AD9833 备用方案片选 */
+#define GPIO_PIN_PA_POWER      8    /* 功率放大器电源控制（PC8） */
+#define GPIO_PIN_AP_ERRO       9    /* 功放故障检测输入（PC7，TPA3116D2 FAULTZ：高=正常/低=故障） */
 
 /* ========== 宏定义：电平 ========== */
 #define GPIO_LOW   0U

@@ -265,11 +265,10 @@ void mcal_timer_base_stop_it(mcal_timer_id_t id)
 }
 
 /* ========== TIM1 输入捕获启停（仅供 BFSK 解调用，FSM 控制） ==========
- * 注意：仅 LINKED 态调用 ic_start，其余 5 个状态必须 ic_stop。
- *   - LINKED:    TIM1 IC 启（BFSK 帧解调：CH1 上升沿 + CH2 下降沿 → 测频）
- *   - SCAN:      TIM1 IC 停（频点由 ADC ringbuf 的 FFT 解出）
- *   - SCAN_LISTEN: TIM1 IC 停（杂散边沿会污染 BSW 解调状态机）
- *   - BOOT/SLEEP/FAULT: TIM1 IC 停 */
+ * LINKED 与握手收帧子阶段（SCAN 的 WAIT_FREQ_PAIR / SCAN_LISTEN 的
+ * WAIT_ASK_FREQ_PAIR）按需 ic_start；纯 ADC 阶段（扫频发送/静默观测/
+ * 1010 回发）保持 ic_stop，避免杂散边沿污染解调状态机。
+ * BOOT/SLEEP/FAULT 态 ic_stop。频点检测走 ADC ringbuf + Goertzel，与 IC 无关。 */
 
 void mcal_timer_ic_start(mcal_timer_id_t id)
 {
