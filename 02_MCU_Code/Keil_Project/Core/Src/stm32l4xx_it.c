@@ -60,28 +60,30 @@ void NMI_Handler(void)
         NVIC_SystemReset();
     }
 
-    /* 其他 NMI 源（本工程未启用）：保留原死循环兜底，运行期由 IWDG 复位 */
-    while (1) { }
+    /* 非预期 NMI 不得依赖尚未启动的 IWDG；不在异常上下文打印或操作外设。 */
+    NVIC_SystemReset();
 }
 
+/* 致命 fault：启动期 IWDG 未起，死循环永久挂死；立即复位重试。
+ * 不在 fault 上下文打印（栈可能已损坏，二次风险）；运行期另有 IWDG 兜底。 */
 void HardFault_Handler(void)
 {
-    while (1) { }
+    NVIC_SystemReset();
 }
 
 void MemManage_Handler(void)
 {
-    while (1) { }
+    NVIC_SystemReset();
 }
 
 void BusFault_Handler(void)
 {
-    while (1) { }
+    NVIC_SystemReset();
 }
 
 void UsageFault_Handler(void)
 {
-    while (1) { }
+    NVIC_SystemReset();
 }
 
 void DebugMon_Handler(void) { }

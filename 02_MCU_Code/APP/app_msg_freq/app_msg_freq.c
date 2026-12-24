@@ -10,6 +10,7 @@
 #include <string.h>
 #include "bsw_freq_storage.h"
 #include "bsw_node_id.h"   /* 邻居地址随频对一起落盘/恢复 */
+#include "bsw_log.h"
 
 /* ============================================================================ */
 /* 频点表 - 由 app_msg_freq.h 宏（START/STEP/COUNT）在 init 时生成               */
@@ -123,6 +124,18 @@ static app_freq_pair_t s_downlink_freq = {
  */
 static app_freq_dir_t s_tx_dir = APP_FREQ_DIR_UPLINK;
 
+#define APP_FREQ_PERSIST_MAX_ATTEMPTS      (3U)
+#define APP_FREQ_PERSIST_RETRY_INTERVAL_MS (1000U)
+#define APP_FREQ_PERSIST_RETRY_WINDOW_MS   (10000U)
+#define APP_FREQ_PERSIST_SKIPPED           (1)
+
+/* 仅 Fsm 任务写入；状态/次数查询用于诊断 RAM_ONLY 降级，不影响链路状态机。 */
+static app_freq_persist_state_t s_persist_state = APP_FREQ_PERSIST_IDLE;
+static uint8_t s_persist_attempts = 0U;
+static int32_t s_persist_last_error = 0;
+static uint32_t s_persist_next_retry_tick = 0U;
+static uint32_t s_persist_retry_deadline = 0U;
+
 /* ============================================================================ */
 /* 生命周期与持久化                                                              */
 /* ============================================================================ */
@@ -191,11 +204,16 @@ void app_msg_freq_init(void)
     }
 
     s_tx_dir = APP_FREQ_DIR_UPLINK;
+    s_persist_state = APP_FREQ_PERSIST_IDLE;
+    s_persist_attempts = 0U;
+    s_persist_last_error = 0;
+    s_persist_next_retry_tick = 0U;
+    s_persist_retry_deadline = 0U;
 }
 
-int32_t app_msg_freq_persist(void)
+static int32_t _persist_once(void)
 {
-    /* 频对与邻居地址一次写入：Flash 按页擦除，分两次写会互相抹掉。
+    /* 频对与邻居地址共用一条 V5 记录：整页擦除后先写 payload，最后独立 commit。
      * 
      * 保存策略（关键概念）：
      * 1. 内存值与 Flash 值应始终一致（都来自握手过程）
@@ -227,7 +245,7 @@ int32_t app_msg_freq_persist(void)
     /* 两侧都不完整：不保存 */
     if (!uplink_complete && !downlink_complete)
     {
-        return 0;  /* 不算错误，只是跳过保存（尚未得到完整配置） */
+        return APP_FREQ_PERSIST_SKIPPED;
     }
     
     /* 至少一侧完整：保存
@@ -262,6 +280,120 @@ int32_t app_msg_freq_persist(void)
                                             persisted_local);
     bsw_freq_storage_unlock();
     return ret;
+}
+
+static int32_t _persist_attempt(uint32_t now_tick)
+{
+    int32_t ret = _persist_once();
+    if (ret == APP_FREQ_PERSIST_SKIPPED)
+    {
+        s_persist_state = APP_FREQ_PERSIST_IDLE;
+        s_persist_attempts = 0U;
+        s_persist_last_error = 0;
+        s_persist_next_retry_tick = 0U;
+        s_persist_retry_deadline = 0U;
+        return 0;
+    }
+
+    ++s_persist_attempts;
+    s_persist_last_error = ret;
+    if (ret == 0)
+    {
+        s_persist_state = APP_FREQ_PERSIST_SAVED;
+        s_persist_next_retry_tick = 0U;
+        s_persist_retry_deadline = 0U;
+        if (s_persist_attempts > 1U)
+        {
+            bsw_log("[FREQ] persist recovered after %u attempts\r\n",
+                    (unsigned)s_persist_attempts);
+        }
+        return 0;
+    }
+
+    if (s_persist_attempts < APP_FREQ_PERSIST_MAX_ATTEMPTS)
+    {
+        s_persist_state = APP_FREQ_PERSIST_RETRY_PENDING;
+        s_persist_next_retry_tick = now_tick + APP_FREQ_PERSIST_RETRY_INTERVAL_MS;
+        if (s_persist_attempts == 1U)
+        {
+            s_persist_retry_deadline = now_tick + APP_FREQ_PERSIST_RETRY_WINDOW_MS;
+            bsw_log("[FREQ] persist failed, RAM only, retry scheduled\r\n");
+        }
+        else
+        {
+            bsw_log("[FREQ] persist retry %u failed\r\n",
+                    (unsigned)s_persist_attempts);
+        }
+    }
+    else
+    {
+        s_persist_state = APP_FREQ_PERSIST_ERROR;
+        s_persist_next_retry_tick = 0U;
+        s_persist_retry_deadline = 0U;
+        bsw_log("[FREQ] persist retry exhausted, RAM only\r\n");
+    }
+    return ret;
+}
+
+int32_t app_msg_freq_persist(uint32_t now_tick)
+{
+    /* 新显式请求开启新的一代；后台 service 直接走 _persist_attempt，不重置次数。 */
+    s_persist_state = APP_FREQ_PERSIST_IDLE;
+    s_persist_attempts = 0U;
+    s_persist_last_error = 0;
+    s_persist_next_retry_tick = 0U;
+    s_persist_retry_deadline = now_tick + APP_FREQ_PERSIST_RETRY_WINDOW_MS;
+    return _persist_attempt(now_tick);
+}
+
+app_freq_persist_state_t app_msg_freq_persist_get_state(void)
+{
+    return s_persist_state;
+}
+
+uint8_t app_msg_freq_persist_get_attempts(void)
+{
+    return s_persist_attempts;
+}
+
+int32_t app_msg_freq_persist_get_last_error(void)
+{
+    return s_persist_last_error;
+}
+
+bool app_msg_freq_persist_retry_due(uint32_t now_tick)
+{
+    return (s_persist_state == APP_FREQ_PERSIST_RETRY_PENDING)
+           && (((int32_t)(now_tick - s_persist_next_retry_tick) >= 0)
+               || ((int32_t)(now_tick - s_persist_retry_deadline) >= 0));
+}
+
+bool app_msg_freq_persist_retry_expired(uint32_t now_tick)
+{
+    return (s_persist_state == APP_FREQ_PERSIST_RETRY_PENDING)
+           && ((int32_t)(now_tick - s_persist_retry_deadline) >= 0);
+}
+
+void app_msg_freq_persist_service(uint32_t now_tick)
+{
+    if (s_persist_state != APP_FREQ_PERSIST_RETRY_PENDING)
+    {
+        return;
+    }
+
+    if (app_msg_freq_persist_retry_expired(now_tick))
+    {
+        s_persist_state = APP_FREQ_PERSIST_ERROR;
+        s_persist_next_retry_tick = 0U;
+        s_persist_retry_deadline = 0U;
+        bsw_log("[FREQ] persist retry window expired, RAM only\r\n");
+        return;
+    }
+
+    if (app_msg_freq_persist_retry_due(now_tick))
+    {
+        (void)_persist_attempt(now_tick);
+    }
 }
 
 /* ============================================================================ */

@@ -31,7 +31,7 @@
  * 1. 启动：app_msg_freq_init();
  * 2. 验证频率：app_msg_freq_is_valid(f_dhz)
  * 3. 读频对：const app_freq_pair_t *p = app_msg_freq_uplink();  // 或 downlink()/tx_pair()
- * 4. 建链成功后落盘：(void)app_msg_freq_set_uplink(f0, f1); app_msg_freq_persist();
+ * 4. 建链成功后落盘：app_msg_freq_set_uplink(f0, f1); app_msg_freq_persist(now_tick);
  * 
  * @dependency bsw_freq_storage.h   (Flash 持久化)
  */
@@ -172,12 +172,36 @@ typedef enum {
  */
 void app_msg_freq_init(void);
 
+typedef enum
+{
+    APP_FREQ_PERSIST_IDLE = 0,       /* 尚未需要保存，或本次无完整配置可写 */
+    APP_FREQ_PERSIST_SAVED,          /* 当前配置已提交并读回验证 */
+    APP_FREQ_PERSIST_RETRY_PENDING,  /* RAM 可用，等待后台有界重试 */
+    APP_FREQ_PERSIST_ERROR           /* 重试耗尽或超时，锁存 RAM_ONLY */
+} app_freq_persist_state_t;
+
 /**
- * @brief 把当前上/下行频对写入 Flash
- * @return 0 = 成功，非 0 = 失败
- * @note    全工程唯一落盘出口；调用时机由业务层决定（建链成功 / 断链作废）
+ * @brief 把当前上/下行频对写入 Flash，并登记本次持久化状态
+ * @param now_tick 当前 Fsm 毫秒节拍
+ * @return 0 = 成功或无需保存，非 0 = 本次失败（已安排有界重试）
+ * @note    全工程唯一落盘出口；失败不阻断 RAM 建链，调用方必须检查返回值。
  */
-int32_t app_msg_freq_persist(void);
+int32_t app_msg_freq_persist(uint32_t now_tick);
+
+/** @brief 当前持久化状态；枚举与次数均为单字/字节原子读，可供诊断任务查询。 */
+app_freq_persist_state_t app_msg_freq_persist_get_state(void);
+uint8_t app_msg_freq_persist_get_attempts(void);
+int32_t app_msg_freq_persist_get_last_error(void);
+
+/** @brief 后台重试是否到期，以及是否已超过总重试窗口。 */
+bool app_msg_freq_persist_retry_due(uint32_t now_tick);
+bool app_msg_freq_persist_retry_expired(uint32_t now_tick);
+
+/**
+ * @brief 在 Fsm 的 LINKED 安全窗口执行至多一次重试，不阻塞等待、不循环擦写
+ * @note 每代配置最多 3 次尝试，间隔 1 秒，总窗口 10 秒；耗尽后保持 RAM_ONLY。
+ */
+void app_msg_freq_persist_service(uint32_t now_tick);
 
 /* ---------- 读接口（零拷贝，适合每 tick 调用） ---------- */
 

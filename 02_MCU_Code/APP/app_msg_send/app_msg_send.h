@@ -4,8 +4,10 @@
  *
  * 职责：
  *   - 管理单帧暂存缓冲（先打包，由调用方显式启动物理发送）
- *   - 握手回复覆盖式暂存通道（ASK_FREQ_PAIR）
+ *   - ASK_FREQ_PAIR 握手帧覆盖式暂存通道（扫频方广播请求和监听方单播回复）
  *   - 链路告警组装（ALARM_LINK_FAIL / ALARM_LINK_RESTORE）
+ *   - 按最终逐跳帧头解析每帧发送方向：DST<本机=UPLINK，DST>本机=DOWNLINK；
+ *     方向随 pending 帧保存，try_start 不依赖其他路径留下的历史方向。
  *   - 中央互锁：try_start() 内先停解调再 mod_send（半双工由构造保证）
  *
  * 无链路层 ACK/NACK/重传：业务帧即发即忘（fire-and-forget）。
@@ -66,27 +68,29 @@ void app_msg_send_init(void);
  * @return MSG_SEND_OK = 已暂存；物理发送由 app_msg_send_try_start() 启动
  *
  * @details
- * - 仅打包进内部暂存缓冲（不触碰调制器）。
+ * - 打包进内部暂存缓冲（不触碰调制器），同时按最终帧头 DST 解析并保存方向。
+ * - 单播 DST<本机选 UPLINK，DST>本机选 DOWNLINK；payload 不参与选频。
  * - 不等 ACK、不重传：帧一旦发出即不再管理。
  *
  * 失败情形：
  * - MSG_SEND_ERR_BUSY：已有暂存帧等待发送
  * - MSG_SEND_ERR_NOT_INIT：模块未初始化
- * - MSG_SEND_ERR_PARAM：p_frame == NULL 或打包失败
+ * - MSG_SEND_ERR_PARAM：空指针、打包失败、本机/SRC/DST 地址非法或非法广播
  *
- * 线程安全：仅主任务调用
+ * 线程安全：仅 Fsm 任务调用
  */
 msg_send_ret_t app_msg_send_frame(const proto_frame_t *p_frame);
 
 /**
- * @brief 握手回复覆盖式暂存通道（不重传；LBT 策略由调用方编排）
- * @param p_frame 待发出的帧（ASK_FREQ_PAIR）
+ * @brief ASK_FREQ_PAIR 握手帧覆盖式暂存通道（不重传，跳过 LBT）
+ * @param p_frame 扫频方广播请求或监听方单播回复
  * @return MSG_SEND_OK = 已暂存，由调用方显式 try_start() 物理发出
  *
  * @details
- * - 覆盖式打包进暂存缓冲（握手帧优先级高于残留业务帧）。
- * - 仅供扫频/握手路径使用（对端正以紧凑超时等待，调用方跳过 LBT
- *   直接 try_start()）；业务帧必须走 app_msg_send_frame()。
+ * - 覆盖式打包进暂存缓冲，字节流、长度和方向一起替换。
+ * - 广播仅允许 ASK_FREQ_PAIR 并选 DOWNLINK；单播回复按 DST 大小选频。
+ * - 任何失败均清旧 pending，调用方不得把旧帧当成新握手帧发出。
+ * - 业务帧必须走 app_msg_send_frame()。
  *
  * 线程安全：仅 Fsm 任务调用
  */
@@ -97,11 +101,11 @@ msg_send_ret_t app_msg_send_ack(const proto_frame_t *p_frame);
  * @return true = 已启动发送（暂存缓冲已清空）；false = 未启动（暂存保留）
  *
  * @details
- * 条件：有暂存帧 && 调制器 IDLE && 频点已锁定。
- * 内部顺序：msg_send_load_freq → app_msg_receive_stop（先停解调）
- *           → bsw_bfsk_mod_send。半双工由构造保证。
- * 失败（调制器忙 / 频点未锁定 / mod 拒绝）时暂存保留，调用方稍后重试。
- * 发前监听（LBT）由 app_link 在调用本函数之前编排；握手路径直接调用。
+ * 条件：有暂存帧 && 调制器 IDLE && pending 方向对应频对已锁定。
+ * 内部顺序：按 pending.tx_dir 覆盖历史方向 → msg_send_load_freq
+ *           → app_msg_receive_stop → bsw_bfsk_mod_send。
+ * 失败（调制器忙 / 频点未锁定 / mod 拒绝）时暂存及其方向保留，稍后重试；
+ * 不会退用另一侧频对。LBT 由 app_link 在调用前编排，握手路径直接调用。
  *
  * 线程安全：仅 Fsm 任务调用
  */

@@ -30,6 +30,11 @@ uint8_t bsw_node_id_get(void)
     return s_node_id;
 }
 
+bool bsw_node_id_is_valid(void)
+{
+    return (s_node_id <= BSW_NODE_ID_ADDR_MAX);
+}
+
 uint32_t bsw_node_id_get_reply_delay_ms(void)
 {
     if (s_node_id == BSW_NODE_ID_INVALID || s_node_id > BSW_NODE_ID_ADDR_MAX) {

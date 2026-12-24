@@ -47,7 +47,7 @@ extern "C" {
 #define SCAN_FREQ_DURATION_MS       (MCAL_SYS_CFG_SWEEP_DWELL_MS)   /*!< 单个频点发送时长（ms）= 扫频驻留 DWELL_BITS×BIT（当前 400ms）；驻留 2 比特使监听侧 400ms 分析窗分辨率 2.5Hz < 10Hz 步进，分辨相邻频点 */
 
 /**
- * @brief 最坏节点时隙（ms）向上取整整秒：49×BSW_NODE_REPLY_STEP_MS=14700 → 15000
+ * @brief 最坏节点时隙（ms）向上取整整秒：49×BSW_NODE_REPLY_STEP_MS=24500 → 25000
  * @note  随扫频范围挂钩（节点数×回应步进），改范围自动跟随。
  */
 #define SCAN_WORST_SLOT_MS  (((BSW_NODE_ADDR_UNDERGROUND * BSW_NODE_REPLY_STEP_MS + 999U) / 1000U) * 1000U)
@@ -56,9 +56,9 @@ extern "C" {
  * @brief 小循环总控超时（ms）：WAIT_1010 阶段等下级 1010 信标的窗口
  * @note  6 项最坏值之和，逐项向上取整整秒（全部随扫频范围挂钩）：
  *        ① 扫频时差 ceil(会话)=SCAN_1010_WAVE_MS  ② 最坏时隙 SCAN_WORST_SLOT_MS
- *        ③ 1010 波形持续 SCAN_1010_WAVE_MS        ④ 等 1010 发完 SCAN_1010_TAIL_MS
+ *        ③ 1010 波形持续 SCAN_1010_WAVE_MS        ④ 等 1010 及冷却结束 SCAN_1010_TAIL_MS
  *        ⑤ 我方回复帧 SCAN_HANDSHAKE_FRAME_MS     ⑥ 对方回复帧 SCAN_HANDSHAKE_FRAME_MS
- *        （当前 4000 + 15000 + 4000 + 4000 + 13000 + 13000 = 53000ms）。
+ *        （当前 4000 + 25000 + 4000 + 4060 + 13000 + 13000 = 63060ms）。
  *        ①扫频时差向上取整恰等于 SCAN_1010_WAVE_MS（其定义即 ceil(SWEEP_SESSION)）。
  *        本计时器只在 WAIT_1010 阶段生效：1010 一旦检测到即转入握手段，
  *        握手用自己的预算（见 SCAN_HANDSHAKE_TOTAL_TIMEOUT_MS），不受本窗口
@@ -75,7 +75,7 @@ extern "C" {
  * @brief 握手预算（ms）：检测到 1010 后握手段的独立总计时（两个时间锚点之一）
  * @note  1010 检测到即重新起算（相当于减去了前面的会话差值 + 槽等待 + 1010 波形），
  *        与监听方 LISTEN_HANDSHAKE_TOTAL_TIMEOUT_MS 对称同值
- *        （TAIL + 2×帧时长 = 4000 + 13000 + 13000 = 30000ms）。
+ *        （TAIL + 2×帧时长 = 4060 + 13000 + 13000 = 30060ms）。
  *        本预算覆盖握手剩余三段：等 1010 收尾(SCAN_1010_TAIL_MS) + 发 ASK(SCAN_HANDSHAKE_FRAME_MS)
  *        + 收 FREQ_PAIR(SCAN_HANDSHAKE_FRAME_MS，见 SCAN_WAITE_ASK_FREQ_PAIR_TIMEOUT_MS)。
  *        实现上由三段截止时刻分担（收尾/发完/收包），本宏是文档化的总预算。
@@ -93,19 +93,20 @@ extern "C" {
  *        向上取整到整秒（非四舍五入）：当前会话 3800ms → 4000ms。
  *        会话时长 = (COUNT×DWELL_BITS+1)×BIT 全部源自 mcal_syscfg.h，
  *        故改扫频范围时本值自动跟随，无需回头手工改时序。
- *        收发两侧共用本值：监听方发 1010 时长 LISTEN_REPLY_1010_MS、
- *        扫描方等 1010 发完 SCAN_1010_TAIL_MS 均取它，保证两侧一致。
+ *        收发两侧共用本值：监听方有效 1010 时长 LISTEN_REPLY_1010_MS 取它；
+ *        扫描方等待尾窗 SCAN_1010_TAIL_MS 在此基础上另加对端 PA 冷却时间。
  */
 #define SCAN_1010_WAVE_MS           (((SWEEP_SESSION_TIMEOUT_MS + 999U) / 1000U) * 1000U)
 
 /**
- * @brief 检测到 1010 后等待对端把本轮波形发完的时长（ms）= 1010 波形持续时间
+ * @brief 检测到 1010 后等待对端波形及末载波冷却结束的时长（ms）
  * @note  立即回 ASK_FREQ_PAIR 会与对端剩余的 1010 在空中相撞（半双工，
  *        对方此时还没切到接收）故必须延后发送。确认 1010 可能落在对端
- *        回发波形的任意位置，因此按对端整个回发时长（SCAN_1010_WAVE_MS）取值，
- *        宁可发晚（对方有握手总控预算）也不能发早。
+ *        回发波形的任意位置，因此覆盖完整 SCAN_1010_WAVE_MS；对端随后还会
+ *        保持最后载波 MCAL_SYS_CFG_PA_COOLDOWN_MS 才开接收，尾窗须同时覆盖
+ *        这两段（当前 4000 + 60 = 4060ms），宁可发晚也不能发早。
  */
-#define SCAN_1010_TAIL_MS           (SCAN_1010_WAVE_MS)
+#define SCAN_1010_TAIL_MS           (SCAN_1010_WAVE_MS + MCAL_SYS_CFG_PA_COOLDOWN_MS)
 
 /**
  * @brief 握手帧（ASK_FREQ_PAIR）线缆时长（ms）= 最坏线缆位数 × 比特周期，向上取整整秒
@@ -140,9 +141,14 @@ extern "C" {
 /**
  * @brief 扫频会话总时长（ms）= (COUNT×DWELL_BITS+1) × 比特周期（当前 (9×2+1)×200 = 3800ms）
  * @note  收发两侧必须一致：监听侧 app_scan_listen.c 直接引用本宏（已无私有副本）。
- *        COUNT 个频点各驻留 SWEEP_DWELL_MS（DWELL_BITS×BIT），再留 1 个比特周期余量供接收方处理幅度表。
+ *        COUNT 个频点各驻留 SWEEP_DWELL_MS（DWELL_BITS×BIT），末频点后保留 1 个
+ *        比特周期尾窗供接收方处理幅度表并覆盖 PA 冷却；下方编译期断言保证尾窗不短于冷却时间。
  */
 #define SWEEP_SESSION_TIMEOUT_MS    ((APP_MSG_FREQ_COUNT * MCAL_SYS_CFG_SWEEP_DWELL_BITS + 1U) * APP_MSG_FREQ_BIT_PERIOD_MS)
+
+#if ((SWEEP_SESSION_TIMEOUT_MS - (APP_MSG_FREQ_COUNT * SCAN_FREQ_DURATION_MS)) < MCAL_SYS_CFG_PA_COOLDOWN_MS)
+#error "APP_SCAN: sweep tail must cover PA cooldown"
+#endif
 
 /* 1010 回应检测参数（原 app_node_fsm.h 的 REPLY_* 宏，仅本模块使用） */
 #define REPLY_1010_MIN_TOGGLE_COUNT (6U)   /*!< 1010 最少切换次数（确认 f0/f1 交替） */
@@ -194,8 +200,8 @@ void app_scan_init(void);
  *  1. 复位重试预算：小循环计数清零，本会话重新获得完整的
  *     SCAN_MAX_SMALL_LOOPS 次小循环（不自动重扫，无大循环）
  *  2. 禁用 ADC、停止输入捕获（发送模式不需要接收）
- *  3. 以 now_tick 作为本轮扫频会话起点
- *  4. 唤醒 DAC 并发送第一个频点
+ *  3. 开启 PA 并预热，以首个频点实际输出时刻作为有效扫频会话起点
+ *  4. DAC 保持休眠并装载第一个频点，预热结束后再选择并唤醒输出
  *  5. LED 显示扫频状态
  */
 void app_scan_enter(uint32_t now_tick);
@@ -212,8 +218,8 @@ void app_scan_stop(void);
  * @return SCAN_EVENT_LINKED / SCAN_EVENT_GIVEUP / SCAN_EVENT_NONE
  *
  * @details
- *  SCAN_PHASE_SWEEP          ：按 SCAN_FREQ_DURATION_MS 逐点切换频率；COUNT 个频点发完后
- *                              DAC 进入睡眠，但仍等满会话时长让接收方处理幅度表；
+ *  SCAN_PHASE_SWEEP          ：PA 预热后按 SCAN_FREQ_DURATION_MS 逐点切换频率；COUNT 个频点发完后
+ *                              DAC 进入睡眠，但仍等满会话尾窗让接收方处理幅度表并覆盖 PA 冷却；
  *                              会话到期后模块内部自动转入 SCAN_PHASE_WAIT_1010。
  *  SCAN_PHASE_WAIT_1010     ：小循环窗口内无 1010 → 小循环失败计数：
  *                              未用尽重开窗口继续等，用尽 → GIVEUP（不自动重扫）。

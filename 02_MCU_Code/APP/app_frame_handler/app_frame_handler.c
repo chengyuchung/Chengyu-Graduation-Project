@@ -13,13 +13,13 @@
  * 当前实现状态：
  *   - _handle_query_frame()    QUERY 类型查询处理（函数表，4 项）
  *     - PROTO_QUERY_TEMP_PRESS 温压查询（已完成）
- *     - PROTO_QUERY_BATTERY    电池查询（预留，采集未接线暂不回复）
+ *     - PROTO_QUERY_BATTERY    电池查询（已完成：INA226 采集 + 快照门禁）
  *     - PROTO_QUERY_FREQ       通信频点查询（已完成）
  *     - PROTO_QUERY_HEARTBEAT  心跳巡检（已完成：目标节点回 RESPOND_HEARTBEAT）
  *     - 原 PROTO_QUERY_FAULT 故障查询已废弃（帧 ID 0x2 不得复用）
  *
  *   - _handle_control_frame()  CONTROL 类型控制帧（函数表，1 项）
- *     - PROTO_CONTROL_SCAN             命令本机进入扫频（已完成，中心化扫频唯一入口）
+ *     - PROTO_CONTROL_SCAN             无线远程命令目标本机进入扫频（串口另有本机入口）
  *     - 原 SET_SLEEP_DUR/SLEEP/WAKE/SET_TEMP_THRESH/SET_PRESS_THRESH 已废弃
  *       （帧 ID 0x0~0x4 不得复用）
  *
@@ -410,8 +410,13 @@ frame_handler_ret_t app_frame_handler_dispatch(const proto_frame_t *frame,
 
                     if (frame->type_info.msg_num == PROTO_ALARM_LINK_FAIL)
                     {
-                        app_link_fault_cache_set(f_node, f_down);
-                        app_link_peek_resume();  /* 下行扫频结果帧经过：恢复 ADC 偷看 */
+                        /* UNKNOWN 表示扫描方未发现新下级：结果仍恢复偷看，但不能把
+                         * [node,0xFF] 学成普通节点故障缓存，否则后续真实 RESTORE 无法匹配。 */
+                        if (f_down != BSW_NODE_ADDR_UNKNOWN)
+                        {
+                            app_link_fault_cache_set(f_node, f_down);
+                        }
+                        app_link_peek_resume();
                     }
                     else if (frame->type_info.msg_num == PROTO_ALARM_LINK_RESTORE)
                     {
@@ -470,10 +475,8 @@ frame_handler_ret_t app_frame_handler_dispatch(const proto_frame_t *frame,
 
     if (role == NODE_ROLE_SURFACE)
     {
-        /* 井上端点只消费上行回包/告警，不生成业务回包（井上主动发起查询）：
-         * - RESPOND = 查询回复，ALARM = 告警 → 回显串口（fire-and-forget，不回 ACK）
-         * - QUERY / CONTROL = 命令帧，井上不应收到请求 → 拒绝
-         * - ASK（频对握手）落到下方正常分发 */
+        /* 井上端点消费上行回包/告警；目标是本机的 CONTROL_SCAN 也允许落到
+         * 业务分发，使无线与串口本机扫频入口行为一致。其他 QUERY/CONTROL 拒绝。 */
         if ((frame->type_info.type == PROTO_TYPE_RESPOND)
             || (frame->type_info.type == PROTO_TYPE_ALARM))
         {
@@ -482,11 +485,12 @@ frame_handler_ret_t app_frame_handler_dispatch(const proto_frame_t *frame,
         }
 
         if ((frame->type_info.type == PROTO_TYPE_QUERY)
-            || (frame->type_info.type == PROTO_TYPE_CONTROL))
+            || ((frame->type_info.type == PROTO_TYPE_CONTROL)
+                && (frame->type_info.msg_num != PROTO_CONTROL_SCAN)))
         {
             return FRAME_HANDLER_ERR_ROLE_MISMATCH;
         }
-        /* ASK 帧继续走下方正常分发 */
+        /* CONTROL_SCAN 与 ASK 帧继续走下方正常分发 */
     }
     else if (role == NODE_ROLE_UNDERGROUND)
     {
@@ -640,30 +644,50 @@ static frame_handler_ret_t _handle_query_temp_press(const proto_frame_t *frame,
 }
 
 /**
- * @brief 处理电池查询（预留接口，电池采集未接线暂不回复）
+ * @brief 处理电池查询（INA226 采集，快照门禁）
  * @param frame 查询帧
  * @param p_reply_buf 回复帧缓冲区
  * @param p_reply_count 输出：回复帧数量
  * @return 处理结果
  *
  * @details
- * 电池电压采集通道与放电曲线尚未标定，本函数暂不回复任何帧
- * （fire-and-forget，井上由查询超时兜底），避免上报虚假电量误导上位机。
- * 硬件就绪后在此替换为真实采集链路：
- *   1. 读 VBAT 电压
- *   2. 按电压-放电曲线换算成百分比 batt_pct（0 ~ 100）
- *   3. 组装单字节 [batt_pct(1)] 数据帧（见 proto_battery_payload_t）
+ * 处理流程（与温压查询同模式）：
+ * 1. 读取传感器快照（app_sensor 周期采集 INA226，V→pct 线性换算已在采集侧完成）
+ * 2. 检查 batt_valid：无效时不回复任何帧（fire-and-forget，井上由查询超时兜底），
+ *    避免上报虚假电量误导上位机
+ * 3. 组装 RESPOND_BATTERY 数据帧 [source(1)][batt_pct(1)]（无 ACK）
  */
 static frame_handler_ret_t _handle_query_battery(const proto_frame_t *frame,
                                                  proto_frame_t *p_reply_buf,
                                                  uint8_t *p_reply_count)
 {
-    (void)frame;
-    (void)p_reply_buf;
+    /* 读取传感器数据 */
+    app_sensor_data_t sensor_data;
+    if (app_sensor_get_data(&sensor_data) != 0)
+    {
+        return FRAME_HANDLER_ERR_PARAM;
+    }
 
-    bsw_log("[FRAME_HANDLER] WARN battery query: source not wired, no reply\r\n");
+    /* 电池数据无效：不回复任何帧（无 NACK），井上由查询超时兜底感知 */
+    if (!sensor_data.batt_valid)
+    {
+        bsw_log("[FRAME_HANDLER] WARN battery query: INA226 invalid, no reply\r\n");
+        *p_reply_count = 0;
+        return FRAME_HANDLER_OK;
+    }
 
-    *p_reply_count = 0;
+    /* 电池数据帧（RESPOND 类型，payload 首字节=真实来源）*/
+    proto_frame_t *p_data_frame = &p_reply_buf[0];
+    p_data_frame->addr.dst = frame->addr.src;  /* 回复给查询方（下一跳）*/
+    p_data_frame->addr.src = bsw_node_id_get();
+    p_data_frame->type_info.type = PROTO_TYPE_RESPOND;
+    p_data_frame->type_info.msg_num = PROTO_RESPOND_BATTERY;
+    p_data_frame->payload_len = PROTO_RESPOND_BATTERY_PAYLOAD_SIZE;  /* 2 */
+
+    p_data_frame->payload[0] = bsw_node_id_get();   /* 真实来源节点 */
+    p_data_frame->payload[1] = sensor_data.batt_pct;
+
+    *p_reply_count = 1;  /* 仅数据帧 */
     return FRAME_HANDLER_OK;
 }
 
@@ -781,12 +805,12 @@ static frame_handler_ret_t _handle_control_frame(const proto_frame_t *frame,
  * @return 处理结果
  *
  * @details
- * 节点禁止自发进入 NODE_SCAN，唯一入口是上级/终端下发本帧。
- * 流程（fire-and-forget，不回 ACK）：
- * 1. 调用 app_node_fsm_on_scan_order() 注入扫频事件，方向按本机拓扑自选：
- *    - 有下行邻居（中继）：direction=1 → NODE_SCAN（主动扫下级）
- *    - 无下行但有上行（井下底节）：direction=0 → NODE_SCAN_LISTEN（等上级扫频）
- *    - 两者都无（未建链/井上）：忽略
+ * 节点禁止自发周期重扫；无线 CONTROL_SCAN 与串口本机请求均可触发扫频。
+ * 本函数是无线帧入口，流程（fire-and-forget，不回 ACK）：
+ * 1. 调用 app_node_fsm_on_scan_order() 注入扫频事件，方向按本机拓扑角色选择：
+ *    - 非底节（井上/中继）：direction=1 → NODE_SCAN，主动扫未知下级；
+ *      此处只判断本机是否具备下行方向，不读取、也不要求已学习的下级地址；
+ *    - 底节：direction=0 → NODE_SCAN_LISTEN，等待上级扫频。
  */
 static frame_handler_ret_t _handle_control_scan(const proto_frame_t *frame,
                                                 proto_frame_t *p_reply_buf,
@@ -1011,8 +1035,12 @@ static frame_handler_ret_t _handle_ask_freq_pair(const proto_frame_t *frame,
          * 下行频点由 WAIT_REPLY 阶段 ADC 检测到、地址由本帧学到，此时下行完整。
          * 三次握手精简：不再回 ACK，落盘并通告 app_scan 置建链完成标志，
          * 由 app_scan 上报 SCAN_EVENT_LINKED 完成转移。 */
-        (void)app_msg_freq_persist();
+        if (app_msg_freq_persist(s_now_tick) != 0)
+        {
+            bsw_log("[FRAME] FREQ_PAIR config is RAM only\r\n");
+        }
 
+        /* Flash 失败只进入 RAM_ONLY 降级，不得造成两侧建链状态分裂。 */
         app_scan_on_freq_pair_accepted(s_now_tick);
     }
 

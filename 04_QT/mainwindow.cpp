@@ -1476,8 +1476,8 @@ void MainWindow::onLineReceived(const QString &line)
 
 void MainWindow::settlePending(const QueryResult &res)
 {
-    if (res.type == QueryResult::Type::LinkFail) {
-        // 链路已断：在途心跳凭据不可能再被结算，直接清除，避免白等超时
+    if (res.type == QueryResult::Type::LinkFail && res.linkNodeB != 0xFF) {
+        // 真实相邻节点断链才中止心跳；0xFF 只是扫频未发现新下级，不清除在途凭据。
         for (int i = m_pending.size() - 1; i >= 0; --i) {
             if (m_pending[i].expectType == QueryResult::Type::Heartbeat) {
                 appendLog(QStringLiteral("[WARN] 心跳排查中止：节点 %1 与节点 %2 之间断链")
@@ -1642,6 +1642,14 @@ void MainWindow::handleResult(const QueryResult &res)
         break;
 
     case QueryResult::Type::LinkFail:
+        if (res.linkNodeB == 0xFF) {
+            // 扫描执行者与上游仍正常连接；0xFF 仅表示未发现新下级，不是节点地址。
+            appendLog(QStringLiteral("[WARN] 节点 %1 扫频未发现或未能建立新下级")
+                          .arg(res.linkNodeA));
+            statusBar()->showMessage(QStringLiteral("节点 %1 扫频未发现或未能建立新下级")
+                                         .arg(res.linkNodeA), 10000);
+            break;
+        }
         // 断点归因精确到相邻两节点：两侧均置故障
         updateNodeBySrc(res.linkNodeA, QStringLiteral("断链(向节点%1)").arg(res.linkNodeB), 2);
         updateNodeBySrc(res.linkNodeB, QStringLiteral("断链(向节点%1)").arg(res.linkNodeA), 2);

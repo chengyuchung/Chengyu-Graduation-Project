@@ -12,6 +12,7 @@
 
 #include "bsw_ds18b20.h"
 #include "bsw_bmp280.h"
+#include "bsw_ina226.h"
 #include "bsw_power_ctrl.h"
 #include "bsw_dac_wave.h"
 #include "bsw_adc_ringbuf.h"
@@ -30,6 +31,7 @@ void bsw_init_all(void)
     /* BSW 传感器驱动需要时间戳 → 注入 HAL_GetTick 入口（CubeMX 约定） */
     bsw_ds18b20_set_tick_source(HAL_GetTick);
     bsw_bmp280_set_tick_source(HAL_GetTick);
+    bsw_ina226_set_tick_source(HAL_GetTick);
 
     /* DS18B20 初始化（1-Wire 复位存在性检测；3.3V 常开域供电）
      * 失败不阻断启动：模块置离线态，app_sensor 按温度无效降级处理 */
@@ -49,6 +51,15 @@ void bsw_init_all(void)
     if (bmp280_ret != BSW_BMP280_OK)
     {
         bsw_log("[INIT] BMP280 init failed ret=%d, offline at boot\r\n", (int)bmp280_ret);
+    }
+
+    /* INA226 初始化（地址 0x40，A0=A1=GND；VS=3.3V 常开域，VBUS=电池常接，
+     * 与 BMP280 同 I2C1 总线同供电域，不依赖继电器）
+     * 失败不阻断启动：模块置离线态，app_sensor 按电池无效降级处理 */
+    bsw_ina226_ret_t ina226_ret = bsw_ina226_init(I2C_ID_1, BSW_INA226_I2C_ADDR_0x40);
+    if (ina226_ret != BSW_INA226_OK)
+    {
+        bsw_log("[INIT] INA226 init failed ret=%d, offline at boot\r\n", (int)ina226_ret);
     }
 
     /* DAC 波形发生器初始化（STM32L476 内置 DAC1_CH1/PA4，替代外置 AD9833）

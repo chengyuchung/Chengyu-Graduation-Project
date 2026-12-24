@@ -17,8 +17,8 @@
  *   - s_buf 必须 32 位对齐（STM32L4 DMA source/dest 硬要求），用 aligned(4)。
  *   - s_write_idx 是 volatile，但不互斥：写者唯一（DMA 中断），
  *     读者关中断独享拷贝临界区。
- *   - s_data_ready 在首次 cplt_cb 时置 1，表示 buffer 内至少有过一次
- *     完整 CAPACITY 点有效数据（本版本暂未对 reader 暴露，仅用于未来扩展）。
+ *   - s_data_ready 在首次 cplt_cb 时置 1，表示完整 CAPACITY 点均已覆盖真实数据；
+ *     首轮未满时 snapshot_n() 结合 DMA CNDTR 判断当前真实采样数是否覆盖请求窗口。
  *
  * @dependency   mcal_adc, bsw_log
  */
@@ -61,7 +61,7 @@ static uint16_t s_buf[BSW_ADC_RINGBUF_CAPACITY] __attribute__((aligned(4)));
  */
 static volatile uint16_t s_write_idx = 0;
 
-/** 首次全传输完成标志（为后续上层"数据是否可信"判断保留）。 */
+/** 首次全传输完成标志：整圈后所有位置均已覆盖真实采样，可读任意历史窗口。 */
 static volatile uint8_t  s_data_ready = 0;
 
 /** 模块初始化标志。 */
@@ -222,6 +222,22 @@ bsw_adc_ringbuf_ret_t bsw_adc_ringbuf_snapshot_n(uint16_t *out, uint16_t len)
      * STM32L4 @ 80 MHz memcpy 实测 < 5 μs，对采样节奏（当前 1000 Hz）无感。 */
     uint32_t primask = __get_PRIMASK();
     __disable_irq();
+
+    /* 运行状态与首轮采满判定必须和写位置读取处于同一临界区。
+     * 首次整圈前用 DMA CNDTR 得到本轮真实已写点数；不足 len 时拒绝返回，
+     * 防止 enable() 清零区与真实 DC 偏置拼接成阶跃，产生伪 Goertzel 频点。 */
+    if (!s_running) {
+        __set_PRIMASK(primask);
+        return BSW_ADC_RINGBUF_ERR_STATE;
+    }
+    if (!s_data_ready) {
+        const uint32_t remaining = __HAL_DMA_GET_COUNTER(mcal_dma_get_handle_adc1());
+        const uint32_t written = (uint32_t)BSW_ADC_RINGBUF_CAPACITY - remaining;
+        if (written < (uint32_t)len) {
+            __set_PRIMASK(primask);
+            return BSW_ADC_RINGBUF_ERR_NOT_READY;
+        }
+    }
 
     /* write_idx 指向"下一个待写"位置 → 最新一点是 write_idx - 1
      * 起点（最旧一点）= write_idx - len */

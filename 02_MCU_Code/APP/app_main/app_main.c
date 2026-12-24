@@ -85,13 +85,13 @@ void app_main_init(void)
     /* ============ BSW 日志首发（验证 MCAL UART → BSW log 链路） ============ */
     bsw_log("[MAIN] UnderGround node boot OK (RTOS online)\r\n");
 
+    /* 看门狗在全部慢初始化（BMP280 I2C / DS18B20）完成后、任务创建前启动：
+     * 杜绝启动期误复位，同时覆盖任务创建期 configASSERT 死循环（IWDG ~2s 被动复位）。
+     * 启动→idle 首喂间隔 ms 级 ≪ 2s。随后 main 调 osKernelStart。 */
+    mcal_iwdg_init();
+
     /* ============ 创建所有 FreeRTOS 任务（任务管理由 app_task 模块负责） ============ */
     app_task_create_all();
-
-    /* 所有 MCAL/BSW/APP 初始化与任务创建已完成，最后启动看门狗：
-     * 慢初始化（BMP280 I2C / DS18B20）均在开狗前结束，杜绝启动期误复位。
-     * 随后 main 调 osKernelStart → idle 运行 → idle hook 首喂（间隔 ms 级 << 2s）。 */
-    mcal_iwdg_init();
 
     /* 注意：osKernelStart() 由 main.c 调用 */
 }

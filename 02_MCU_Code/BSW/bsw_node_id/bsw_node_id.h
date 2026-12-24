@@ -11,7 +11,7 @@
  *   0x7F         广播地址（用于握手阶段，目的地址未知时）
  *
  * 应答槽时序（用户描述协议）：
- *   槽间距 = 3 × 能量窗（mcal_syscfg 推导，当前 300 ms）
+ *   槽间距 = 5 × 能量窗（mcal_syscfg 推导，当前 500 ms）
  *   本节点槽起点 = my_id × 槽间距
  *
  * 本机地址：默认取 LOCAL_ADDRESS，上电时优先从 Flash 恢复（串口 id 命令设置）。
@@ -51,15 +51,19 @@ extern "C" {
 
 /* ========== 应答槽时序常量 ========== */
 
-/** 槽间距（ms）= 3×能量窗（当前 300ms）：本节点槽起点 = my_id × BSW_NODE_REPLY_STEP_MS
- *  与比特周期解耦。分解：填窗(1×能量窗 100ms) + 2 次确认(2×能量窗 200ms) = 300ms，
- *  即槽间距须覆盖"他节点开始发射 → 本节点确认退让"的完整检测延迟（见改造方案 §3）。 */
-#define BSW_NODE_REPLY_STEP_MS   (3U * MCAL_SYS_CFG_ENERGY_WINDOW_MS)
+/** 槽间距（ms）= 5×能量窗（当前 500ms）：本节点槽起点 = my_id × BSW_NODE_REPLY_STEP_MS
+ *  与比特周期解耦。原 3×（300ms）恰等于最坏退让检测延迟（填窗100+确认200），
+ *  零余量：各节点锚点（本地首次命中+会话时长）存在检测相位差，相邻槽位即相撞。
+ *  5× 留出 200ms 相位余量（覆盖检测节拍门控 200ms 相位差），配合槽点发前监听兜底。 */
+#define BSW_NODE_REPLY_STEP_MS   (5U * MCAL_SYS_CFG_ENERGY_WINDOW_MS)
 
 /* ========== API ========== */
 
 void bsw_node_id_init(uint8_t hard_id);
 uint8_t bsw_node_id_get(void);
+
+/** @brief 本机地址是否为合法单播 0..49；非法/未初始化时禁止任何握手回应。 */
+bool bsw_node_id_is_valid(void);
 
 /**
  * @brief   设置上级节点地址（向井上方向，ground 方向）

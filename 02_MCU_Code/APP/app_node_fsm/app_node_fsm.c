@@ -28,6 +28,10 @@
 #include "bsw_version.h"
 #include "app_link.h"
 #include "bsw_log.h"
+#include "bsw_bfsk_mod.h"
+#include "app_msg_receive.h"
+#include "FreeRTOS.h"
+#include "task.h"
 
 // ============================================================================
 // 全局上下文
@@ -39,6 +43,10 @@
  * @thread-safe: 主任务独占访问，ISR 只读状态字段
  */
 static app_node_ctx_t s_ctx;
+
+/* Cmd 任务投递、Fsm 任务消费的单槽扫频请求：避免串口上下文直接启动 DAC/PA。 */
+static bool s_scan_order_pending = false;
+static uint8_t s_scan_order_direction = 1U;
 
 // ============================================================================
 // 前向声明 - 状态转移函数
@@ -212,6 +220,12 @@ static void _state_run_scan_listen(uint32_t now_tick)
 
     if (event == SCAN_LISTEN_EVENT_LINKED)
     {
+        /* 该事件仅在监听方本地 FREQ_PAIR 已发完后上报。
+         * 先提交上行配置再进入 LINKED；本地启动失败/超时不会到达此处。 */
+        if (app_msg_freq_persist(now_tick) != 0)
+        {
+            bsw_log("[FSM] link entered with RAM-only config\r\n");
+        }
         _state_transition(NODE_LINKED, now_tick);
     }
 }
@@ -253,9 +267,10 @@ static void _state_run_scan(uint32_t now_tick)
  *  正常通信状态。接收流水线（demod → proto → frame_handler）与上行断链检测
  *  均已下沉到 app_link 模块，此处只消费其上报的事件做主状态转移。
  *
- *  【中心化扫频控制】转 NODE_SCAN 禁止自发，唯一入口是上级下发
- *  PROTO_CONTROL_SCAN 帧 → app_node_fsm_on_scan_order()。
- *  转 NODE_SCAN_LISTEN 允许自发，由 app_link 上报 LINK_EVENT_NEED_LISTEN 触发。
+ *  【中心化扫频控制】转 NODE_SCAN 禁止自发周期重扫：
+ *  - 无线入口：上级下发 PROTO_CONTROL_SCAN，帧处理中调用 on_scan_order；
+ *  - 串口本机入口：Cmd 任务投递单槽请求，Fsm 任务消费后调用 on_scan_order。
+ *  转 NODE_SCAN_LISTEN 允许链路故障自发回落，由 app_link 上报 NEED_LISTEN。
  */
 static void _state_run_linked(uint32_t now_tick)
 {
@@ -292,6 +307,8 @@ static void _state_run_linked(uint32_t now_tick)
 void app_node_fsm_init(uint8_t hard_id, uint32_t now_tick)
 {
     memset(&s_ctx, 0, sizeof(s_ctx));
+    s_scan_order_pending = false;
+    s_scan_order_direction = 1U;
 
     s_ctx.hard_id = hard_id;
 
@@ -322,6 +339,31 @@ void app_node_fsm_init(uint8_t hard_id, uint32_t now_tick)
  */
 void app_node_fsm_run(uint32_t now_tick)
 {
+    bool run_scan_order = false;
+    uint8_t scan_direction = 0U;
+
+    taskENTER_CRITICAL();
+    if (s_scan_order_pending)
+    {
+        scan_direction = s_scan_order_direction;
+        s_scan_order_pending = false;
+        run_scan_order = true;
+    }
+    taskEXIT_CRITICAL();
+
+    if (run_scan_order
+        && !(((scan_direction == 1U) && (s_ctx.state == NODE_SCAN))
+             || ((scan_direction == 0U) && (s_ctx.state == NODE_SCAN_LISTEN))))
+    {
+        /* 人工本机扫频立即接管物理层，但所有硬件操作仍在 Fsm 任务串行执行。
+         * stop 同时覆盖普通 BFSK 与扫频/1010 直发，清槽防遗留帧在 SCAN 中误发。
+         * 已处于目标状态时不清硬件，避免同态守卫返回后 PA/DAC 被无故关闭。 */
+        app_msg_receive_stop();
+        (void)bsw_bfsk_mod_stop();
+        app_msg_send_flush();
+        app_node_fsm_on_scan_order(scan_direction, now_tick);
+    }
+
     // 状态运行函数表
     typedef void (*state_run_t)(uint32_t);
     static const state_run_t s_run_table[] = {
@@ -400,13 +442,41 @@ void app_node_fsm_on_sweep_detected(uint16_t f_dhz, uint16_t amplitude, uint32_t
 }
 
 /**
+ * @brief 投递串口等非 Fsm 上下文发起的本机扫频请求
+ * @param scan_direction 扫频方向（0=扫上行，1=扫下行）
+ * @return true = 已投递；false = 方向/角色无效或单槽已有请求
+ */
+bool app_node_fsm_request_scan_order(uint8_t scan_direction)
+{
+    if ((scan_direction > 1U)
+        || ((scan_direction == 1U) && !app_node_fsm_has_downlink())
+        || ((scan_direction == 0U) && !app_node_fsm_has_uplink()))
+    {
+        return false;
+    }
+
+    taskENTER_CRITICAL();
+    if (s_scan_order_pending)
+    {
+        taskEXIT_CRITICAL();
+        return false;
+    }
+    s_scan_order_direction = scan_direction;
+    s_scan_order_pending = true;
+    taskEXIT_CRITICAL();
+    return true;
+}
+
+/**
  * @brief 扫频命令事件注入
  * @param scan_direction 扫频方向（0=扫上行，1=扫下行）
  * 
  * @details
  *  【中心化扫频控制】
- *  - 井上通过 CMD_SCAN_ORDER 指令指定节点扫频
- *  - scan_direction: 0=扫上行（一般不用），1=扫下行
+ *  - 无线 CONTROL_SCAN 或已投递的串口本机命令均可触发；
+ *  - 本函数只在 Fsm 任务上下文执行；
+ *  - scan_direction: 0=扫上行（一般不用），1=扫下行；
+ *  - 下行扫频不要求已学习下级地址，地址由后续 FREQ_PAIR.SRC 学习。
  *  
  *  扫频方向：
  *  - 1 = 扫下行：设置活动链路为下行，进入 SCAN 状态
@@ -467,17 +537,16 @@ void app_node_fsm_on_freq_pair_received(uint8_t peer_addr, uint32_t now_tick)
     uint8_t local_addr = bsw_node_id_get();
     bool is_uplink = (peer_addr < local_addr);  /* peer < local = 上级 */
 
-    /* 频点已由 app_frame_handler 写入 app_msg_freq 权威源，本函数只管方向、落盘 */
+    /* 频点已由 app_frame_handler 写入 app_msg_freq 权威源，本函数只更新方向。
+     * SCAN_LISTEN 的落盘延迟到本地 FREQ_PAIR 发完事件，避免未提交握手覆盖 Flash。 */
     switch (s_ctx.state)
     {
         case NODE_SCAN_LISTEN:
-            /* 被动监听状态收到上级频点：刷新方向并落盘，不在此转 LINKED。
-             * 三次握手精简后，监听方回传 FREQ_PAIR 即视为握手完成，此处落盘
-             * 上行频对与方向；LINKED 由 SEND_FREQ_PAIR 发完后上报事件触发。*/
+            /* 被动监听收到上级频点时只刷新方向。此时 FREQ_PAIR 尚未本地发完，
+             * 不得提前落盘；提交点由 SCAN_LISTEN_EVENT_LINKED 统一处理。 */
             if (is_uplink)
             {
                 app_msg_freq_set_tx_dir(APP_FREQ_DIR_UPLINK);
-                (void)app_msg_freq_persist();
             }
             /* else: 收到下级频点，不转换状态 */
             break;
@@ -495,7 +564,10 @@ void app_node_fsm_on_freq_pair_received(uint8_t peer_addr, uint32_t now_tick)
             /* 已链接状态收到频点 → 只切换活动方向，不转换状态 */
             app_msg_freq_set_tx_dir(is_uplink ? APP_FREQ_DIR_UPLINK
                                            : APP_FREQ_DIR_DOWNLINK);
-            (void)app_msg_freq_persist();
+            if (app_msg_freq_persist(now_tick) != 0)
+            {
+                bsw_log("[FSM] refreshed config is RAM only\r\n");
+            }
             break;
 
         default:
@@ -556,11 +628,10 @@ bool app_node_fsm_has_uplink(void)
 }
 
 /**
- * @brief 判断节点是否有下级
- * @return true = 有下级，false = 无下级
- * 
- * @details
- *  井下节点（BSW_NODE_ADDR_UNDERGROUND = 0x31 = 49）无下级，其余都有下级
+ * @brief 判断节点角色是否具备下行方向
+ * @return true = 非井下底节；false = 井下底节
+ *
+ * @details 只由本机地址决定，不表示已经学习到下级地址。
  */
 bool app_node_fsm_has_downlink(void)
 {

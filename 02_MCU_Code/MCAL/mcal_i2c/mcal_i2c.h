@@ -1,7 +1,7 @@
 /**
  * @file    mcal_i2c.h
  * @brief   I2C 驱动 - MCAL 层
- * @note    用于 BMP280 温压传感器
+ * @note    用于 BMP280 温压 / INA226 电量传感器
  */
 
 #ifndef MCAL_I2C_H
@@ -32,6 +32,16 @@ void mcal_i2c_init(uint8_t id);
  * @retval  0=成功 其他=失败
  */
 int mcal_i2c_write_reg(uint8_t id, uint8_t dev_addr, uint8_t reg, uint8_t data);
+
+/**
+ * @brief   I2C 写 16 位寄存器（MSB 在前，INA226 等 16 位寄存器器件用）
+ * @param   id      I2C 号
+ * @param   dev_addr 设备地址（7位）
+ * @param   reg     寄存器地址
+ * @param   data    要写入的 16 位数据（高字节先发）
+ * @retval  0=成功 -1=失败（I2C 号无效或 HAL 传输失败/超时，失败自动总线恢复）
+ */
+int mcal_i2c_write_reg16(uint8_t id, uint8_t dev_addr, uint8_t reg, uint16_t data);
 
 /**
  * @brief   I2C 读寄存器

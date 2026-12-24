@@ -41,8 +41,15 @@ extern "C" {
  *  亦为 analyze_n() 的 num_samples 上限（单比特窗 200 点 ≤ 本值） */
 #define BSW_FREQ_ANALYZER_WINDOW_LEN       (MCAL_SYS_CFG_ADC_WINDOW_LEN)
 
-/** 能量阈值：低于此值认为未检测到有效信号 */
-#define BSW_FREQ_ANALYZER_ENERGY_THRESHOLD (5000U)
+/** 噪声方差上界（ADC LSB²）：典型噪声方差 <10000（bsw_adc_ringbuf.h 自述），
+ *  取 5× 裕量 = 50000，与 ringbuf 敏感门槛同值语义（RMS² 归一化均方值） */
+#define BSW_FREQ_ANALYZER_NOISE_VAR_MAX    (50000U)
+
+/** 能量阈值：Goertzel 输出未归一化 |X_k|²，白噪声单 bin 期望 N·σ²。
+ *  按最大窗（400 点）×噪声方差上界推导 = 2e7：噪声（含 9-bin max ~3×均值）拒收；
+ *  真实信号 |X_k|=N·A/2，A>22LSB 即通过（远低于实际扫频/1010 幅度）。
+ *  幅度输出标度不变，相对幅值决选/幅度裕度消费端不受影响。 */
+#define BSW_FREQ_ANALYZER_ENERGY_THRESHOLD (BSW_FREQ_ANALYZER_WINDOW_LEN * BSW_FREQ_ANALYZER_NOISE_VAR_MAX)
 
 /* ========== 返回码 ========== */
 
@@ -97,7 +104,8 @@ bsw_freq_analyzer_ret_t bsw_freq_analyzer_init(const uint16_t *freq_table, uint8
  *          - 栈使用：~200 字节（临时浮点变量）
  *          - 窗口分辨率 = 采样率/num_samples：400 点窗 = 2.5Hz < 10Hz 步进（分辨相邻频点）；
  *            200 点窗 = 5Hz，但 1010 两频点相差 ≥20Hz，仍可区分
- *          - Goertzel 功率随 num_samples² 缩放，绝对能量门限对长窗更宽松（安全）；
+ *          - Goertzel 功率随 num_samples² 缩放（信号），噪声功率亦随 N 增长（N·σ²）；
+ *            绝对门限按最大窗×噪声方差上界推导，长短窗均拒噪声；
  *            幅度估计随 num_samples 缩放，SCAN_LISTEN 幅度表用相对幅值决选（缩放抵消）
  *
  * @example

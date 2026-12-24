@@ -42,11 +42,11 @@
 
 /**
  * @brief 功放预热时间（ms）
- * @details 从功放使能到可以开始发送的等待时间。
+ * @details 从功放使能到可以开始发送的等待时间，由系统单一真相 mcal_syscfg 配置。
  *          TPA3116D2 手册标称启动时间 15ms，取 4 倍裕量 60ms，
  *          确保功放输出充分稳定后再开始发送 bit 流。
  */
-#define BSW_BFSK_MOD_PA_WARMUP_MS    (60U)
+#define BSW_BFSK_MOD_PA_WARMUP_MS    (MCAL_SYS_CFG_PA_WARMUP_MS)
 
 /**
  * @brief 功放冷却时间（ms）

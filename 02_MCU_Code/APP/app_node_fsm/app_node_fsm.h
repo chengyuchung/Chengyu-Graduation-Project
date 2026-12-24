@@ -46,7 +46,7 @@ extern "C" {
  *
  *  状态转换流程：
  *  BOOT → SCAN_LISTEN → LINKED
- *         SCAN（唯一入口：上级下发 PROTO_CONTROL_SCAN）→ LINKED
+ *         SCAN（无线 CONTROL_SCAN 或串口本机请求触发）→ LINKED
  *
  *  预留主状态（业务逻辑待设计，当前无任何转换入口）：
  *  - NODE_FAULT：故障状态（LED5/PC12 指示，bsw_led 已预留 LED_STATE_FAULT）
@@ -148,7 +148,7 @@ typedef enum {
 #define APP_BFSK_BIT_PERIOD_MS   (APP_MSG_FREQ_BIT_PERIOD_MS)
 
 // 握手（原 PRE_LINKED）时序参数已随主状态折叠下沉到 app_scan_listen.h：
-//   LISTEN_QUIET_OBSERVE_MAX_MS(49×STEP+10×BIT = 16700) / LISTEN_REPLY_1010_MS(= SCAN_1010_WAVE_MS = 4000)
+//   LISTEN_QUIET_OBSERVE_MAX_MS(49×STEP+10×BIT = 26500) / LISTEN_REPLY_1010_MS(= SCAN_1010_WAVE_MS = 4000)
 //   LISTEN_HANDSHAKE_TOTAL_TIMEOUT_MS(= SCAN_HANDSHAKE_TOTAL_TIMEOUT_MS = 30000)
 //   LISTEN_RESEND_1010_MAX_RETRY(1)
 //   LISTEN_SEND_FREQ_PAIR_TX_DONE_MAX_MS(= SCAN_HANDSHAKE_FRAME_MS = 13000)
@@ -264,8 +264,9 @@ bool app_node_fsm_is_relay(void);
 bool app_node_fsm_has_uplink(void);
 
 /**
- * @brief 判断节点是否有下级
- * @return true = 有下级，false = 无下级（井下节点）
+ * @brief 判断节点在拓扑角色上是否具备下行方向
+ * @return true = 非井下底节，可主动扫下行；false = 井下底节
+ * @note 只由本机地址决定，不表示已经学习到下级地址，也不检查下行频对是否有效。
  */
 bool app_node_fsm_has_downlink(void);
 
@@ -291,12 +292,24 @@ void app_node_fsm_on_sweep_detected(uint16_t f_dhz, uint16_t amplitude, uint32_t
 // ============================================================================
 
 /**
- * @brief 扫频命令事件注入
+ * @brief 投递一个由 Fsm 任务执行的本机扫频请求
+ * @param scan_direction 扫频方向（0=扫上行，1=扫下行）
+ * @return true = 已投递；false = 方向/角色无效或已有待处理请求
+ *
+ * @details 供串口等非 Fsm 任务上下文使用。本函数只写单槽事件，不直接切换状态或
+ *          操作 DAC/PA；Fsm 任务停止当前收发并清理暂存帧后消费事件，再调用
+ *          app_node_fsm_on_scan_order()，保持状态切换和硬件发送串行。
+ */
+bool app_node_fsm_request_scan_order(uint8_t scan_direction);
+
+/**
+ * @brief 扫频命令事件注入（仅 Fsm 任务上下文直接调用）
  * @param scan_direction 扫频方向（0=扫上行，1=扫下行）
  * @param now_tick 当前系统时刻（ms）
- * 
- * @details
- *  上位机发送扫频命令时调用，中心化扫频控制
+ *
+ * @details 无线 CONTROL_SCAN 在帧处理上下文中直接调用；串口本机扫频使用
+ *          app_node_fsm_request_scan_order() 投递到 Fsm 任务后调用。
+ *          下行扫频只要求节点不是底节，不要求已经学习到下级地址。
  */
 void app_node_fsm_on_scan_order(uint8_t scan_direction, uint32_t now_tick);
 

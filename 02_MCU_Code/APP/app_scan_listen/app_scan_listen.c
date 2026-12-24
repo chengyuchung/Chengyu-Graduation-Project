@@ -107,15 +107,17 @@ static struct
     uint8_t        bus_busy_streak;          /* QUIET_OBSERVE 连续检出强能量的次数（每次覆盖一个能量窗采样窗口） */
     uint16_t       hs_f0_dhz;                /* 握手频对低频点（0.1Hz 单位），SWEEP 决选成功后写入 */
     uint16_t       hs_f1_dhz;                /* 握手频对高频点（0.1Hz 单位） */
-    bool           self_reply_cur_is_f0;     /* 标志：当前发送 f0（true）还是 f1（false） */
-    uint32_t       self_reply_next_bit_tick; /* 下一个码元切换时刻（ms），SELF_REPLY 用 */
+    bool           self_reply_started;         /* 标志：PA 预热完成、1010 实际输出已开始 */
+    uint32_t       self_reply_wave_start_tick; /* 有效 1010 波形开始时刻（ms） */
+    bool           self_reply_cur_is_f0;       /* 标志：当前发送 f0（true）还是 f1（false） */
+    uint32_t       self_reply_next_bit_tick;   /* 下一个码元切换时刻（ms），SELF_REPLY 用 */
     uint8_t        resend_1010_count;        /* ② 握手总控超时后重发 1010 的重试计数 */
 
     /* SEND_FREQ_PAIR 回传 FREQ_PAIR 后等调制器回 IDLE 的截止时刻（ms） */
     uint32_t           send_freq_pair_tx_done_deadline;
 
-    /* 握手总控截止时刻（ms）：发完 1010 起算 SCAN_HANDSHAKE_TOTAL_TIMEOUT_MS
-     * （当前 30000ms = 4s 收尾同步 + 13s 收扫频方回复 + 13s 我方回复）建链总预算，
+    /* 握手总控截止时刻（ms）：1010 及冷却结束起算 SCAN_HANDSHAKE_TOTAL_TIMEOUT_MS
+     * （当前 30060ms = 4.06s 收尾同步 + 13s 收扫频方回复 + 13s 我方回复）建链总预算，
      * 跨多次解调重启累计，到期未建链 → 直接重发 1010 或放弃 */
     uint32_t           handshake_total_deadline;
 } s_ctx = {0};
@@ -144,6 +146,9 @@ static bool _bit_toggle_due(uint32_t now_tick);
 static bool _toggle_bit(uint32_t now_tick);
 static bool _try_retry(void);
 
+/* 非法地址只需在首次决选成功时提醒一次；启动日志仍保留原始 hard_id 数值。 */
+static bool s_invalid_addr_logged = false;
+
 /* ============================================================================ */
 /* 公开 API 实现                                                                 */
 /* ============================================================================ */
@@ -153,6 +158,8 @@ void app_scan_listen_init(void)
     /* 清零所有字段，包括预链接子状态机数据 */
     memset(&s_ctx, 0, sizeof(s_ctx));
     
+    s_invalid_addr_logged = false;
+
     /* 初始化完成标记 */
     s_ctx.is_initialized = 1;
 }
@@ -272,7 +279,23 @@ static void _run_sweep(uint32_t now_tick)
     uint16_t f0_dhz = 0, f1_dhz = 0;
     if (app_sweep_ident_select(s_ctx.amp_table, &f0_dhz, &f1_dhz) != 0)
     {
-        return;  /* 决选失败：留在 SWEEP 重新监听 */
+        /* 决选失败同步清幅度表（与偷看到期清表一致）：
+         * 防上轮陈旧 max-hold 污染下轮决选 */
+        memset(s_ctx.amp_table, 0, sizeof(s_ctx.amp_table));
+        return;  /* 留在 SWEEP 重新监听 */
+    }
+
+    /* 未配置/损坏地址只监听，不得进入任何握手发射路径。 */
+    if (!bsw_node_id_is_valid())
+    {
+        app_msg_freq_clear_uplink();
+        memset(s_ctx.amp_table, 0, sizeof(s_ctx.amp_table));
+        if (!s_invalid_addr_logged)
+        {
+            bsw_log("[LISTEN] invalid local address, 1010 reply disabled\r\n");
+            s_invalid_addr_logged = true;
+        }
+        return;
     }
 
     /* 决选出的频对来自上级扫频 → 本节点的上行频对。
@@ -310,12 +333,14 @@ static void _enter_handshake(uint32_t now_tick)
     mcal_timer_ic_stop(MCAL_TIMER_TIM1);
     
     /* 为什么：初始化握手子状态机的节拍与重试计数；总控截止清零，
-     * 由本轮首次发完 1010（_run_self_reply）锚定 */
-    s_ctx.bus_check_last_tick      = now_tick;
-    s_ctx.self_reply_cur_is_f0     = true;
-    s_ctx.self_reply_next_bit_tick = now_tick;
-    s_ctx.resend_1010_count        = 0;
-    s_ctx.handshake_total_deadline = 0;
+     * 由本轮首次 1010 及冷却结束（_run_self_reply）锚定 */
+    s_ctx.bus_check_last_tick         = now_tick;
+    s_ctx.self_reply_started          = false;
+    s_ctx.self_reply_wave_start_tick  = 0U;
+    s_ctx.self_reply_cur_is_f0        = true;
+    s_ctx.self_reply_next_bit_tick    = 0U;
+    s_ctx.resend_1010_count           = 0;
+    s_ctx.handshake_total_deadline    = 0;
     
     /* 子阶段切到静默观察（同时记录进入时刻、清除握手收尾标志）*/
     _set_phase(LISTEN_PHASE_QUIET_OBSERVE, now_tick);
@@ -343,7 +368,7 @@ static void _reset_to_sweep(const char *p_reason)
     app_msg_freq_clear_uplink();
     
     /* 清除握手中间态（重试计数与总控截止复位；
-     * TX 截止时刻进入 SEND_FREQ_PAIR 时重写，总控截止下轮首次发完 1010 时锚定） */
+     * TX 截止时刻进入 SEND_FREQ_PAIR 时重写，总控截止下轮首次 1010 及冷却结束时锚定） */
     s_ctx.resend_1010_count        = 0;
     s_ctx.handshake_total_deadline = 0;
     
@@ -367,8 +392,8 @@ listen_phase_t app_scan_listen_get_phase(void)
  * @param now_tick 当前时刻（ms）
  * 
  * @details
- *   特殊逻辑：进入 LISTEN_PHASE_REPLY_1010 时从 f0 开始，并计算下一个码元切换时刻。
- *   为什么：确保码元周期定时准确。
+ *   特殊逻辑：进入 LISTEN_PHASE_REPLY_1010 时复位预热状态，从 f0 准备起发；
+ *   有效波形起点和下一个码元切换时刻在预热完成后锚定。
  */
 static void _set_phase(listen_phase_t phase, uint32_t now_tick)
 {
@@ -384,11 +409,14 @@ static void _set_phase(listen_phase_t phase, uint32_t now_tick)
         s_ctx.bus_busy_streak = 0u;
     }
 
-    /* 进入 SELF_REPLY：从 f0 开始，下一个码元周期后切换 */
+    /* 进入 SELF_REPLY：每轮都重新初始化预热状态；实际输出时再由
+     * _run_self_reply() 锚定有效波形起点和码元切换时刻 */
     if (phase == LISTEN_PHASE_REPLY_1010)
     {
-        s_ctx.self_reply_cur_is_f0     = true;
-        s_ctx.self_reply_next_bit_tick = now_tick + APP_BFSK_BIT_PERIOD_MS;
+        s_ctx.self_reply_started         = false;
+        s_ctx.self_reply_wave_start_tick = 0U;
+        s_ctx.self_reply_cur_is_f0       = true;
+        s_ctx.self_reply_next_bit_tick   = 0U;
     }
 }
 
@@ -528,7 +556,14 @@ static void _run_quiet_observe(uint32_t now_tick)
         return;
     }
 
-    /* 步骤 4：槽点到期，配置发射机并进入回发阶段（与超时直接重发共用入口） */
+    /* 步骤 4：槽点到期先做发前监听：锚点抖动可能使他节点已提前开答，
+     * 单窗 RMS²（最近 100ms 已采样）即时判强能量，补周期确认 200ms 延迟之不足。
+     * 强能量在 bus → 退让不发射；否则配置发射机进入回发。 */
+    if (bsw_adc_ringbuf_calc_rms_sq() > BSW_ADC_RINGBUF_STRONG_SIGNAL_THRESHOLD)
+    {
+        _reset_to_sweep("bus busy at slot start");
+        return;
+    }
     _enter_reply_1010(now_tick);
 }
 
@@ -539,32 +574,39 @@ static void _run_quiet_observe(uint32_t now_tick)
  * @details
  *   发 1010 前统一配置发射机：
  *   1. 关 ADC 能量采样 + 停解调：发射期间不能采到自己的波形
- *   2. 功放上电 + 唤醒 DDS（_reset_to_sweep()/上一轮收发可能将其掉电，不唤醒则发不出；
- *      PA 失败仅日志诊断，握手总控超时/重发/giveup 兜底）
- *   3. 按握手频对 hs_f0_dhz/hs_f1_dhz 配置 REG_0/REG_1 并选 REG_0（从 f0 起发）
- *   4. 切到 LISTEN_PHASE_REPLY_1010（_set_phase 内复位码元节拍）
+ *   2. 保持 DDS 休眠后功放上电，避免预热期间应用旧活动槽而提前输出载波
+ *      （PA 失败仅日志诊断，握手总控超时/重发/giveup 兜底）
+ *   3. 按握手频对 hs_f0_dhz/hs_f1_dhz 配置 REG_0/REG_1，预热期间不选择输出
+ *   4. 切到 LISTEN_PHASE_REPLY_1010（_set_phase 内重新初始化预热状态）
  *
  * @note 超时重发不再经过 QUIET_OBSERVE，直接调用本入口立即重发，
- *       发完由 _run_self_reply 重新锚定 30s 总控截止。
+ *       1010 及冷却结束由 _run_self_reply 重新锚定 30060ms 总控截止。
  */
 static void _enter_reply_1010(uint32_t now_tick)
 {
+    /* 发射前最后一道硬门禁：即使未来新增调用路径，非法地址也不能启动 PA/DAC。 */
+    if (!bsw_node_id_is_valid())
+    {
+        _reset_to_sweep("invalid local address");
+        return;
+    }
+
     bsw_adc_ringbuf_disable();
     app_msg_receive_stop();
 
+    /* 先休眠 DAC 再开 PA：sleep(false) 会立即应用活动槽，预热期间绝不能调用。 */
+    (void)bsw_dac_wave_sleep(true);
+
     /* 功放上电：1010 经 DAC 输出后必须经功放放大上总线，否则上级检不到应答。
      * 失败仅日志诊断、不改流程：握手总控超时/重发/giveup 即诚实出口。
-     * PA 启动瞬态（手册 15ms，预热预算 60ms）仅影响首个码元起始段；1010 回发持续
-     * 4000ms（多个码元），对端按确认窗检出且握手超时重发兜底，无需额外预热状态。 */
+     * PA 上电后先预热 MCAL_SYS_CFG_PA_WARMUP_MS，预热期间只装载频率、不选择输出。 */
     if (bsw_power_ctrl_on(POWER_CH_PA) != POWER_CTRL_OK)
     {
         bsw_log("[LISTEN] PA on fail, 1010 may not reach peer\r\n");
     }
 
-    (void)bsw_dac_wave_sleep(false);
     (void)bsw_dac_wave_set_freq(BSW_DAC_WAVE_REG_0, s_ctx.hs_f0_dhz);
     (void)bsw_dac_wave_set_freq(BSW_DAC_WAVE_REG_1, s_ctx.hs_f1_dhz);
-    (void)bsw_dac_wave_select(BSW_DAC_WAVE_REG_0);
 
     _set_phase(LISTEN_PHASE_REPLY_1010, now_tick);
 }
@@ -593,7 +635,8 @@ static void _restart_rx_demod(uint32_t now_tick)
  * @param now_tick 当前时刻（ms）
  *
  * @details
- *   回发时长 LISTEN_REPLY_1010_MS 到期后停发，并立即用同一对频点启动解调器
+ *   PA 预热完成后从 f0 起发；有效回发 LISTEN_REPLY_1010_MS 后保持最后载波
+ *   MCAL_SYS_CFG_PA_COOLDOWN_MS，再停止发射并用同一对频点启动解调器，
  *   等待上级 ASK_FREQ_PAIR 确认，子阶段切到 LISTEN_PHASE_WAIT_ASK_FREQ_PAIR。
  *   本子阶段不产生主状态转移，因此无返回值。
  *
@@ -601,20 +644,43 @@ static void _restart_rx_demod(uint32_t now_tick)
  */
 static void _run_self_reply(uint32_t now_tick)
 {
-    /* 检查是否发送完成 */
-    if (_phase_elapsed(now_tick) >= LISTEN_REPLY_1010_MS)
+    /* 每次首发/重发都先完成 PA 预热，再选择 f0 并锚定有效 1010 起点 */
+    if (!s_ctx.self_reply_started)
     {
-        /* 发送完毕：停止发射，启动解调器监听 ASK_FREQ_PAIR，进入 WAIT_ASK_FREQ_PAIR。
-         * 每次发完 1010 都重新锚定握手总控截止（SCAN_HANDSHAKE_TOTAL_TIMEOUT_MS 建链总预算）：首次与重发
-         * 各给独立预算，否则重发后 deadline 已过期，重发形同虚设。
-         * 本代码块每次 1010 发完只执行一次（随即切 WAIT_ASK），无条件赋值安全。 */
+        if (_phase_elapsed(now_tick) < MCAL_SYS_CFG_PA_WARMUP_MS)
+        {
+            return;
+        }
+
+        (void)bsw_dac_wave_select(BSW_DAC_WAVE_REG_0);
+        (void)bsw_dac_wave_sleep(false);
+        s_ctx.self_reply_started = true;
+        s_ctx.self_reply_wave_start_tick = now_tick;
+        s_ctx.self_reply_next_bit_tick = now_tick + APP_BFSK_BIT_PERIOD_MS;
+        return;
+    }
+
+    uint32_t wave_elapsed = (uint32_t)(now_tick - s_ctx.self_reply_wave_start_tick);
+
+    /* 有效 1010 结束后继续保持最后载波一个冷却期，再切接收 */
+    if (wave_elapsed >= (LISTEN_REPLY_1010_MS + MCAL_SYS_CFG_PA_COOLDOWN_MS))
+    {
+        /* 每次 1010 及冷却结束都重新锚定握手总控截止：首次与重发各给独立预算，
+         * 否则重发后 deadline 已过期，重发形同虚设。本代码块随即切 WAIT_ASK，
+         * 每轮只执行一次，无条件赋值安全。 */
         (void)bsw_dac_wave_sleep(true);
-        (void)bsw_power_ctrl_off(POWER_CH_PA);  /* 1010 发完→WAIT_ASK 转接收，功放下电 */
+        (void)bsw_power_ctrl_off(POWER_CH_PA);  /* 1010 及冷却结束→WAIT_ASK 转接收 */
 
         _restart_rx_demod(now_tick);
         s_ctx.handshake_total_deadline = now_tick + LISTEN_HANDSHAKE_TOTAL_TIMEOUT_MS;
 
         _set_phase(LISTEN_PHASE_WAIT_ASK_FREQ_PAIR, now_tick);
+        return;
+    }
+
+    /* 冷却期保持最后载波，不再切换频率 */
+    if (wave_elapsed >= LISTEN_REPLY_1010_MS)
+    {
         return;
     }
     
@@ -637,11 +703,11 @@ static void _run_self_reply(uint32_t now_tick)
  * @return 恒为 SCAN_LISTEN_EVENT_NONE
  *
  * @details
- *   ① 发完 1010 后进入本阶段，等扫频方发回 ASK_FREQ_PAIR：
+ *   ① 1010 及冷却结束后进入本阶段，等扫频方发回 ASK_FREQ_PAIR：
  *   1. 收 ASK_FREQ_PAIR → frame_handler 学上游地址并覆盖暂存 FREQ_PAIR 回复，
  *      本模块显式 try_start() 启动发送（内部先停解调），子阶段切 SEND_FREQ_PAIR
- *   2. 握手总控超时（发完 1010 起 SCAN_HANDSHAKE_TOTAL_TIMEOUT_MS，当前 30s）→
- *      直接重发 1010（跳过静默观察，_enter_reply_1010），发完重新起算 30s；
+ *   2. 握手总控超时（1010 及冷却结束起 SCAN_HANDSHAKE_TOTAL_TIMEOUT_MS，当前 30060ms）→
+ *      直接重发 1010（跳过静默观察，_enter_reply_1010），每轮结束重新起算 30060ms；
  *      重发用尽（共 2 次尝试）→ _reset_to_sweep() 放弃
  */
 static ScanListenEvent_t _run_wait_ask_freq_pair(uint32_t now_tick)
@@ -685,7 +751,7 @@ static ScanListenEvent_t _run_wait_ask_freq_pair(uint32_t now_tick)
         return SCAN_LISTEN_EVENT_NONE;
     }
 
-    /* ② 握手总控超时（发完 1010 起 SCAN_HANDSHAKE_TOTAL_TIMEOUT_MS，跨解调重启累计）→ 重发 1010 或放弃 */
+    /* ② 握手总控超时（1010 及冷却结束起 SCAN_HANDSHAKE_TOTAL_TIMEOUT_MS，跨解调重启累计）→ 重发 1010 或放弃 */
     if ((int32_t)(now_tick - s_ctx.handshake_total_deadline) >= 0)
     {
         if (_try_retry())
@@ -693,8 +759,8 @@ static ScanListenEvent_t _run_wait_ask_freq_pair(uint32_t now_tick)
             bsw_log("[LISTEN] ask timeout, resend 1010 (count=%u)\r\n",
                     (unsigned)s_ctx.resend_1010_count);
             /* 直接重发 1010：跳过静默观察/槽位等待，立即进 REPLY_1010
-             * （内部停解调 + 关 ADC + 配置 DDS），发完由 _run_self_reply
-             * 重新锚定 30s 总控截止。与扫频方"重试不重扫"对称。 */
+             * （内部停解调 + 关 ADC + 配置 DDS），1010 及冷却结束由 _run_self_reply
+             * 重新锚定 30060ms 总控截止。与扫频方"重试不重扫"对称。 */
             _enter_reply_1010(now_tick);
             return SCAN_LISTEN_EVENT_NONE;
         }

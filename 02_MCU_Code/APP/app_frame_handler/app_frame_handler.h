@@ -61,16 +61,17 @@ typedef enum {
 /* ========== 路由信息 ========== */
 
 /**
- * @brief 帧路由信息（供 app_link 做收发方向切换与下行存活判定）
+ * @brief 帧路由信息（供 app_link 做业务路由与下行存活判定）
  * @details 由 app_frame_handler_dispatch 依据帧地址填写：
  *  - from_uplink：来源是否上行（src < local）
  *  - to_uplink  ：发送去向是否上行（发出去的帧 dst < local）
- *  地址越小越靠井上，故 src/dst 小于本机地址 = 上行（上级）方向。
+ *  地址越小越靠井上。实际物理发送频对由 app_msg_send 按最终帧头再次解析，
+ *  并随 pending 帧保存；本结构不再承担发送方向切换的最终保证。
  */
 typedef struct {
     uint8_t from_uplink;  /*!< 1 = 来自上行（上级），0 = 来自下行（下级） */
     uint8_t to_uplink;    /*!< 1 = 发往上行（上级），0 = 发往下行（下级） */
-    uint8_t forwarded;    /*!< 1 = 本帧做了跨侧透传（供 app_link 决定 MOD 后是否切接收方向） */
+    uint8_t forwarded;    /*!< 1 = 本帧做了跨侧透传（业务路由记录；接收侧始终双通道） */
     uint8_t link_fail_down; /*!< 1 = 下行断链拦截：需 app_link 观察后向上回 ALARM_LINK_FAIL */
 } frame_handler_route_t;
 

@@ -1,6 +1,6 @@
 /**
  * @file    app_remote_cmd.c
- * @brief   井上节点串口命令控制台实现
+ * @brief   节点串口命令控制台实现
  */
 
 #include "app_remote_cmd.h"
@@ -27,6 +27,7 @@
 
 static char    s_line_buf[APP_REMOTE_CMD_LINE_MAX];
 static uint8_t s_line_len = 0;
+static bool    s_line_overflow = false;
 
 /* ============================================================================ */
 /* 噪声底调试监测（命令 n 开关）                                                  */
@@ -39,7 +40,7 @@ static uint8_t s_line_len = 0;
  *       一个能量窗的总线能量，打印 rms_sq 后关 ADC。采样期间若链路层进入发送
  *       相位（LBT/MOD，调制器可能仍 IDLE），ADC 归属让给链路层，
  *       本轮放弃打印，不与任何收发业务冲突。
- *       仅井上节点开放此命令（串口控制台只接井上）。
+ *       仅井上节点开放噪声监测；其他角色的串口本机扫频不受此限制。
  */
 
 #define NOISE_MON_INTERVAL_MS   (1000U)   /* 打印间隔（固定 1s，不随扫频挂钩） */
@@ -138,17 +139,24 @@ static void _send_control(proto_control_msg_t msg, uint8_t target, uint32_t now_
 /**
  * @brief 解析查询命令的可选目标节点参数（"t 3" 中的 3）
  * @param p 命令行跳过命令字符后的剩余串
- * @return 目标节点地址 0~49；无参数或解析失败返回 BSW_NODE_ADDR_UNKNOWN
+ * @param p_target 输出目标地址；合法省略时输出 BSW_NODE_ADDR_UNKNOWN
+ * @return true = 合法目标或合法省略；false = 非法输入，调用方必须拒绝组帧
  */
-static uint8_t _parse_target_arg(const char *p)
+static bool _parse_target_arg(const char *p, uint8_t *p_target)
 {
+    if (p == NULL || p_target == NULL)
+    {
+        return false;
+    }
+
     while (*p == ' ' || *p == '\t')
     {
         ++p;
     }
     if (*p == '\0')
     {
-        return BSW_NODE_ADDR_UNKNOWN;   /* 无目标参数 */
+        *p_target = BSW_NODE_ADDR_UNKNOWN;
+        return true;
     }
 
     uint16_t val = 0;
@@ -159,7 +167,7 @@ static uint8_t _parse_target_arg(const char *p)
         val = val * 10u + (uint16_t)(*p - '0');
         if (val > BSW_NODE_ID_ADDR_MAX)
         {
-            return BSW_NODE_ADDR_UNKNOWN;
+            return false;
         }
         ++p;
     }
@@ -169,13 +177,87 @@ static uint8_t _parse_target_arg(const char *p)
     }
     if (!has_digit || *p != '\0' || val > BSW_NODE_ID_ADDR_MAX)
     {
-        return BSW_NODE_ADDR_UNKNOWN;
+        return false;
     }
-    return (uint8_t)val;
+
+    *p_target = (uint8_t)val;
+    return true;
+}
+
+static void _send_query_arg(proto_query_msg_t msg, const char *p, uint32_t now_tick)
+{
+    uint8_t target = BSW_NODE_ADDR_UNKNOWN;
+    if (!_parse_target_arg(p, &target))
+    {
+        bsw_log("ERR target arg: expected node 0..49\r\n");
+        return;
+    }
+    _send_query(msg, target, now_tick);
+}
+
+/* 串口无参数或目标等于本机地址时，只请求本机下行扫频，不组无线控制帧。 */
+static void _request_local_scan(void)
+{
+    if (!app_node_fsm_has_downlink())
+    {
+        bsw_log("ERR local scan: underground node has no downlink\r\n");
+        return;
+    }
+    if (!app_node_fsm_request_scan_order(1U))
+    {
+        bsw_log("ERR local scan request busy\r\n");
+        return;
+    }
+    bsw_log("OK local scan queued (node=%u)\r\n",
+            (unsigned)bsw_node_id_get());
 }
 
 /**
- * @brief 解析并执行本机地址设置命令（id <十进制 0~49>）
+ * @brief 分流串口扫频命令
+ * @param p 命令字符 s 后的参数串
+ * @param now_tick 当前时刻（仅远程无线命令使用）
+ *
+ * @details s / s <本机地址>：任意非底节节点本机扫下行；
+ *          s <其他地址>：仅井上可沿既有链路远程下发 CONTROL_SCAN。
+ */
+static void _handle_scan_command(const char *p, uint32_t now_tick)
+{
+    const char *arg = p;
+    while (*arg == ' ' || *arg == '\t')
+    {
+        ++arg;
+    }
+
+    if (*arg == '\0')
+    {
+        _request_local_scan();
+        return;
+    }
+
+    uint8_t target = BSW_NODE_ADDR_UNKNOWN;
+    if (!_parse_target_arg(p, &target))
+    {
+        bsw_log("ERR usage: s [node 0..49]\r\n");
+        return;
+    }
+
+    if (target == bsw_node_id_get())
+    {
+        _request_local_scan();
+        return;
+    }
+
+    if (app_node_fsm_get_role() != NODE_ROLE_SURFACE)
+    {
+        bsw_log("ERR remote scan only for surface; use 's' for local scan\r\n");
+        return;
+    }
+
+    _send_control(PROTO_CONTROL_SCAN, target, now_tick);
+}
+
+/**
+ * @brief 解析并执行本机地址设置命令（id <十进制 1~49>，0 为井上专用配置）
  *
  * @details
  * 命令仅写 Flash，不改变当前运行中的 s_node_id：改地址会打乱链路状态机、
@@ -208,7 +290,7 @@ static void _parse_set_id(void)
         val = val * 10u + (uint16_t)(*p - '0');
         if (val > BSW_NODE_ID_ADDR_MAX)
         {
-            bsw_log("ERR addr out of range (0..49)\r\n");
+            bsw_log("ERR addr out of range (1..49)\r\n");
             return;
         }
         ++p;
@@ -219,7 +301,7 @@ static void _parse_set_id(void)
         ++p;
     }
 
-    if (!has_digit || *p != '\0' || val > BSW_NODE_ID_ADDR_MAX)
+    if (!has_digit || *p != '\0' || val == 0U || val > BSW_NODE_ID_ADDR_MAX)
     {
         bsw_log("ERR usage: id <1..49>\r\n");
         return;
@@ -375,32 +457,27 @@ static void _parse_line(uint32_t now_tick)
         }
         if ((s_line_buf[0] == 't') || (s_line_buf[0] == 'T'))
         {
-            _send_query(PROTO_QUERY_TEMP_PRESS, _parse_target_arg(s_line_buf + 1), now_tick);
+            _send_query_arg(PROTO_QUERY_TEMP_PRESS, s_line_buf + 1, now_tick);
         }
         else if ((s_line_buf[0] == 'b') || (s_line_buf[0] == 'B'))
         {
-            _send_query(PROTO_QUERY_BATTERY, _parse_target_arg(s_line_buf + 1), now_tick);
+            _send_query_arg(PROTO_QUERY_BATTERY, s_line_buf + 1, now_tick);
         }
         else
         {
-            _send_query(PROTO_QUERY_FREQ, _parse_target_arg(s_line_buf + 1), now_tick);
+            _send_query_arg(PROTO_QUERY_FREQ, s_line_buf + 1, now_tick);
         }
         break;
 
     case 's':
     case 'S':
-        /* 扫频命令仅井上节点可用：指定目标节点进入扫频（中心化扫频唯一入口） */
-        if (app_node_fsm_get_role() != NODE_ROLE_SURFACE)
-        {
-            bsw_log("ERR scan cmd only for surface node\r\n");
-            break;
-        }
-        _send_control(PROTO_CONTROL_SCAN, _parse_target_arg(s_line_buf + 1), now_tick);
+        /* 无参数/本机地址：任意角色本机扫频；其他目标：仅井上远程下发。 */
+        _handle_scan_command(s_line_buf + 1, now_tick);
         break;
 
     case 'n':
     case 'N':
-        /* 噪声底调试监测开关：仅井上节点可用（只有井上接串口控制台） */
+        /* 噪声监测仅井上开放；其他角色仍可使用串口本机扫频。 */
         if (app_node_fsm_get_role() != NODE_ROLE_SURFACE)
         {
             bsw_log("ERR noise cmd only for surface node\r\n");
@@ -453,8 +530,9 @@ static void _parse_line(uint32_t now_tick)
             break;
         }
         {
-            const uint8_t hops = _parse_target_arg(s_line_buf + 1);
-            if ((hops < 1U) || (hops > BSW_NODE_ADDR_UNDERGROUND))
+            uint8_t hops = BSW_NODE_ADDR_UNKNOWN;
+            if (!_parse_target_arg(s_line_buf + 1, &hops)
+                || (hops < 1U) || (hops > BSW_NODE_ADDR_UNDERGROUND))
             {
                 bsw_log("ERR depth arg 1..49\r\n");
                 break;
@@ -465,7 +543,7 @@ static void _parse_line(uint32_t now_tick)
         break;
 
     case '?':
-        bsw_log("CMD: v=local ver t|b|f|s[ <node 0..49>] h=full-link heartbeat id=<0..49> n=noise mon d=<1..49> chain depth ?=help\r\n");
+        bsw_log("CMD: v t|b|f[ node] s=local scan s <node>=remote(surface) h id n d ?\r\n");
         break;
 
     default:
@@ -555,6 +633,7 @@ static void _print_query_response(const proto_frame_t *p_frame)
 void app_remote_cmd_init(void)
 {
     s_line_len = 0;
+    s_line_overflow = false;
     s_line_buf[0] = '\0';
 }
 
@@ -568,17 +647,29 @@ void app_remote_cmd_run(uint32_t now_tick)
 
         if ((b == '\r') || (b == '\n'))
         {
-            if (s_line_len > 0)
+            if (s_line_overflow)
+            {
+                bsw_log("ERR command too long\r\n");
+            }
+            else if (s_line_len > 0)
             {
                 _parse_line(now_tick);
-                s_line_len = 0;
+            }
+            s_line_len = 0;
+            s_line_overflow = false;
+        }
+        else if (!s_line_overflow)
+        {
+            if (s_line_len < (APP_REMOTE_CMD_LINE_MAX - 1u))
+            {
+                s_line_buf[s_line_len++] = (char)b;
+            }
+            else
+            {
+                /* 超限后整行作废，避免截断成另一条合法命令而误触发扫频。 */
+                s_line_overflow = true;
             }
         }
-        else if (s_line_len < (APP_REMOTE_CMD_LINE_MAX - 1u))
-        {
-            s_line_buf[s_line_len++] = (char)b;
-        }
-        /* 命令行超限：丢弃后续字节，等待换行 */
     }
 
     /* 噪声底调试监测推进（与命令解析共用 10ms 节拍） */
@@ -602,7 +693,8 @@ void app_remote_cmd_on_frame(const proto_frame_t *p_frame)
         if ((p_frame->type_info.msg_num == PROTO_ALARM_LINK_FAIL)
             && (p_frame->payload_len >= PROTO_ALARM_LINK_FAIL_PAYLOAD_SIZE))
         {
-            /* 链路失败告警：载荷 2 字节 [上报节点(1)][其下级(1)] */
+            /* 载荷 [上报节点][其下级]；下级 0xFF 是扫频未发现新下级的协议哨兵。
+             * 文本格式保持不变，由上位机对 0xFF 特判，避免破坏既有解析。 */
             uint8_t node_addr = p_frame->payload[0];
             uint8_t dn_addr   = p_frame->payload[1];
             bsw_log("LINK FAIL between node %u and %u\r\n",

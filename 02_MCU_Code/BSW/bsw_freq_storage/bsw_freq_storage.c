@@ -6,6 +6,8 @@
  * V3 改动：频点单位由 Hz 改为 0.1Hz（deci-Hz），旧版 Hz 频点数据作废
  * V4 改动：节点地址扩位 4→8 位（整链 50 节点，广播 0xF→0x7F），旧 4 位时代
  *          地址作废需重新握手学习；频点仍 0.1Hz 单位，予以保留
+ * V5 改动：32 字节完整记录 + CRC16 + 独立最后提交字，拒绝掉电/写失败半记录；
+ *          旧格式无法证明完整性，不再直接采信
  */
 
 #include "bsw_freq_storage.h"
@@ -15,6 +17,7 @@
 #include "cmsis_os.h"   /* osMutex：Flash 配置页跨任务擦写互斥 */
 #include <string.h>
 #include <stdbool.h>
+#include <stddef.h>
 
 /* ========== Flash 存储配置 ========== */
 
@@ -22,7 +25,7 @@
  *   Bank1: 0x08000000 ~ 0x0807FFFF，Bank2: 0x08080000 ~ 0x080FFFFF
  *   每 Bank 256 页，每页 2KB
  * 配置区使用 Bank2 最后一页（Bank 内页号 255，全局页号 511），
- * 地址 0x080FFE00，远离代码区。
+ * 地址 0x080FF800，远离代码区。
  * 注意：HAL 擦除按 Bank 内页号寻址，Page 必须传 255 而非 511。
  */
 #define FREQ_STORAGE_PAGE_SIZE      2048U
@@ -37,41 +40,101 @@ typedef char freq_storage_addr_check[
     (0x08080000U + FREQ_STORAGE_BANK_PAGE_NUM * FREQ_STORAGE_PAGE_SIZE
      == FREQ_STORAGE_ADDR) ? 1 : -1];
 
-/* 魔术字 "FRQQ" (FReQuency) */
-#define FREQ_MAGIC              0x46525151U
+/* V5 魔术字 "FRQ5" 与独立提交字均使用非 0、非擦除态的固定值。 */
+#define FREQ_MAGIC                  0x35515246U
+#define FREQ_COMMIT_TAG             0x46525135434D5431ULL
 
-/* 存储结构版本：0=旧固件仅频点；1=含上下级地址；2=含本机地址；
- * 3=频点改 0.1Hz 单位（旧版 Hz 频点作废，需重新扫频建链）；
- * 4=节点地址扩位 4→8 位（整链 50 节点），旧 4 位时代地址作废需重新学习 */
-#define FREQ_CONFIG_VERSION     4u
-
-/* 频点单位（0.1Hz）自该版本起有效。与 FREQ_CONFIG_VERSION 解耦：
- * V4 仅扩地址位宽、不改频点单位，故频点门禁仍用 V3，保留 v3 起落盘的频点。 */
-#define FREQ_UNIT_VERSION         3u
-
-/* 邻居地址自该版本起有效。V4 地址扩位后旧 4 位拓扑地址（如旧底节 0xE）
- * 含义已变，统一作废重新经握手学习，故门禁升到 4。 */
+/* V5 增加完整记录 CRC 和最后提交字；旧记录没有完整性证明，不能安全迁移。 */
+#define FREQ_CONFIG_VERSION         5u
+#define FREQ_UNIT_VERSION           3u
 #define FREQ_NEIGHBOR_ADDR_VERSION  4u
-
-/* 本机地址自该版本起有效。同邻居：V4 扩位后旧地址作废，门禁升到 4。 */
 #define FREQ_LOCAL_ADDR_VERSION     4u
 
-/* 存储结构（16 字节，8 字节对齐） */
+#define FREQ_CONFIG_COMMIT_OFFSET   24U
+#define FREQ_CONFIG_SIZE            32U
+#define FREQ_FLASH_DOUBLEWORD_SIZE  8U
+
+/* 前 24 字节先写并读回验证，最后 8 字节提交字单独写入。 */
 typedef struct {
-    uint32_t magic;            /* [0-3]   魔术字，用于校验数据有效性 */
+    uint32_t magic;             /* [0-3]   V5 魔术字 */
     uint16_t uplink_f0_dhz;     /* [4-5]   上行频点 0 (0.1Hz 单位) */
     uint16_t uplink_f1_dhz;     /* [6-7]   上行频点 1 (0.1Hz 单位) */
     uint16_t downlink_f0_dhz;   /* [8-9]   下行频点 0 (0.1Hz 单位) */
     uint16_t downlink_f1_dhz;   /* [10-11] 下行频点 1 (0.1Hz 单位) */
-    uint8_t  config_version;   /* [12]    配置版本号 */
-    uint8_t  upstream_addr;    /* [13]    上级节点地址 */
-    uint8_t  downstream_addr;  /* [14]    下级节点地址 */
-    uint8_t  local_addr;       /* [15]    本机地址（版本 2 起） */
+    uint8_t  config_version;    /* [12]    配置语义与记录格式版本 */
+    uint8_t  upstream_addr;     /* [13]    上级节点地址 */
+    uint8_t  downstream_addr;   /* [14]    下级节点地址 */
+    uint8_t  local_addr;        /* [15]    本机地址 */
+    uint32_t record_size;       /* [16-19] 完整记录字节数，固定 32 */
+    uint16_t crc16;             /* [20-21] 前 24 字节的 CRC16，计算时本字段置 0 */
+    uint16_t reserved;          /* [22-23] 保留，写 0 */
+    uint64_t commit_tag;        /* [24-31] 独立最后提交字 */
 } freq_config_t;
 
-/* 布局必须恰好 16 字节：save_all 按 2 次 DOUBLEWORD（8 字节）写入，
- * 结构一旦变大或产生填充，写入就会遗漏尾部字段。 */
-typedef char freq_config_size_check[(sizeof(freq_config_t) == 16u) ? 1 : -1];
+typedef char freq_config_size_check[(sizeof(freq_config_t) == FREQ_CONFIG_SIZE) ? 1 : -1];
+typedef char freq_config_commit_check[
+    (offsetof(freq_config_t, commit_tag) == FREQ_CONFIG_COMMIT_OFFSET) ? 1 : -1];
+
+/* CRC-16/CCITT-FALSE，覆盖提交字之前的完整记录，crc16 字段按 0 计算。 */
+static uint16_t _calculate_crc16(const freq_config_t *p_config)
+{
+    freq_config_t normalized;
+    memcpy(&normalized, p_config, sizeof(normalized));
+    normalized.crc16 = 0U;
+
+    const uint8_t *p_data = (const uint8_t *)&normalized;
+    uint16_t crc = 0xFFFFU;
+    for (uint32_t i = 0U; i < FREQ_CONFIG_COMMIT_OFFSET; ++i)
+    {
+        crc ^= (uint16_t)((uint16_t)p_data[i] << 8);
+        for (uint8_t bit = 0U; bit < 8U; ++bit)
+        {
+            if ((crc & 0x8000U) != 0U)
+            {
+                crc = (uint16_t)((uint16_t)(crc << 1) ^ 0x1021U);
+            }
+            else
+            {
+                crc = (uint16_t)(crc << 1);
+            }
+        }
+    }
+    return crc;
+}
+
+/* 只有 magic、版本、记录长度、提交字和 CRC 全部有效才输出整记录。 */
+static int32_t _read_valid_record(freq_config_t *p_out)
+{
+    freq_config_t config;
+    memcpy(&config, (const void *)FREQ_STORAGE_ADDR, sizeof(config));
+
+    if (config.magic != FREQ_MAGIC)
+    {
+        if (config.magic != 0xFFFFFFFFU)
+        {
+            bsw_log("[FREQ_ST] load: unsupported/corrupt magic=0x%08lX\r\n",
+                    (unsigned long)config.magic);
+        }
+        return -1;
+    }
+
+    if (config.record_size != FREQ_CONFIG_SIZE
+        || config.config_version != FREQ_CONFIG_VERSION
+        || config.commit_tag != FREQ_COMMIT_TAG)
+    {
+        bsw_log("[FREQ_ST] load: uncommitted or unsupported record\r\n");
+        return -1;
+    }
+
+    if (config.crc16 != _calculate_crc16(&config))
+    {
+        bsw_log("[FREQ_ST] load: CRC mismatch, config discarded\r\n");
+        return -1;
+    }
+
+    *p_out = config;
+    return 0;
+}
 
 /* ========== 静态变量 ========== */
 static uint8_t s_initialized = 0;
@@ -81,14 +144,18 @@ static uint8_t s_initialized = 0;
  * 把锁内完成以闭合 TOCTOU。非重入：save_all 不自锁，由调用方持锁。 */
 static osMutexId s_flash_mutex = NULL;
 
+/* 互斥量定义对象：controlblock=NULL → 动态分配。不能传 NULL 给 osMutexCreate
+ * （CMSIS 包装会解引用 mutex_def->controlblock，NULL 将误走静态分配写 Flash → HardFault）。 */
+static const osMutexDef_t s_flash_mutex_def = { 0, NULL };
+
 /* ========== 内部函数 ========== */
 
 /**
  * @brief Flash 解锁
  */
-static void _flash_unlock(void)
+static int32_t _flash_unlock(void)
 {
-    HAL_FLASH_Unlock();
+    return (HAL_FLASH_Unlock() == HAL_OK) ? 0 : -1;
 }
 
 /**
@@ -197,7 +264,7 @@ void bsw_freq_storage_init(void)
         return;
     }
     /* 调度器启动前创建（FreeRTOS 允许）；创建失败仅日志，lock/unlock 退化为空操作 */
-    s_flash_mutex = osMutexCreate(NULL);
+    s_flash_mutex = osMutexCreate(&s_flash_mutex_def);
     if (s_flash_mutex == NULL)
     {
         bsw_log("[STORAGE] WARN flash mutex create fail\r\n");
@@ -236,47 +303,81 @@ int32_t bsw_freq_storage_save_all(uint16_t uplink_f0_dhz,
     }
 
     freq_config_t config;
+    memset(&config, 0, sizeof(config));
     config.magic           = FREQ_MAGIC;
-    config.uplink_f0_dhz    = uplink_f0_dhz;
-    config.uplink_f1_dhz    = uplink_f1_dhz;
-    config.downlink_f0_dhz  = downlink_f0_dhz;
-    config.downlink_f1_dhz  = downlink_f1_dhz;
+    config.uplink_f0_dhz   = uplink_f0_dhz;
+    config.uplink_f1_dhz   = uplink_f1_dhz;
+    config.downlink_f0_dhz = downlink_f0_dhz;
+    config.downlink_f1_dhz = downlink_f1_dhz;
     config.config_version  = FREQ_CONFIG_VERSION;
     config.upstream_addr   = upstream_addr;
     config.downstream_addr = downstream_addr;
     config.local_addr      = local_addr;
+    config.record_size     = FREQ_CONFIG_SIZE;
+    config.crc16           = _calculate_crc16(&config);
+    config.commit_tag      = FREQ_COMMIT_TAG;
 
-    _flash_unlock();
+    if (_flash_unlock() != 0)
+    {
+        bsw_log("[FREQ_ST] save failed: unlock err\r\n");
+        return -1;
+    }
 
-    /* 擦除配置页 */
-    if (_erase_config_page() != 0) {
-        _flash_lock();
+    int32_t ret = -1;
+    if (_erase_config_page() != 0)
+    {
         bsw_log("[FREQ_ST] save failed: erase page err\r\n");
-        return -1;
+        goto done;
     }
 
-    /* 写入配置：16 字节分 2 次 DOUBLEWORD 写入
-     * [0-7]:   magic + uplink_f0 + uplink_f1
-     * [8-15]:  downlink_f0 + downlink_f1 + version + upstream + downstream + local
-     */
-    uint64_t data0, data1;
-    memcpy(&data0, &config, sizeof(data0));
-    memcpy(&data1, ((const uint8_t *)&config) + 8, sizeof(data1));
-
-    if (_write_doubleword(FREQ_STORAGE_ADDR, data0) != 0) {
-        _flash_lock();
-        bsw_log("[FREQ_ST] save failed: program data0 err\r\n");
-        return -1;
+    /* 先写前 24 字节；提交字保持擦除态，任何中途掉电都不能通过加载校验。 */
+    for (uint32_t offset = 0U; offset < FREQ_CONFIG_COMMIT_OFFSET;
+         offset += FREQ_FLASH_DOUBLEWORD_SIZE)
+    {
+        uint64_t data;
+        memcpy(&data, ((const uint8_t *)&config) + offset, sizeof(data));
+        if (_write_doubleword(FREQ_STORAGE_ADDR + offset, data) != 0)
+        {
+            bsw_log("[FREQ_ST] save failed: payload offset=%lu\r\n",
+                    (unsigned long)offset);
+            goto done;
+        }
     }
 
-    if (_write_doubleword(FREQ_STORAGE_ADDR + 8U, data1) != 0) {
-        _flash_lock();
-        bsw_log("[FREQ_ST] save failed: program data1 err (half page)\r\n");
-        return -1;
+    uint64_t erased_commit;
+    memcpy(&erased_commit,
+           (const void *)(FREQ_STORAGE_ADDR + FREQ_CONFIG_COMMIT_OFFSET),
+           sizeof(erased_commit));
+    if (erased_commit != 0xFFFFFFFFFFFFFFFFULL
+        || memcmp((const void *)FREQ_STORAGE_ADDR,
+                  &config,
+                  FREQ_CONFIG_COMMIT_OFFSET) != 0)
+    {
+        bsw_log("[FREQ_ST] save failed: payload verify err\r\n");
+        goto done;
     }
 
+    /* 唯一的原子提交点：此前所有内容和 CRC 均已读回一致。 */
+    if (_write_doubleword(FREQ_STORAGE_ADDR + FREQ_CONFIG_COMMIT_OFFSET,
+                          config.commit_tag) != 0)
+    {
+        bsw_log("[FREQ_ST] save failed: commit err\r\n");
+        goto done;
+    }
+
+    freq_config_t verify;
+    if (_read_valid_record(&verify) != 0
+        || memcmp(&verify, &config, sizeof(config)) != 0)
+    {
+        bsw_log("[FREQ_ST] save failed: final verify err\r\n");
+        goto done;
+    }
+
+    ret = 0;
+
+done:
     _flash_lock();
-    return 0;
+    return ret;
 }
 
 int32_t bsw_freq_storage_load_all(uint16_t *uplink_f0_dhz,
@@ -304,18 +405,13 @@ int32_t bsw_freq_storage_load_all(uint16_t *uplink_f0_dhz,
     *downstream_addr  = BSW_NODE_ADDR_UNKNOWN;
     *local_addr       = BSW_NODE_ID_INVALID;
 
-    /* 直接从 Flash 读取（不需要解锁） */
-    const freq_config_t *p_config = (const freq_config_t *)FREQ_STORAGE_ADDR;
-
-    /* 校验魔术字 */
-    if (p_config->magic != FREQ_MAGIC) {
-        /* 0xFFFFFFFF=空白 Flash（首次上电正常，不打）；其他值=曾保存过但损坏 */
-        if (p_config->magic != 0xFFFFFFFFU) {
-            bsw_log("[FREQ_ST] load: corrupt magic=0x%08lX, config discarded\r\n",
-                    (unsigned long)p_config->magic);
-        }
-        return -1;  /* 未初始化或数据损坏（输出已为 0） */
+    /* 先复制到 RAM 并完成整记录校验，再按字段恢复，禁止抢救半条记录。 */
+    freq_config_t config;
+    if (_read_valid_record(&config) != 0)
+    {
+        return -1;
     }
+    const freq_config_t *p_config = &config;
 
     /* 读取频点 */
     uint16_t uf0 = p_config->uplink_f0_dhz;
@@ -325,8 +421,8 @@ int32_t bsw_freq_storage_load_all(uint16_t *uplink_f0_dhz,
 
     /* 单位版本校验：V3 起频点为 0.1Hz 单位，旧版（Hz 单位）数据数值含义
      * 不同，直接采信会把旧频点放大 10 倍，必须整体作废（输出 0）。
-     * 用 FREQ_UNIT_VERSION(3) 而非 FREQ_CONFIG_VERSION(4)：V4 仅扩地址位宽，
-     * 频点单位未变，须保留 v3 起落盘的频点。 */
+     * 用 FREQ_UNIT_VERSION(3) 而非当前 FREQ_CONFIG_VERSION(5)：V4/V5 均未改变
+     * 频点单位；V5 记录必须先通过整记录完整性校验，才允许执行此字段级恢复。 */
     bool freq_unit_version_ok = (p_config->config_version >= FREQ_UNIT_VERSION);
 
     /* 合理性校验：防止读出垃圾数据（Flash 未初始化时可能是 0xFFFF）
@@ -382,7 +478,10 @@ int32_t bsw_freq_storage_clear(void)
         return -1;
     }
 
-    _flash_unlock();
+    if (_flash_unlock() != 0)
+    {
+        return -1;
+    }
 
     int32_t ret = _erase_config_page();
 
@@ -426,16 +525,15 @@ int32_t bsw_freq_storage_load_local_addr(uint8_t *local_addr)
         return -1;
     }
 
-    /* 直接从 Flash 读取（不需要解锁） */
-    const freq_config_t *p_config = (const freq_config_t *)FREQ_STORAGE_ADDR;
-
-    if (p_config->magic != FREQ_MAGIC) {
+    freq_config_t config;
+    if (_read_valid_record(&config) != 0)
+    {
         *local_addr = BSW_NODE_ID_INVALID;
         return -1;
     }
 
-    *local_addr = _validated_local_addr(p_config->config_version,
-                                        p_config->local_addr);
+    *local_addr = _validated_local_addr(config.config_version,
+                                        config.local_addr);
 
     return (*local_addr != BSW_NODE_ID_INVALID) ? 0 : -1;
 }

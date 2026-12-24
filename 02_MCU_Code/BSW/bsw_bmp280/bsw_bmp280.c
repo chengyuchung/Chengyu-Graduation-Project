@@ -127,7 +127,9 @@ static uint32_t bmp280_compensate_pressure(int32_t adc_P)
     var2 = (((int64_t)s_calib.dig_P8) * p) >> 19;
     p = ((p + var1 + var2) >> 8) + (((int64_t)s_calib.dig_P7) << 4);
 
-    return (uint32_t)(p >> 8);
+    /* 官方补偿末行（p = ((p+var1+var2)>>8) + (dig_P7<<4)）结果即 Pa，
+     * 不得再 >>8（否则输出 Pa/256，app_sensor /1000 后恒 0 kPa）。 */
+    return (uint32_t)p;
 }
 
 /* ========== 校准参数解析 ========== */
@@ -264,6 +266,19 @@ bsw_bmp280_ret_t bsw_bmp280_read(bsw_bmp280_data_t *out)
     }
     s_consec_err = 0U;
 
+    /* ERR→OK 恢复沿：器件可能已复位（sleep 态数据停更）或 init 曾失败
+     * （s_calib 全 0 → 假 0°C/0Pa），重跑完整 init（软复位+config+ctrl+calib）。
+     * 本帧数据采于旧状态，作废；init 后首转换需数 ms，下帧读取有效数据。 */
+    if (s_state == BSW_BMP280_STATE_ERR)
+    {
+        if (bsw_bmp280_init(s_i2c_id, s_dev_addr) != BSW_BMP280_OK)
+        {
+            return BSW_BMP280_ERR_I2C;   /* init 失败已置 ERR，下帧重试 */
+        }
+        bsw_log("[BMP280] recovered: re-initialized\r\n");
+        return BSW_BMP280_ERR_I2C;       /* 本帧作废，下帧取新数据 */
+    }
+
     /* 拼装 20-bit ADC 值（数据手册 §4.2.3） */
     adc_P = ((int32_t)raw[0] << 12) | ((int32_t)raw[1] << 4) | ((int32_t)raw[2] >> 4);
     adc_T = ((int32_t)raw[3] << 12) | ((int32_t)raw[4] << 4) | ((int32_t)raw[5] >> 4);
@@ -277,10 +292,6 @@ bsw_bmp280_ret_t bsw_bmp280_read(bsw_bmp280_data_t *out)
     /* 更新缓存 + 标记在线 */
     s_cached         = *out;
     s_has_cached     = 1U;
-    /* 仅 ERR→OK 恢复沿打一条 */
-    if (s_state == BSW_BMP280_STATE_ERR) {
-        bsw_log("[BMP280] recovered: I2C read OK\r\n");
-    }
     s_state          = BSW_BMP280_STATE_OK;
 
     return BSW_BMP280_OK;

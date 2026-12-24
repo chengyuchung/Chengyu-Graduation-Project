@@ -68,7 +68,8 @@
  */
 static struct
 {
-    uint32_t sweep_start_tick;              /* 扫频会话开始时刻（ms） */
+    uint32_t sweep_start_tick;              /* 有效扫频会话开始时刻（首个频点实际输出时锚定，ms） */
+    uint8_t  sweep_output_started;          /* 扫频输出已开始标志（PA 预热完成后置位） */
     uint8_t  scan_freq_index;               /* 当前发送的频点索引（0~COUNT-1） */
     uint32_t scan_freq_next_tick;           /* 下一次频点切换时刻（ms） */
     
@@ -81,10 +82,8 @@ static struct
     uint16_t reply_last_freq;               /* 上一次检测的频率（0.1Hz 单位） */
     uint8_t  reply_toggle_count;            /* 1010 交替切换计数 */
 
-    /* 各收包/发送窗口的独立截止时刻（ms）。SCAN_TICK_NOT_STARTED(0) 表示计时
-     * 未开始，也用作 SEND_ASK_FREQ_PAIR 内部“等 1010 收尾 vs 等 TX done”两子
-     * 阶段的判别器：tx_done_deadline==0 说明 ASK_FREQ_PAIR 还没发出（在等对端
-     * 1010 收尾）；_send_ask_freq_pair() 发出后其值即非 0。 */
+    /* ASK 子阶段由独立标志判别，任何 deadline 都允许因 tick 回绕恰好为 0。 */
+    uint8_t  ask_tx_started;                /* ASK_FREQ_PAIR 已执行一次发送暂存/启动尝试 */
     uint32_t ask_send_deadline;             /* 允许发送 ASK_FREQ_PAIR 的时刻（ms，等 1010 收尾） */
     uint32_t tx_done_deadline;              /* 等发射机回 IDLE 的兜底时刻（ms） */
     uint32_t peer_reply_deadline;           /* 等 FREQ_PAIR 的截止时刻（ms） */
@@ -134,25 +133,27 @@ static void _start_sweep_session(uint32_t now_tick)
     /* 计时总控：清零小循环计数，开始一轮全新扫频会话 */
     s_ctx.small_loop_count = 0;
 
-    /* 初始化扫频会话计时器 */
-    s_ctx.sweep_start_tick = now_tick;
-    s_ctx.scan_freq_index  = 0;
-    s_ctx.scan_freq_next_tick = now_tick + SCAN_FREQ_DURATION_MS;
+    /* PA 预热期间不选择输出；会话计时从首个频点实际输出时开始 */
+    s_ctx.sweep_start_tick     = SCAN_TICK_NOT_STARTED;
+    s_ctx.sweep_output_started = 0U;
+    s_ctx.scan_freq_index      = 0U;
+    s_ctx.scan_freq_next_tick  = now_tick + MCAL_SYS_CFG_PA_WARMUP_MS;
     
+    /* 预热期间保持 DAC 休眠，仅装载频点；sleep(false) 会立即应用活动槽，
+     * 不能在预热阶段提前调用，否则旧载波会先输出到总线。 */
+    (void)bsw_dac_wave_sleep(true);
+
     /* 功放上电：扫频点经 DAC 输出后必须经功放放大上总线，否则下级检不到扫频信号。
      * 失败仅日志诊断、不改流程：会话超时/小循环重试即诚实出口。
-     * PA 启动瞬态（手册 15ms，预热预算 60ms）相对单点 400ms 驻留可忽略，且功放仅
-     * 在会话起点上电一次，后续频点功放已稳定，无需额外预热状态。 */
+     * PA 上电后先预热 MCAL_SYS_CFG_PA_WARMUP_MS，再由 _run_sweep() 选择首个频点输出。 */
     if (bsw_power_ctrl_on(POWER_CH_PA) != POWER_CTRL_OK)
     {
         bsw_log("[SCAN] PA on fail, sweep may not reach peer\r\n");
     }
 
-    /* 唤醒 DAC 并发送第一个频点 */
-    (void)bsw_dac_wave_sleep(false);
+    /* 保持 DAC 休眠并装载第一个频点，预热完成前无任何载波输出 */
     uint16_t first_freq = APP_MSG_FREQ_START;
     (void)bsw_dac_wave_set_freq(BSW_DAC_WAVE_REG_0, first_freq);
-    (void)bsw_dac_wave_select(BSW_DAC_WAVE_REG_0);
     
     s_ctx.is_active = 1;
     bsw_led_set_state(LED_STATE_SCAN);
@@ -198,6 +199,21 @@ static ScanEvent_t _small_loop_failed(uint32_t now_tick);
  */
 static ScanEvent_t _run_sweep(uint32_t now_tick)
 {
+    /* PA 预热届满后才选择首个频点；有效会话从实际输出时刻起算 */
+    if (!s_ctx.sweep_output_started)
+    {
+        if ((int32_t)(now_tick - s_ctx.scan_freq_next_tick) < 0)
+        {
+            return SCAN_EVENT_NONE;
+        }
+
+        (void)bsw_dac_wave_select(BSW_DAC_WAVE_REG_0);
+        (void)bsw_dac_wave_sleep(false);
+        s_ctx.sweep_output_started = 1U;
+        s_ctx.sweep_start_tick = now_tick;
+        s_ctx.scan_freq_next_tick = now_tick + SCAN_FREQ_DURATION_MS;
+    }
+
     /* 按 SCAN_FREQ_DURATION_MS 逐点切换 */
     if ((int32_t)(now_tick - s_ctx.scan_freq_next_tick) >= 0)
     {
@@ -212,12 +228,12 @@ static ScanEvent_t _run_sweep(uint32_t now_tick)
         }
         else
         {
-            /* COUNT 个频点全部发送完毕，进入静默等待 */
+            /* COUNT 个频点全部发送完毕，停止 DAC；PA 保持到会话尾窗结束 */
             (void)bsw_dac_wave_sleep(true);
         }
     }
     
-    /* 扫频会话超时：子阶段推进在模块内部完成，不上报主状态转移 */
+    /* 会话尾窗同时覆盖 PA 冷却，到期后转等待回应并关闭 PA */
     if ((now_tick - s_ctx.sweep_start_tick) >= SWEEP_SESSION_TIMEOUT_MS)
     {
         _enter_wait_reply(now_tick);
@@ -243,6 +259,7 @@ static void _enter_wait_reply(uint32_t now_tick)
     s_ctx.reply_toggle_count         = 0;
     s_ctx.link_ready                 = 0;
 
+    s_ctx.ask_tx_started             = 0U;
     s_ctx.ask_send_deadline          = SCAN_TICK_NOT_STARTED;
     s_ctx.tx_done_deadline           = SCAN_TICK_NOT_STARTED;
     s_ctx.peer_reply_deadline        = SCAN_TICK_NOT_STARTED;
@@ -303,10 +320,9 @@ static void _abandon_scan(void)
     /* 作废本轮学到的下行频对（未确认的握手结果不得残留） */
     app_msg_freq_clear_downlink();
 
-    /* 恢复活动方向为本节点默认方向（有上级→UPLINK，井上无上级→DOWNLINK）：
-     * 扫频时方向被临时切成 DOWNLINK 扫下级；此时下行频对已作废，若不恢复，
-     * 回 NODE_LINKED 后 app_link_enter() 拿 rx_pair() 会命中已作废频点而
-     * 不启动解调，节点挂空收不到上级。 */
+    /* 恢复活动方向为本节点默认方向（有上级→UPLINK，井上无上级→DOWNLINK）。
+     * 这只是业务预设；发送核心会按最终帧头 DST 重新裁决。工作态双通道接收
+     * 是否可用由上/下行频对各自有效性决定，不再依赖 rx_pair() 或切接收方向。 */
     app_msg_freq_set_tx_dir(bsw_node_id_get() != BSW_NODE_ADDR_GROUND
                          ? APP_FREQ_DIR_UPLINK : APP_FREQ_DIR_DOWNLINK);
 
@@ -318,6 +334,10 @@ static void _abandon_scan(void)
 
     /* 停 DAC / ADC / 输入捕获，清活动标志 */
     app_scan_stop();
+
+    /* 进入 SCAN 时可能保留旧业务暂存帧；失败结果必须优先于已作废事务的残留帧，
+     * 否则单槽 BUSY 会让 app_link_enter() 的 LINK_FAIL 无法暂存。 */
+    app_msg_send_flush();
 
     /* 通知 app_link：进 LINKED 时向上报 ALARM_LINK_FAIL[本机][下级] */
     app_link_notify_scan_gave_up();
@@ -345,12 +365,21 @@ static void _send_ask_freq_pair(uint32_t now_tick)
     frame.type_info.msg_num = PROTO_ASK_FREQ_PAIR;
     frame.payload_len       = SCAN_FREQ_PAIR_PAYLOAD_SIZE;  /* 无载荷：解出合法帧即频点正确 */
 
-    (void)app_msg_send_ack(&frame);
+    if (app_msg_send_ack(&frame) == MSG_SEND_OK)
+    {
+        /* 同步半双工：只有新 ASK 已成功暂存才允许启动物理发送。 */
+        (void)app_msg_send_try_start();
+    }
+    else
+    {
+        /* 暂存失败不得误发旧 pending；保留原有时限，随后走收包/小循环超时。 */
+        app_msg_send_flush();
+        bsw_log("[SCAN] ASK stage failed, no frame transmitted\r\n");
+    }
 
-    /* 同步半双工：显式启动物理发送（try_start 内部先停解调再 mod_send，
-     * 握手路径跳过 LBT）。无论发送是否被接受，都进入“等发完再开解调”段：
-     * 发送失败时会在 peer_reply_deadline 到期后走退回 WAIT_1010 路径，不会忙等 */
-    (void)app_msg_send_try_start();
+    /* 无论发送是否被接受，都进入“等发完再开解调”段；失败时由现有 deadline
+     * 和 peer_reply 超时收敛，不会忙等。 */
+    s_ctx.ask_tx_started = 1U;
     s_ctx.tx_done_deadline = now_tick + SCAN_TX_ASK_FREQ_PAIR_DONE_MAX_MS;
 }
 
@@ -396,8 +425,8 @@ static void _arm_rx(uint32_t now_tick, bool reset_deadline)
  *
  * @details
  *  先关 ADC（接下来改用 TIM1 输入捕获收帧），并统一停解调。
- *  记录一个延迟发送时刻：对端的 1010 波形通常还没发完，立即回帧会空中
- *  相撞（半双工，对方此时还没切到接收），必须等满 SCAN_1010_TAIL_MS 再发。
+ *  记录一个延迟发送时刻：对端的 1010 波形及其末载波冷却通常还没结束，立即回帧
+ *  会空中相撞（半双工，对方此时还没切到接收），必须等满 SCAN_1010_TAIL_MS 再发。
  */
 static void _enter_send_ask_freq_pair(uint32_t now_tick)
 {
@@ -435,14 +464,15 @@ static ScanEvent_t _run_wait_reply(uint32_t now_tick)
  * @return SCAN_EVENT_GIVEUP / SCAN_EVENT_NONE
  *
  * @details
- *  内部再用 tx_done_deadline 是否等于 SCAN_TICK_NOT_STARTED 区分两个子阶段：
- *  1. 0（还没发）  ：等 1010 波形收尾（SCAN_1010_TAIL_MS）后发送 ASK_FREQ_PAIR
- *  2. 非 0（已发出）：等发射机回 IDLE 后再启动解调，避免自干扰
+ *  内部用独立 ask_tx_started 区分两个子阶段：
+ *  1. 未启动：等 1010 波形收尾（SCAN_1010_TAIL_MS）后发送一次 ASK_FREQ_PAIR
+ *  2. 已启动：等发射机回 IDLE 后再启动解调，避免自干扰；
+ *     tx_done_deadline 即使因回绕为 0，也不会被误判成未启动
  */
 static ScanEvent_t _run_send_ask_freq_pair(uint32_t now_tick)
 {
     /* ---- 子阶段 1：1010 刚确认，等对端把这一轮回应发完 ---- */
-    if (s_ctx.tx_done_deadline == SCAN_TICK_NOT_STARTED)
+    if (!s_ctx.ask_tx_started)
     {
         if (!app_msg_freq_is_locked(app_msg_freq_downlink()))
         {

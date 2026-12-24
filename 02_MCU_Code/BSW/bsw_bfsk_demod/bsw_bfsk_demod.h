@@ -28,9 +28,9 @@
  *   // 主循环中周期驱动，并流式取走各流水线新增 bit 喂给协议层：
  *   bsw_bfsk_demod_run(now);
  *   uint8_t bits[BSW_BFSK_DEMOD_BIT_BUF_SIZE];
- *   uint16_t n = 0; bool ov = false;
- *   bsw_bfsk_demod_drain_bits(0, bits, sizeof(bits), &n, &ov);
- *   if (ov) proto_rx_init(0, addr);          // 本通道缓冲溢出 → 丢半帧
+ *   uint16_t n = 0; bool session_reset = false;
+ *   bsw_bfsk_demod_drain_bits(0, bits, sizeof(bits), &n, &session_reset);
+ *   if (session_reset) proto_rx_init(0, addr);   // 本通道物理复位/溢出 → 丢半帧
  *   if (n) proto_rx_feed_bits(0, bits, n);   // 帧收齐由 proto 按 TYPE_INFO 定长 + CRC 计数判定
  */
 
@@ -133,22 +133,23 @@ bsw_bfsk_demod_state_t bsw_bfsk_demod_get_state(void);
  * @param[out] bit_buf       输出缓冲（每元素存 0/1）
  * @param      buf_bits      输出缓冲容量（bit 数）
  * @param[out] out_bit_count 实际输出 bit 数（0 ≤ n ≤ buf_bits，逐 bit 增量）
- * @param[out] out_overflow  本流水线 bit 缓冲自上次 drain 以来是否溢出过（M2）：
- *                           true = 曾满并复位本 pipe，上层应丢半帧（proto_rx_init）继续监听
+ * @param[out] out_session_reset 本流水线自上次 drain 以来是否发生物理复位或 bit 缓冲溢出：
+ *                               true = 对应协议通道应丢弃半帧；DONE/ERROR 终态由上层先取走
  * @retval  BSW_BFSK_DEMOD_OK           成功（无新增时 out_bit_count == 0）
  *          BSW_BFSK_DEMOD_ERR_PARAM    入参 NULL / pipe_idx 越界
  *
  * @note    物理层只负责累加 bit 流；帧是否收齐由协议层 proto_rx_feed_bits 用
  *          HEAD + TYPE_INFO 定长 + CRC 计数判定。上层在解调 RUNNING 期间周期性 drain 并喂给 proto。
+ *          连续 UNKNOWN、长边沿间隙、启停复位和缓冲溢出均按通道上报，不在 ISR 中直接访问协议层。
  *          缓冲满仅复位本流水线（不停 TIM1），另一通道继续收。
- *          游标读-拷-写与 overflow 检查在关中断临界区内完成，与 ISR 复位原子；
+ *          游标读-拷-写与 reset/overflow 检查在关中断临界区内完成，与 ISR 复位原子；
  *          仅任务上下文调用（临界区内不打印）。
  */
 bsw_bfsk_demod_ret_t bsw_bfsk_demod_drain_bits(uint8_t pipe_idx,
                                                uint8_t *bit_buf,
                                                uint16_t buf_bits,
                                                uint16_t *out_bit_count,
-                                               bool *out_overflow);
+                                               bool *out_session_reset);
 
 #ifdef __cplusplus
 }

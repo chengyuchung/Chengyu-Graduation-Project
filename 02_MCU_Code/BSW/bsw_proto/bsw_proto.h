@@ -192,7 +192,7 @@ typedef enum
 {
     /* 0x0 ~ 0x4 已废弃：原 SET_SLEEP_DUR/SLEEP/WAKE/SET_TEMP_THRESH/
      * SET_PRESS_THRESH（休眠/唤醒/阈值设置功能不再使用），帧 ID 不得复用 */
-    PROTO_CONTROL_SCAN             = 0x5,   /* 载荷 [target(1)]：命令下级节点进入扫频状态（仅由上级下发，节点不得自行进入） */
+    PROTO_CONTROL_SCAN             = 0x5,   /* 载荷 [target(1)]：无线远程扫频命令；目标非底节本机扫下行，另有串口本机扫频入口 */
 } proto_control_msg_t;
 
 /**
@@ -236,7 +236,7 @@ typedef enum
 typedef enum
 {
     /* 0x0 ~ 0x3 已废弃：原 PROTO_ALARM_LOW_BATT/TEMP_OVER/PRESS_OVER/SENSOR_FAULT */
-    PROTO_ALARM_LINK_FAIL   = 0x4,  /* 载荷 [node_addr(1)][downstream_addr(1)] 链路失败（断点位置） */
+    PROTO_ALARM_LINK_FAIL   = 0x4,  /* 载荷 [node_addr(1)][downstream_addr(1)]；后者 0xFF 表示扫频未发现新下级 */
     PROTO_ALARM_LINK_RESTORE = 0x5, /* 载荷 [node(1)][downstream(1)]：坏死的下游链路已重建 */
 } proto_alarm_msg_t;
 

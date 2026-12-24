@@ -44,6 +44,9 @@
 /* ========== 推导：比特周期 = 4 × 最小频率周期（当前 4 × 50ms = 200ms） ========== */
 #define MCAL_SYS_CFG_BIT_PERIOD_MS      (4U * 1000U * MCAL_DAC_FREQ_DECI_PER_HZ / MCAL_SYS_CFG_SWEEP_START_DHZ)
 
+/* ========== 功放预热时间：PA 使能后至允许选择载波输出的等待时间（当前 60ms） ========== */
+#define MCAL_SYS_CFG_PA_WARMUP_MS       (60U)
+
 /* ========== 推导：功放冷却时间 = 最大载波周期 + 一个调制器 run 节拍裕量（当前 50 + 10 = 60ms） ==========
  * 最大载波周期 = 最小频率周期 = BIT_PERIOD_MS / 4（当前 200/4 = 50ms）。
  * 解调窗口锚点滞后一个载波周期，整帧末 bit 需帧结束后再延续一个完整周期才能 push；

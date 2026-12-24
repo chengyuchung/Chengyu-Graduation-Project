@@ -2,7 +2,7 @@
  * @file    mcal_i2c.c
  * @brief   I2C 驱动 - MCAL 层实现
  * @note    原 main.c 的 MX_I2C1_Init() 已移植到本文件
- *          - I2C1: 7-bit 地址模式，时序 0x10D19CE4（BMP280 用）
+ *          - I2C1: 7-bit 地址模式，时序 0x10D19CE4（BMP280 / INA226 共用）
  *          - 引脚: PB8=SCL, PB9=SDA
  */
 
@@ -75,7 +75,7 @@ static void _i2c1_init(void)
  * @details 从机可能在被打断的读传输中拉住 SDA 不放，导致后续所有传输超时。
  *          标准恢复流程：禁外设（PE=0 复位内部状态机）→ SCL/SDA 切 GPIO 开漏
  *          → 最多 9 个 SCL 时钟把从机残留位移 out → STOP → 重初始化外设。
- *          仅 Sensor 任务上下文调用（BMP280 是唯一 I2C 设备），无跨任务竞态。
+ *          仅 Sensor 任务上下文调用（BMP280/INA226 均仅 Sensor 任务访问），无跨任务竞态。
  *          尽力而为：重初始化失败不致命，后续传输会再次失败并重新触发恢复。
  */
 static void _i2c1_bus_recover(void)
@@ -143,6 +143,25 @@ int mcal_i2c_write_reg(uint8_t id, uint8_t dev_addr, uint8_t reg, uint8_t data)
     HAL_StatusTypeDef st = HAL_I2C_Mem_Write(hi2c, dev_addr << 1, reg,
                                              I2C_MEMADD_SIZE_8BIT,
                                              &data, 1, MCAL_I2C_XFER_TIMEOUT_MS);
+    if (st != HAL_OK) {
+        _i2c1_bus_recover();
+        return -1;
+    }
+    return 0;
+}
+
+int mcal_i2c_write_reg16(uint8_t id, uint8_t dev_addr, uint8_t reg, uint16_t data)
+{
+    I2C_HandleTypeDef *hi2c = NULL;
+    switch (id) {
+        case I2C_ID_1: hi2c = &s_hi2c1; break;
+        default: return -1;
+    }
+    /* INA226 等 16 位寄存器器件：高字节在前（MSB first） */
+    uint8_t buf[2] = { (uint8_t)(data >> 8), (uint8_t)(data & 0xFFU) };
+    HAL_StatusTypeDef st = HAL_I2C_Mem_Write(hi2c, dev_addr << 1, reg,
+                                             I2C_MEMADD_SIZE_8BIT,
+                                             buf, 2, MCAL_I2C_XFER_TIMEOUT_MS);
     if (st != HAL_OK) {
         _i2c1_bus_recover();
         return -1;

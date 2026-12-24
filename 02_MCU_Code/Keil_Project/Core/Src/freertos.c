@@ -70,9 +70,10 @@ void vApplicationStackOverflowHook(xTaskHandle xTask, signed char *pcTaskName)
      * mcal_uart_puts 为纯轮询直写：无锁、无 tick 依赖；若 UART 正忙则发送失败，
      * 不影响随后立即复位（IWDG 为最终兜底）。 */
     taskDISABLE_INTERRUPTS();
-    mcal_uart_puts(UART_ID_DEBUG, "FATAL: stack overflow in task '");
-    mcal_uart_puts(UART_ID_DEBUG, (const char *)pcTaskName);
-    mcal_uart_puts(UART_ID_DEBUG, "'\r\n");
+    /* 每次发送均有有限超时；尽力输出后立即复位，日志失败不得阻断 fatal 出口。 */
+    (void)mcal_uart_puts(UART_ID_DEBUG, "FATAL: stack overflow in task '");
+    (void)mcal_uart_puts(UART_ID_DEBUG, (const char *)pcTaskName);
+    (void)mcal_uart_puts(UART_ID_DEBUG, "'\r\n");
     NVIC_SystemReset();
 }
 

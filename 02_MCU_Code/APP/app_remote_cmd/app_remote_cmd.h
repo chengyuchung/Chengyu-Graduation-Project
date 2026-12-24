@@ -1,17 +1,18 @@
 /**
  * @file    app_remote_cmd.h
- * @brief   井上节点串口命令控制台
+ * @brief   节点串口命令控制台
  *
  * @details
- * 井上节点通过调试串口（USART1）接收上位机 ASCII 命令，映射成下行 BFSK 查询帧
- * 发给井下节点；并把井下回传的查询回复 / 告警帧格式化回显到串口。
+ * 任意节点都可通过调试串口（USART1）触发本机下行扫频；井上节点还可把查询和
+ * 指定远程目标的扫频命令映射成下行 BFSK 帧，并把上行回复/告警格式化回显。
  *
  * 命令集（换行结束，大小写不敏感）：
  *   v       回显本机固件版本号（全节点版本一致，不下发查询帧）
  *   t [n]   查询温压数据（PROTO_QUERY_TEMP_PRESS），n 为目标节点 0~49，缺省=井下底节
  *   b [n]   查询电池电压（PROTO_QUERY_BATTERY），n 同上
  *   f [n]   查询通信频点（PROTO_QUERY_FREQ，上/下行频对），n 同上
- *   s [n]   命令目标节点进入扫频（PROTO_CONTROL_SCAN，中心化扫频唯一入口），n 同上
+ *   s       本机主动扫下行并学习未知下级（任意非底节节点可用）
+ *   s <n>   n=本机地址时同上；n 为其他节点时，仅井上可远程下发 PROTO_CONTROL_SCAN
  *   id <n>  设置本机地址 n（1~49，0 为井上保留；写入 Flash，重启生效）
  *   h       全链路心跳巡检（PROTO_QUERY_HEARTBEAT，逐跳 ALIVE 回执）
  *   n       总线噪声监听开关（打印当前能量快照）
@@ -27,9 +28,8 @@
  *   - app_frame_handler 把上行回包/告警帧回调 app_remote_cmd_on_frame 回显
  *
  * 角色权限：
- *   - id / v 命令所有节点（井上/中继/井下）均可用：id 现场配置本机地址，
- *     v 本地回显固件版本（不经链路）；
- *   - t / b 查询命令仅井上节点（NODE_ROLE_SURFACE）可用。
+ *   - id / v / s（本机扫频）命令所有节点均可使用；底节没有下行方向，会明确拒绝本机扫频；
+ *   - t / b 查询命令和指定其他节点的远程扫频仅井上节点（NODE_ROLE_SURFACE）可用。
  */
 
 #ifndef APP_REMOTE_CMD_H

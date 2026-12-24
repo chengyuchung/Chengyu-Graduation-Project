@@ -51,15 +51,15 @@ extern "C" {
 /* 握手参数（原 app_node_fsm.h 的 PRE_* 宏，随子状态下沉到本模块）                 */
 /* ============================================================================ */
 
-#define LISTEN_QUIET_OBSERVE_MAX_MS   ((BSW_NODE_ADDR_UNDERGROUND * BSW_NODE_REPLY_STEP_MS) + (10U * APP_MSG_FREQ_BIT_PERIOD_MS)) /* 静默观察最大时长（ms）= 最大槽偏移(49×BSW_NODE_REPLY_STEP_MS=14700ms，步长300ms) + 10×BIT 余量，当前 16700ms */
-#define LISTEN_REPLY_1010_MS      (SCAN_1010_WAVE_MS) /* 回应发送时长（ms）= 1010 波形持续时间 = 扫频会话向上取整整秒，当前 4000ms（与扫描方 SCAN_1010_TAIL_MS 同源） */
+#define LISTEN_QUIET_OBSERVE_MAX_MS   ((BSW_NODE_ADDR_UNDERGROUND * BSW_NODE_REPLY_STEP_MS) + (10U * APP_MSG_FREQ_BIT_PERIOD_MS)) /* 静默观察最大时长（ms）= 最大槽偏移(49×BSW_NODE_REPLY_STEP_MS=24500ms，步长500ms) + 10×BIT 余量，当前 26500ms */
+#define LISTEN_REPLY_1010_MS      (SCAN_1010_WAVE_MS) /* 有效 1010 波形时长（ms），当前 4000ms；不含 PA 预热及末载波冷却 */
 
 /**
- * @brief 握手总控超时（ms）：每次发完 1010 波形起算的建链总预算 = SCAN_HANDSHAKE_TOTAL_TIMEOUT_MS（当前 30000ms）
+ * @brief 握手总控超时（ms）：每次 1010 及冷却结束起算的建链总预算 = SCAN_HANDSHAKE_TOTAL_TIMEOUT_MS（当前 30060ms）
  * @note  推导（与扫频方总窗口对齐）：本预算直接取扫频方握手预算
- *        SCAN_HANDSHAKE_TOTAL_TIMEOUT_MS（TAIL + 2×帧时长 = 4000 + 13000 + 13000），
+ *        SCAN_HANDSHAKE_TOTAL_TIMEOUT_MS（TAIL + 2×帧时长 = 4060 + 13000 + 13000），
  *        两侧对称同值，均随扫频范围/比特周期自动推导。
- *        到期未建链 → 直接重发 1010（跳过静默观察，发完重新起算本预算）；
+ *        到期未建链 → 直接重发 1010（跳过静默观察，1010 及冷却结束重新起算本预算）；
  *        重发用尽（LISTEN_RESEND_1010_MAX_RETRY，首次 + 1 重发 = 共 2 次尝试）→ _reset_to_sweep() 放弃。
  */
 #define LISTEN_HANDSHAKE_TOTAL_TIMEOUT_MS (SCAN_HANDSHAKE_TOTAL_TIMEOUT_MS)
@@ -175,10 +175,10 @@ typedef enum {
  *  SWEEP             : 首次命中起会话（SWEEP_SESSION_TIMEOUT_MS）到期后决选频对，成功则写入上行频点
  *                      与方向并转 QUIET_OBSERVE，失败则复位重新监听
  *  QUIET_OBSERVE     : 周期监测总线避让；时隙到期配置发射机转 SELF_REPLY
- *  SELF_REPLY        : 回发 1010 波形 LISTEN_REPLY_1010_MS 后启动解调器转
- *                      WAIT_ASK_FREQ_PAIR
+ *  SELF_REPLY        : PA 预热后回发 1010 波形 LISTEN_REPLY_1010_MS，保持末载波冷却
+ *                      MCAL_SYS_CFG_PA_COOLDOWN_MS，再启动解调器转 WAIT_ASK_FREQ_PAIR
  *  WAIT_ASK_FREQ_PAIR: 校验频对回复 FREQ_PAIR 发完后转 SEND_FREQ_PAIR；
- *                      总控超时（发完 1010 起 SCAN_HANDSHAKE_TOTAL_TIMEOUT_MS）直接重发 1010，用尽放弃
+ *                      总控超时（1010 及冷却结束起 SCAN_HANDSHAKE_TOTAL_TIMEOUT_MS）直接重发 1010，用尽放弃
  *  SEND_FREQ_PAIR   : 等 FREQ_PAIR 发完（调制器回 IDLE）→ LINKED；兜底到期未发完 → 放弃退回 SWEEP
  */
 ScanListenEvent_t app_scan_listen_run(uint32_t now_tick);

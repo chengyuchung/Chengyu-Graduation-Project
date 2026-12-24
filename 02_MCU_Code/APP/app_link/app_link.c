@@ -446,6 +446,24 @@ static void _run_demod(uint32_t now_tick)
         return;
     }
 
+    /* 持久化重试只在双协议通道均无半帧时执行；10 秒仍无安全窗口则锁存错误。
+     * 每次至多擦写一次，不在 Fsm 周期路径循环重试或阻塞等待。 */
+    if (app_msg_freq_persist_retry_due(now_tick))
+    {
+        if (app_msg_freq_persist_retry_expired(now_tick))
+        {
+            app_msg_freq_persist_service(now_tick);
+        }
+        else if ((proto_rx_get_state(0U) == PROTO_RX_IDLE)
+                 && (proto_rx_get_state(1U) == PROTO_RX_IDLE))
+        {
+            app_msg_receive_stop();
+            app_msg_freq_persist_service(now_tick);
+            _restart_demod(now_tick);
+            return;
+        }
+    }
+
     /* 仍处 DEMOD（无整帧/无错误）：周期性 ADC 偷看上级扫频 */
     _run_sweep_peek(now_tick);
 }
@@ -606,7 +624,8 @@ static void _run_mod_lbt(uint32_t now_tick)
  * @brief MOD 子阶段：LBT 步（发前监听）→ TX 步（等发完）→ 跟随帧派发 → 重启解调
  * @param now_tick 当前时刻（ms）
  *
- * @details 发送方向由各发送路径在暂存前显式设定（set_tx_dir），MOD 收尾不再切方向。
+ * @details 各发送路径可预设业务方向；app_msg_send 最终按待发帧头 DST 解析并
+ *          随 pending 保存，MOD 收尾不再切方向。
  */
 static void _run_mod(uint32_t now_tick)
 {
@@ -917,14 +936,19 @@ void app_link_enter(uint32_t now_tick)
         }
     }
 
-    /* SCAN 小循环用尽放弃：向上报 ALARM_LINK_FAIL[本机][下级]（上游中继转发时学习故障缓存） */
+    /* SCAN 小循环用尽放弃：向上报 ALARM_LINK_FAIL[本机][下级]。
+     * 新下级从未学习成功时允许 downstream=UNKNOWN(0xFF)，否则结果会必然被门禁吞掉。 */
     if (s_ctx.scan_gave_up)
     {
         s_ctx.scan_gave_up = false;
 
-        if (app_node_fsm_is_relay() && bsw_node_id_has_downstream())
+        if (app_node_fsm_is_relay())
         {
-            (void)app_msg_send_report_downlink_fail(bsw_node_id_get_downstream());
+            uint8_t dn = bsw_node_id_get_downstream();
+            if (app_msg_send_report_downlink_fail(dn) != MSG_SEND_OK)
+            {
+                bsw_log("[LINK] scan fail report staging failed\r\n");
+            }
         }
     }
 

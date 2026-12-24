@@ -277,12 +277,12 @@ void mcal_timer_ic_start(mcal_timer_id_t id)
     }
     /* CH1 上升沿：每周期一记，bsw_bfsk_demod 读 CCR1 求瞬时频率 */
     if (HAL_TIM_IC_Start_IT(&s_htim1, TIM_CHANNEL_1) != HAL_OK) {
-        mcal_uart_puts(UART_ID_DEBUG, "[TIMER] TIM1 IC CH1 start fail, halt\r\n");
+        (void)mcal_uart_puts(UART_ID_DEBUG, "[TIMER] TIM1 IC CH1 start fail, halt\r\n");
         Error_Handler();
     }
     /* CH2 下降沿：bit 边界检测（0/1 码元宽度） */
     if (HAL_TIM_IC_Start_IT(&s_htim1, TIM_CHANNEL_2) != HAL_OK) {
-        mcal_uart_puts(UART_ID_DEBUG, "[TIMER] TIM1 IC CH2 start fail, halt\r\n");
+        (void)mcal_uart_puts(UART_ID_DEBUG, "[TIMER] TIM1 IC CH2 start fail, halt\r\n");
         Error_Handler();
     }
     /* TIM1 计数器本身已经在 _tim1_init() 配好 16-bit ARR=65535，

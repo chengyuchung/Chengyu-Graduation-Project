@@ -7,6 +7,7 @@
  *          - app_sensor_task(now)      业务任务每 ~50ms 调一次，内部按
  *                                       APP_SENSOR_SAMPLE_PERIOD_MS 周期
  *                                       触发温度（DS18B20）+ 气压（BMP280）
+ *                                       + 电池（INA226）
  *          - app_sensor_get_data(&s)  任何业务方（FSM / 通信 / 日志）
  *                                       一次拿到完整快照
  *          - app_sensor_get_str()     调试日志用
@@ -14,7 +15,7 @@
  * @note    不做物理量范围校验：井下温压可远超商业级（1100 hPa / 85°C），
  *          采集到什么数据直接缓存，调用方通过 per-field valid 位自行判定。
  *
- * @dependency  bsw_ds18b20 / bsw_bmp280 （BSW 层）
+ * @dependency  bsw_ds18b20 / bsw_bmp280 / bsw_ina226 （BSW 层）
  * @dependency  bsw_log （诊断日志，可选）
  */
 
@@ -37,7 +38,7 @@ extern "C" {
  * DS18B20 12-bit 单次转换 ~750ms，但 5 分钟一次的节奏下
  * 不构成瓶颈。
  *
- * 失败快重试：某次采集温度/气压全部失败时，不等下一个正常周期，
+ * 失败快重试：某次采集温度/气压/电池全部失败时，不等下一个正常周期，
  *            而是 APP_SENSOR_RETRY_FAST_MS 后重试，避免一次总线
  *            瞬时故障导致 5 分钟内都拿不到有效数据。
  */
@@ -49,19 +50,37 @@ extern "C" {
 #define APP_SENSOR_RETRY_FAST_MS      5000U    /* 5s：采集失败后的快重试周期 */
 #endif
 
+/* ========== 电池电压→电量百分比换算阈值（业务规则归 APP 层） ==========
+ * 6S 锂电假设：满电 25.2V（4.2V/节），空电 18.0V（3.0V/节）。
+ * 线性插值 + 钳位；换电池类型只改这两个宏（如铅酸 25600/21000）。 */
+#ifndef APP_BATT_FULL_MV
+#define APP_BATT_FULL_MV   25200U
+#endif
+#ifndef APP_BATT_EMPTY_MV
+#define APP_BATT_EMPTY_MV  18000U
+#endif
+
 /* ========== 传感器快照 ==========
- * 一次采样产出（温度、气压）放在同一个时间戳下：
+ * 一次采样产出（温度、气压、电池）放在同一个时间戳下：
  *   - temp_valid  = 本次 last_update 时刻温度是否成功采集
  *   - press_valid = 本次 last_update 时刻气压是否成功采集
- * 两个 valid 互相独立，任一为 0 时，对应字段保持上次值不变
- * （调用方仍可读，但应忽略 / 自决）。
+ *   - batt_valid  = 本次 last_update 时刻电池数据是否成功采集
+ * 各 valid 互相独立，任一为 0 时，对应字段保持上次值不变
+ * （调用方仍可读，但应忽略 / 自决）。Sensor 任务在工作副本中组帧，采完后
+ * 通过短临界区一次性发布；读取方拿到的所有字段和 valid 均来自同一已发布代际。
+ * 电池字段：battery_mv 母线电压 mV，current_ma 整机电流 mA（放电为正），
+ * batt_pct 由电压线性换算 0~100（APP_BATT_FULL_MV/EMPTY_MV 阈值）。
  */
 typedef struct {
     int16_t   temperature_centi_c;   /* ×0.01°C  范围无限制（井下） */
     uint16_t  pressure_kpa;          /* kPa（0.001 MPa） 范围无限制（井下） */
+    uint32_t  battery_mv;            /* INA226 母线电压 mV */
+    int32_t   current_ma;            /* INA226 整机电流 mA（放电为正，±8192 满量程） */
     uint32_t  last_update;           /* HAL_GetTick，0 = 从未采样 */
+    uint8_t   batt_pct;              /* 电量百分比 0~100（电压线性换算） */
     uint8_t   temp_valid  : 1;
     uint8_t   press_valid : 1;
+    uint8_t   batt_valid  : 1;
 } app_sensor_data_t;
 
 /* ========== API ========== */
@@ -89,6 +108,7 @@ void app_sensor_task(uint32_t now);
  * @note    调用方拿到 out 后判断：
  *            if (out.temp_valid)  use(out.temperature_centi_c);
  *            if (out.press_valid) use(out.pressure_kpa);
+ *            if (out.batt_valid)  use(out.batt_pct);
  *          至少一个 valid 才算本帧成功。
  */
 int app_sensor_get_data(app_sensor_data_t *out);

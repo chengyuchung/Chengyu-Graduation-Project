@@ -42,6 +42,10 @@
 #define DEMOD_TIM1_CLK_HZ         (MCAL_SYS_CFG_TIM1_IC_CNT_CLK_HZ)  /* TIM1 计数时钟（mcal_syscfg 推导，当前 200kHz，须与 mcal_timer.c TIM1 PSC 同源） */
 #define DEMOD_HALF_PERIOD_SCALE   (DEMOD_TIM1_CLK_HZ / 2U)  /* 100000：半周期 tick = scale×10 / f_dhz（0.1Hz 单位） */
 #define DEMOD_ARR_OVERFLOW        65536UL     /* TIM1 计数器回绕阈值 */
+/* 边沿间隙上限（ms）：>此值视为长静默，强制复位管道。
+ * 必须 < 327.68ms（65536 tick @200kHz 单次回绕补偿极限，超过则 t_full 混叠可落合法频带），
+ * 且 ≫ 合法最大边沿间隙（20Hz 半周期 25ms，bit 边界混合周期 ≤~50ms）。取 300ms。 */
+#define DEMOD_MAX_EDGE_GAP_MS     300U
 #define DEMOD_FREQ_TOL_DHZ        (MCAL_SYS_CFG_SWEEP_STEP_DHZ / 2U)  /* 频率容差：半步进 ±5Hz（与 APP_MSG_FREQ_TOLERANCE 同源） */
 #define DEMOD_PIPE_COUNT          2U          /* 解调流水线数量（上行/下行各一条） */
 #define DEMOD_BIT_BUF_SIZE        256U        /* bit 缓冲区大小（256 bit = 32 字节）*/
@@ -107,6 +111,7 @@ typedef struct {
     uint16_t bit_count;                     /* 当前累积的 bit 数量 */
     uint16_t consumed_bits;                 /* 已 drain 输出给上层的 bit 数（增量游标） */
     bool     overflow;                      /* M2：本 pipe bit 缓冲曾满并复位（drain 时上报后清） */
+    volatile bool session_reset;            /* ISR 复位后置位；任务 drain 原子取走，通知对应协议通道丢弃半帧 */
 } demod_pipe_t;
 
 typedef struct {
@@ -117,6 +122,7 @@ typedef struct {
     uint32_t t_rise1;            /* 第一个上升沿时刻 */
     uint32_t t_fall;             /* 下降沿时刻 */
     uint32_t t_rise2;            /* 第二个上升沿时刻 */
+    uint32_t last_edge_tick;     /* 最近一次处理边沿的 ms 时间戳（长间隙检测用） */
 
     /* 解调流水线（共享测量，各自独立分类/窗口/成帧） */
     demod_pipe_t pipe[DEMOD_PIPE_COUNT];
@@ -157,6 +163,12 @@ static void _reset_pipe(demod_pipe_t *pipe, uint32_t now_tick)
     /* 清空 bit 游标（数据靠覆盖，不 memset） */
     pipe->bit_count = 0;
     pipe->consumed_bits = 0;
+
+    /* 复位即全新开始：清陈旧 overflow，防复位后 drain 误报致上层误丢半帧 */
+    pipe->overflow = false;
+
+    /* ISR 只置事件，不直接访问协议层；任务 drain 时复位同一通道的半帧状态。 */
+    pipe->session_reset = true;
 }
 
 /**
@@ -166,6 +178,7 @@ static void _reset_pipe(demod_pipe_t *pipe, uint32_t now_tick)
 static void _reset_all(uint32_t now_tick)
 {
     s_ctx.edge_state = EDGE_WAIT_RISE1;
+    s_ctx.last_edge_tick = now_tick;
 
     for (uint8_t i = 0; i < DEMOD_PIPE_COUNT; ++i)
     {
@@ -463,29 +476,34 @@ bsw_bfsk_demod_ret_t bsw_bfsk_demod_drain_bits(uint8_t pipe_idx,
                                                uint8_t *bit_buf,
                                                uint16_t buf_bits,
                                                uint16_t *out_bit_count,
-                                               bool *out_overflow)
+                                               bool *out_session_reset)
 {
-    if ((bit_buf == NULL) || (out_bit_count == NULL) || (out_overflow == NULL)) {
+    if ((bit_buf == NULL) || (out_bit_count == NULL) || (out_session_reset == NULL)) {
         return BSW_BFSK_DEMOD_ERR_PARAM;
     }
     if (pipe_idx >= DEMOD_PIPE_COUNT) {
         return BSW_BFSK_DEMOD_ERR_PARAM;
     }
     *out_bit_count = 0u;
-    *out_overflow = false;
+    *out_session_reset = false;
 
     /* 每条流水线独立 drain：上行/下行各自交付各自的 bit 流 */
     demod_pipe_t *pipe = &s_ctx.pipe[pipe_idx];
 
-    /* 游标"读-拷-写"与 overflow 检查/清零须对 ISR 原子：_reset_pipe /
+    /* 游标"读-拷-写"与 reset/overflow 检查/清零须对 ISR 原子：_reset_pipe /
      * _push_bit 溢出复位随时可能清零 bit_count/consumed_bits，落入本窗口
      * 会吞新 bit / 误喂旧 bit（帧 CRC 错）。临界区含至多 256 字节 memcpy
      * （~µs 级），有界；区内不打印（轮询 UART ms 级），WARN 移到出区后。 */
     bool overflow_seen = false;
+    bool reset_seen = false;
     uint16_t new_bits = 0u;
     taskENTER_CRITICAL();
-    /* M2：本流水线 bit 缓冲曾溢出 → 上报 overflow（上层丢半帧）并清标志。
-     * 须在"无新增 bit"早退之前判定：溢出复位后 bit_count 归零，仍要上报。 */
+    /* 物理复位和溢出都必须在"无新增 bit"早退之前上报：
+     * 复位后 bit_count 可能已归零，但对应协议半帧仍必须丢弃。 */
+    if (pipe->session_reset) {
+        pipe->session_reset = false;
+        reset_seen = true;
+    }
     if (pipe->overflow) {
         pipe->overflow = false;
         overflow_seen = true;
@@ -502,8 +520,8 @@ bsw_bfsk_demod_ret_t bsw_bfsk_demod_drain_bits(uint8_t pipe_idx,
     }
     taskEXIT_CRITICAL();
 
+    *out_session_reset = (reset_seen || overflow_seen);
     if (overflow_seen) {
-        *out_overflow = true;
         bsw_log("[DEMOD] pipe%u bit overflow\r\n", (unsigned)pipe_idx);
     }
     *out_bit_count = new_bits;
@@ -544,11 +562,23 @@ void HAL_TIM_IC_CaptureCallback(TIM_HandleTypeDef *htim)
         if (s_ctx.edge_state == EDGE_WAIT_RISE1) {
             /* 第一个上升沿：周期起点 */
             s_ctx.t_rise1 = ccr1;
+            s_ctx.last_edge_tick = now_tick;
             s_ctx.edge_state = EDGE_WAIT_FALL;
         }
         else if (s_ctx.edge_state == EDGE_WAIT_RISE2) {
             /* 第二个上升沿：周期结束，开始完整周期验证 */
             s_ctx.t_rise2 = ccr1;
+
+            /* 长间隙保护：静默 >300ms 后 16 位计数器单次回绕补偿会混叠
+             * （>327.68ms 的间隙模 65536 可落合法频带 → 伪 bit）。
+             * 用 ms 时间戳判间隙，超限则复位管道、以本上升沿全新起测。 */
+            if ((uint32_t)(now_tick - s_ctx.last_edge_tick) > DEMOD_MAX_EDGE_GAP_MS) {
+                _reset_all(now_tick);
+                s_ctx.t_rise1 = ccr1;
+                s_ctx.edge_state = EDGE_WAIT_FALL;
+                s_ctx.last_edge_tick = now_tick;
+                return;
+            }
 
             /* 计算高半周期、低半周期、完整周期（处理溢出） */
             uint32_t t_high, t_low, t_full;
@@ -601,6 +631,7 @@ void HAL_TIM_IC_CaptureCallback(TIM_HandleTypeDef *htim)
             /* 继续下一周期 */
             s_ctx.edge_state = EDGE_WAIT_FALL;
             s_ctx.t_rise1 = s_ctx.t_rise2;
+            s_ctx.last_edge_tick = now_tick;
         }
     }
     /* CH2: 下降沿捕获 */
@@ -609,8 +640,14 @@ void HAL_TIM_IC_CaptureCallback(TIM_HandleTypeDef *htim)
             return;  /* 没有对应的上升沿，丢弃 */
         }
 
+        if ((uint32_t)(now_tick - s_ctx.last_edge_tick) > DEMOD_MAX_EDGE_GAP_MS) {
+            _reset_all(now_tick);   /* 长静默：复位，等下一个上升沿全新起测 */
+            return;
+        }
+
         uint32_t ccr2 = HAL_TIM_ReadCapturedValue(htim, TIM_CHANNEL_2);
         s_ctx.t_fall = ccr2;
+        s_ctx.last_edge_tick = now_tick;
         s_ctx.edge_state = EDGE_WAIT_RISE2;  /* 等待第二个上升沿 */
     }
 }

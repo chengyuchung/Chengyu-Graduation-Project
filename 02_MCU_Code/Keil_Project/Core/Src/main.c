@@ -59,8 +59,11 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
 /* ================================================================ */
 void Error_Handler(void)
 {
+    /* 启动期 IWDG 尚未启动（app_main_init 末尾才开狗），死循环=永久挂死。
+     * 无人值守节点改为立即复位重试：瞬时故障复位后恢复，持久硬件故障
+     * 表现为周期复位重试（仍优于永久挂死）。运行期另有 IWDG 兜底。 */
     __disable_irq();
-    while (1) { }
+    NVIC_SystemReset();
 }
 
 #ifdef USE_FULL_ASSERT

@@ -94,7 +94,8 @@ void app_msg_receive_stop(void);
  *         → 置胜出通道，返回 MSG_RECEIVE_EVENT_FRAME（不停解调、不取帧）
  *   - 任一通道 proto_rx_get_state() == PROTO_RX_ERROR
  *         → 置出错通道，返回 MSG_RECEIVE_EVENT_ERROR
- *   - 某通道 bit 缓冲溢出（M2）→ proto_rx_init 丢半帧，继续监听（不上报事件）
+ *   - 某通道连续 UNKNOWN、长边沿间隙或 bit 缓冲溢出 → 仅复位该通道的非终态半帧；
+ *     另一通道及本通道已经 DONE/ERROR 的待取结果保持不动
  *   - 其余 → MSG_RECEIVE_EVENT_NONE
  *
  * @note 收到 FRAME 后调用方须先 take_frame 再 stop()/start()；本函数是唯一

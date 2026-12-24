@@ -67,7 +67,8 @@ extern "C" {
 typedef enum {
     BSW_ADC_RINGBUF_OK         =  0,
     BSW_ADC_RINGBUF_ERR_PARAM  = -1,     /**< 参数非法（NULL 指针 / 越界） */
-    BSW_ADC_RINGBUF_ERR_STATE  = -2,     /**< 状态非法（未初始化 / MCAL 拒接） */
+    BSW_ADC_RINGBUF_ERR_STATE  = -2,     /**< 状态非法（未初始化 / 未运行 / MCAL 拒接） */
+    BSW_ADC_RINGBUF_ERR_NOT_READY = -3,  /**< 首轮采样点数尚不足以覆盖请求窗口 */
 } bsw_adc_ringbuf_ret_t;
 
 /* ========== 公共 API ========== */
@@ -120,9 +121,13 @@ bsw_adc_ringbuf_ret_t bsw_adc_ringbuf_disable(void);
  *               SCAN 传 MCAL_SYS_CFG_ADC_WINDOW_1BIT_LEN（200，单比特窗，检 1010 交替）。
  * @retval  BSW_ADC_RINGBUF_OK
  *          BSW_ADC_RINGBUF_ERR_PARAM (out == NULL / len == 0 / len > 容量)
- *          BSW_ADC_RINGBUF_ERR_STATE (未初始化)
+ *          BSW_ADC_RINGBUF_ERR_STATE (未初始化或采样未运行)
+ *          BSW_ADC_RINGBUF_ERR_NOT_READY (首轮真实采样点数 < len，out 不保证有效)
  *
  * @note    out[0] 是最旧一点，out[len-1] 是最新一点。
+ *          只有已运行且窗口内全部为本轮真实采样时才拷贝，禁止把 enable() 清零的
+ *          未采满区域当成 ADC 数据。首轮通过 DMA CNDTR 判定采满；首次整圈完成后
+ *          s_data_ready 置位，之后环形缓冲内任意 len 窗口均已覆盖真实样本。
  *          内部关中断（约 5–10 μs @ 80 MHz）保护拷贝，避免被 DMA 写入污染。
  *          对 1000 Hz 采样（1 ms 一点）影响忽略不计。
  */

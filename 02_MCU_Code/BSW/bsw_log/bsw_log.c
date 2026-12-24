@@ -29,6 +29,12 @@ static uint8_t s_uart_id = UART_ID_DEBUG;
 /* 跨任务打印互斥量；NULL = 未创建/创建失败，退化为无锁直发 */
 static osMutexId s_log_mutex = NULL;
 
+/* 互斥量定义对象：controlblock=NULL → 动态分配（configSUPPORT_DYNAMIC_ALLOCATION=1）。
+ * 为什么不能传 NULL：CMSIS 包装 osMutexCreate 会解引用 mutex_def->controlblock（偏移 4），
+ * 传 NULL 将读向量表 0x4（Reset_Handler，非 NULL）误走静态分配、向 Flash 写控制块
+ * → 总线错误 HardFault。必须提供有效定义对象。 */
+static const osMutexDef_t s_log_mutex_def = { 0, NULL };
+
 /* ================================================================ */
 /*                           公共接口实现                              */
 /* ================================================================ */
@@ -38,7 +44,7 @@ void bsw_log_init(void)
         return;   /* 幂等 */
     }
     /* 调度器启动前创建（FreeRTOS 允许）；创建失败仅日志，退化为无锁直发 */
-    s_log_mutex = osMutexCreate(NULL);
+    s_log_mutex = osMutexCreate(&s_log_mutex_def);
     if (s_log_mutex == NULL) {
         bsw_log("[LOG] WARN log mutex create fail\r\n");
     }
@@ -79,7 +85,8 @@ void bsw_log(const char *fmt, ...)
             return;
         }
     }
-    mcal_uart_write(s_uart_id, (const uint8_t *)buf, (uint16_t)n);
+    /* 日志是诊断旁路：发送失败/20ms 超时丢弃本条，但必须释放互斥并返回业务。 */
+    (void)mcal_uart_write(s_uart_id, (const uint8_t *)buf, (uint16_t)n);
     if (locked) {
         (void)osMutexRelease(s_log_mutex);
     }

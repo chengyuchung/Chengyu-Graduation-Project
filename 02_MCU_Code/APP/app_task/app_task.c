@@ -19,6 +19,7 @@
 
 #include "cmsis_os.h"          /* CMSIS-RTOS v1 wrapper */
 #include "FreeRTOS.h"          /* xTaskGetTickCount() */
+#include "stm32l4xx.h"         /* NVIC_SystemReset() */
 
 #include "bsw_log.h"
 #include "app_sensor.h"
@@ -66,7 +67,7 @@ static void app_task_cmd(void const *arg)
     for (;;) {
         uint32_t now = xTaskGetTickCount();
 
-        /* 串口命令控制台：取字节累积成行，井上节点解析并触发下行查询 */
+        /* 串口控制台：各角色可请求本机扫频；井上还可下发查询和远程扫频。 */
         app_remote_cmd_run(now);
 
         osDelay(APP_TASK_CMD_TICK_MS);
@@ -163,8 +164,11 @@ void app_task_create_all(void)
         *s_task_table[i].handle = osThreadCreate(s_task_table[i].def, NULL);
 
         if (*s_task_table[i].handle == NULL) {
-            bsw_log("[TASK] FAILED to create task '%s'\r\n",
+            /* 任一核心任务缺失都不允许带病运行；IWDG 已在任务创建前启动，
+             * 日志输出完成后立即走与其他启动故障一致的复位出口。 */
+            bsw_log("[TASK] create '%s' failed, system reset\r\n",
                     s_task_table[i].name);
+            NVIC_SystemReset();
         }
     }
 

@@ -9,13 +9,15 @@
  */
 
 #include "mcal_uart.h"
-#include <string.h>
 
 extern void Error_Handler(void);
 
 /* ========== 内部宏 ========== */
 #define MCAL_UART_MAX_CH  3
 #define MCAL_UART_RX_BUF_SIZE  128u
+
+/* fatal 可能已关中断，不能依赖 HAL_GetTick；以有界轮询保证必然退出。 */
+#define MCAL_UART_TX_POLL_LIMIT  400000U
 
 /* ========== 内部类型 ========== */
 typedef struct {
@@ -83,6 +85,20 @@ static void _usart1_init(uint32_t baud)
     HAL_UART_Receive_IT(&s_huart1, &s_rx_byte, 1);
 }
 
+static int32_t _wait_tx_flag_bounded(USART_TypeDef *p_uart, uint32_t flag)
+{
+    uint32_t budget = MCAL_UART_TX_POLL_LIMIT;
+    while ((p_uart->ISR & flag) == 0U)
+    {
+        if (budget == 0U)
+        {
+            return -1;
+        }
+        --budget;
+    }
+    return 0;
+}
+
 /* ================================================================ */
 /*                           公共接口实现                              */
 /* ================================================================ */
@@ -103,28 +119,52 @@ void mcal_uart_init(uint8_t id, uint32_t baud)
     }
 }
 
-void mcal_uart_putc(uint8_t id, uint8_t data)
+mcal_uart_ret_t mcal_uart_putc(uint8_t id, uint8_t data)
 {
     if (id >= MCAL_UART_MAX_CH || !s_uart_ch[id].inited) {
-        return;
+        return MCAL_UART_ERR_PARAM;
     }
-    HAL_UART_Transmit(s_uart_ch[id].huart, &data, 1, HAL_MAX_DELAY);
+
+    USART_TypeDef *p_uart = s_uart_ch[id].huart->Instance;
+    if (_wait_tx_flag_bounded(p_uart, UART_FLAG_TXE) != 0)
+    {
+        return MCAL_UART_ERR_TX;
+    }
+    p_uart->TDR = data;
+    return (_wait_tx_flag_bounded(p_uart, UART_FLAG_TC) == 0)
+           ? MCAL_UART_OK : MCAL_UART_ERR_TX;
 }
 
-void mcal_uart_puts(uint8_t id, const char *str)
+mcal_uart_ret_t mcal_uart_puts(uint8_t id, const char *str)
 {
     if (id >= MCAL_UART_MAX_CH || !s_uart_ch[id].inited || str == NULL) {
-        return;
+        return MCAL_UART_ERR_PARAM;
     }
-    mcal_uart_write(id, (const uint8_t *)str, (uint16_t)strlen(str));
+
+    USART_TypeDef *p_uart = s_uart_ch[id].huart->Instance;
+    while (*str != '\0')
+    {
+        if (_wait_tx_flag_bounded(p_uart, UART_FLAG_TXE) != 0)
+        {
+            return MCAL_UART_ERR_TX;
+        }
+        p_uart->TDR = (uint8_t)*str;
+        ++str;
+    }
+    return (_wait_tx_flag_bounded(p_uart, UART_FLAG_TC) == 0)
+           ? MCAL_UART_OK : MCAL_UART_ERR_TX;
 }
 
-void mcal_uart_write(uint8_t id, const uint8_t *buf, uint16_t len)
+mcal_uart_ret_t mcal_uart_write(uint8_t id, const uint8_t *buf, uint16_t len)
 {
     if (id >= MCAL_UART_MAX_CH || !s_uart_ch[id].inited || buf == NULL || len == 0) {
-        return;
+        return MCAL_UART_ERR_PARAM;
     }
-    HAL_UART_Transmit(s_uart_ch[id].huart, buf, len, HAL_MAX_DELAY);
+    return (HAL_UART_Transmit(s_uart_ch[id].huart,
+                              buf,
+                              len,
+                              MCAL_UART_TX_TIMEOUT_MS) == HAL_OK)
+           ? MCAL_UART_OK : MCAL_UART_ERR_TX;
 }
 
 int16_t mcal_uart_rx_getc(uint8_t id)

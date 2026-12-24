@@ -22,7 +22,7 @@
 /* 仲裁胜出通道：run() 里据双通道状态置位，take_frame/last_error 据此定位 */
 static uint8_t s_active_channel = 0u;
 
-/* 本机地址缓存：run() 里某通道溢出时复位对应协议层通道用 */
+/* 本机地址缓存：run() 里某通道物理复位/溢出时复位对应协议层通道用 */
 static uint8_t s_local_addr = 0u;
 
 /* 半双工守卫拒启日志限频间隔（ms）：坏帧密集重启解调时防刷屏 */
@@ -49,7 +49,7 @@ void app_msg_receive_start(uint16_t f0_a_dhz, uint16_t f1_a_dhz,
         return;
     }
 
-    s_local_addr = local_addr;   /* 缓存供 run() 溢出时复位对应通道协议层 */
+    s_local_addr = local_addr;   /* 缓存供 run() 物理复位/溢出时复位对应通道协议层 */
 
     /* ① 复位双通道协议层：丢弃残留半帧（proto_rx_init 会清各自接收状态） */
     (void)proto_rx_init(0u, local_addr);
@@ -78,14 +78,19 @@ msg_receive_event_t app_msg_receive_run(uint32_t now_tick)
     for (uint8_t ch = 0u; ch < PROTO_RX_CHANNEL_COUNT; ++ch)
     {
         uint16_t n_bits = 0;
-        bool overflow = false;
-        if (bsw_bfsk_demod_drain_bits(ch, bits, sizeof(bits), &n_bits, &overflow)
+        bool session_reset = false;
+        if (bsw_bfsk_demod_drain_bits(ch, bits, sizeof(bits), &n_bits, &session_reset)
             == BSW_BFSK_DEMOD_OK)
         {
-            if (overflow)
+            if (session_reset)
             {
-                /* M2：本通道 bit 缓冲溢出 → 丢半帧，复位该通道协议层继续监听 */
-                (void)proto_rx_init(ch, s_local_addr);
+                /* UNKNOWN/长间隙/溢出只复位对应通道的非终态半帧。
+                 * DONE/ERROR 是待上层取走的完整结果，不能被另一路或后续物理复位吞掉。 */
+                proto_rx_state_t state = proto_rx_get_state(ch);
+                if ((state != PROTO_RX_DONE) && (state != PROTO_RX_ERROR))
+                {
+                    (void)proto_rx_init(ch, s_local_addr);
+                }
             }
             if (n_bits > 0u)
             {
