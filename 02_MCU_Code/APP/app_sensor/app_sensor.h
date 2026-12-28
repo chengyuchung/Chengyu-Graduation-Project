@@ -6,7 +6,7 @@
  *          - app_sensor_init()        系统启动时调用一次
  *          - app_sensor_task(now)      业务任务每 ~50ms 调一次，内部按
  *                                       APP_SENSOR_SAMPLE_PERIOD_MS 周期
- *                                       触发温度（DS18B20）+ 气压（BMP280）
+ *                                       触发温度（DS18B20）+ 气压（BMP581）
  *                                       + 电池（INA226）
  *          - app_sensor_get_data(&s)  任何业务方（FSM / 通信 / 日志）
  *                                       一次拿到完整快照
@@ -15,7 +15,7 @@
  * @note    不做物理量范围校验：井下温压可远超商业级（1100 hPa / 85°C），
  *          采集到什么数据直接缓存，调用方通过 per-field valid 位自行判定。
  *
- * @dependency  bsw_ds18b20 / bsw_bmp280 / bsw_ina226 （BSW 层）
+ * @dependency  bsw_ds18b20 / bsw_bmp581 / bsw_ina226 （BSW 层）
  * @dependency  bsw_log （诊断日志，可选）
  */
 
@@ -51,8 +51,10 @@ extern "C" {
 #endif
 
 /* ========== 电池电压→电量百分比换算阈值（业务规则归 APP 层） ==========
- * 6S 锂电假设：满电 25.2V（4.2V/节），空电 18.0V（3.0V/节）。
- * 线性插值 + 钳位；换电池类型只改这两个宏（如铅酸 25600/21000）。 */
+ * 6S 三元锂（用户确认）：满电 25.2V（4.2V/节），空电 18.0V（3.0V/节）。
+ * 线性插值 + 钳位；换电池类型只改这两个宏（如铅酸 25600/21000）。
+ * 已知取舍（用户确认接受）：功放发射大电流拉低端电压，百分比短暂虚降、
+ * 发完弹回；不做库仑计/滤波，保持最简电压换算。 */
 #ifndef APP_BATT_FULL_MV
 #define APP_BATT_FULL_MV   25200U
 #endif
@@ -70,6 +72,8 @@ extern "C" {
  * 通过短临界区一次性发布；读取方拿到的所有字段和 valid 均来自同一已发布代际。
  * 电池字段：battery_mv 母线电压 mV，current_ma 整机电流 mA（放电为正），
  * batt_pct 由电压线性换算 0~100（APP_BATT_FULL_MV/EMPTY_MV 阈值）。
+ * batt_alert：INA226 ALERT 告警状态（默认 BUL 母线欠压 18V），仅 batt_valid=1
+ * 时有意义；每代采样先清 0，电池读成功时按引脚电平置位。
  */
 typedef struct {
     int16_t   temperature_centi_c;   /* ×0.01°C  范围无限制（井下） */
@@ -81,6 +85,7 @@ typedef struct {
     uint8_t   temp_valid  : 1;
     uint8_t   press_valid : 1;
     uint8_t   batt_valid  : 1;
+    uint8_t   batt_alert  : 1;   /* INA226 ALERT 告警（仅 batt_valid=1 时有意义） */
 } app_sensor_data_t;
 
 /* ========== API ========== */

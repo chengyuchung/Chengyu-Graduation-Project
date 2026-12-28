@@ -24,6 +24,7 @@ extern "C" {
 #define GPIO_PIN_AD9833_FSYNC  7    /* PC4 - 预留：AD9833 备用方案片选 */
 #define GPIO_PIN_PA_POWER      8    /* 功率放大器电源控制（PC8） */
 #define GPIO_PIN_AP_ERRO       9    /* 功放故障检测输入（PC7，TPA3116D2 FAULTZ：高=正常/低=故障） */
+#define GPIO_PIN_INA226_ALERT  10   /* 电量计告警检测输入（PB2，INA226 ALERT：高=正常/低=告警） */
 
 /* ========== 宏定义：电平 ========== */
 #define GPIO_LOW   0U

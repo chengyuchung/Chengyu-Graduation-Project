@@ -7,7 +7,7 @@
  *          - 分流电阻 R30=10mΩ 串在电池(+24V)与负载(VDDP)之间，测整机总电流
  *          - 母线电压 (mV) + 电流 (mA) + 功率 (mW) 物理量输出
  *
- *          BSW 层额外提供（与 bsw_bmp280 同构）：
+ *          BSW 层额外提供（与 bsw_bmp581 同构）：
  *          - 设备状态机（UNINIT / OK / ERR）
  *          - 最近一次有效数据缓存
  *          - 连续失败计数 → 自动标记离线（ERR 态 read 即恢复探测）
@@ -37,6 +37,17 @@ extern "C" {
 #define BSW_INA226_MFR_ID_EXPECTED      0x5449U /* INA226 Manufacturer ID 寄存器(0xFE)固定值（TI） */
 #define BSW_INA226_MAX_CONSEC_ERR       3U      /* 连续读失败阈值：达到即置 ERR 离线 */
 
+/* ========== ALERT 告警配置（Mask/Enable 06h + Alert Limit 07h） ==========
+ * 依据手册 ZHCS078C §6.3.1.2/§7.1.7：ALERT 为开漏输出，一次只监控一个告警功能
+ * （多个使能时最高位 D15-D11 优先），门限为单一 Alert Limit 寄存器，按被监控
+ * 寄存器原始值比较：母线电压 LSB 1.25mV / 分流电压 LSB 2.5µV / 功率 LSB 6.25mW。
+ * 上电默认 M/E=0x0000（告警全禁），init 必须显式使能。
+ * 默认 BUL 母线欠压：14400 × 1.25mV = 18.0V，与 APP_BATT_EMPTY_MV 空电阈值一致；
+ * APOL=0 低有效（匹配板载 R23 上拉），LEN=0 透明模式（故障消失自动解除）。
+ * 换告警源只改这两个宏，如 SOL 过流 8A：MASK=(1U<<15)，LIMIT=32000。 */
+#define BSW_INA226_ALERT_MASK           (1U << 12)  /* BUL：母线电压低于门限即告警 */
+#define BSW_INA226_ALERT_LIMIT          14400U      /* 14400 × 1.25mV = 18.0V */
+
 /* ========== 返回码定义 ========== */
 typedef enum {
     BSW_INA226_OK              =  0,
@@ -64,6 +75,8 @@ typedef struct {
     uint32_t           power_mw;
     uint32_t           timestamp;          /* 采样时刻（毫秒，单调递增） */
     bsw_ina226_state_t state;
+    uint8_t            alert_active;       /* ALERT 引脚状态：1=告警有效（PB2 低），仅 read 成功后更新 */
+    uint16_t           alert_flags;        /* 告警时 Mask/Enable 读回（AFF/OVF 等）；非告警=0，0xFFFF=标志读失败 */
 } bsw_ina226_data_t;
 
 /* ========== 时间戳注入接口 ==========
@@ -102,6 +115,8 @@ bsw_ina226_ret_t bsw_ina226_init(uint8_t i2c_id, uint8_t dev_addr_7bit);
  *
  * @note    ERR（离线）态仍尝试读取作恢复探测，成功自动清 ERR 回 OK。
  *          器件配置为 16 次均值 / 35.2ms 刷新，读数反映最近一个均值窗口。
+ *          读成功时同步采样 ALERT 引脚（PB2）；告警有效则读 Mask/Enable
+ *          取 AFF/OVF 标志，告警产生/解除沿各打一条日志（透明模式自动解除）。
  */
 bsw_ina226_ret_t bsw_ina226_read(bsw_ina226_data_t *out);
 

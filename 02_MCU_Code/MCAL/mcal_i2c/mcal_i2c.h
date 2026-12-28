@@ -1,7 +1,7 @@
 /**
  * @file    mcal_i2c.h
  * @brief   I2C 驱动 - MCAL 层
- * @note    用于 BMP280 温压 / INA226 电量传感器
+ * @note    用于 BMP581 温压 / INA226 电量传感器
  */
 
 #ifndef MCAL_I2C_H
@@ -14,7 +14,7 @@ extern "C" {
 #include "main.h"
 
 /* ========== 宏定义 ========== */
-#define I2C_ID_1       1   /* BMP280 使用的 I2C 号 */
+#define I2C_ID_1       1   /* BMP581 使用的 I2C 号 */
 
 /* ========== 函数声明 ========== */
 

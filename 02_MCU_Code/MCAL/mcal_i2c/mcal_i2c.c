@@ -2,7 +2,7 @@
  * @file    mcal_i2c.c
  * @brief   I2C 驱动 - MCAL 层实现
  * @note    原 main.c 的 MX_I2C1_Init() 已移植到本文件
- *          - I2C1: 7-bit 地址模式，时序 0x10D19CE4（BMP280 / INA226 共用）
+ *          - I2C1: 7-bit 地址模式，时序 0x10D19CE4（BMP581 / INA226 共用）
  *          - 引脚: PB8=SCL, PB9=SDA
  */
 
@@ -12,7 +12,7 @@
 extern void Error_Handler(void);
 
 /* ========== 传输超时 ==========
- * 有限超时：BMP280 单次寄存器/突发读正常 <10ms，100ms 足够覆盖正常传输，
+ * 有限超时：BMP581 单次寄存器/突发读正常 <10ms，100ms 足够覆盖正常传输，
  * 又能在 I2C 总线挂死时快速收敛，避免 Sensor 任务被无限阻塞。 */
 #define MCAL_I2C_XFER_TIMEOUT_MS  100U
 
@@ -27,7 +27,7 @@ void HAL_I2C_MspInit(I2C_HandleTypeDef *hi2c)
 {
     GPIO_InitTypeDef GPIO_InitStruct = {0};
     if (hi2c == &s_hi2c1) {
-        /* I2C1 内核时钟必须使能，否则寄存器写入无效、BMP280 每次传输 100ms 超时失败 */
+        /* I2C1 内核时钟必须使能，否则寄存器写入无效、BMP581 每次传输 100ms 超时失败 */
         __HAL_RCC_I2C1_CLK_ENABLE();
         __HAL_RCC_GPIOB_CLK_ENABLE();
         GPIO_InitStruct.Pin       = GPIO_PIN_8 | GPIO_PIN_9;   /* PB8=SCL, PB9=SDA */
@@ -75,7 +75,7 @@ static void _i2c1_init(void)
  * @details 从机可能在被打断的读传输中拉住 SDA 不放，导致后续所有传输超时。
  *          标准恢复流程：禁外设（PE=0 复位内部状态机）→ SCL/SDA 切 GPIO 开漏
  *          → 最多 9 个 SCL 时钟把从机残留位移 out → STOP → 重初始化外设。
- *          仅 Sensor 任务上下文调用（BMP280/INA226 均仅 Sensor 任务访问），无跨任务竞态。
+ *          仅 Sensor 任务上下文调用（BMP581/INA226 均仅 Sensor 任务访问），无跨任务竞态。
  *          尽力而为：重初始化失败不致命，后续传输会再次失败并重新触发恢复。
  */
 static void _i2c1_bus_recover(void)

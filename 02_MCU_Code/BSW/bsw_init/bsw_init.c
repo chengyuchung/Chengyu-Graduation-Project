@@ -11,7 +11,7 @@
 #include "main.h"               /* HAL_GetTick（时间戳注入，CubeMX 约定） */
 
 #include "bsw_ds18b20.h"
-#include "bsw_bmp280.h"
+#include "bsw_bmp581.h"
 #include "bsw_ina226.h"
 #include "bsw_power_ctrl.h"
 #include "bsw_dac_wave.h"
@@ -30,7 +30,7 @@ void bsw_init_all(void)
 
     /* BSW 传感器驱动需要时间戳 → 注入 HAL_GetTick 入口（CubeMX 约定） */
     bsw_ds18b20_set_tick_source(HAL_GetTick);
-    bsw_bmp280_set_tick_source(HAL_GetTick);
+    bsw_bmp581_set_tick_source(HAL_GetTick);
     bsw_ina226_set_tick_source(HAL_GetTick);
 
     /* DS18B20 初始化（1-Wire 复位存在性检测；3.3V 常开域供电）
@@ -46,15 +46,15 @@ void bsw_init_all(void)
      * 初始化后所有通道默认关闭（安全上电） */
     bsw_power_ctrl_init();
 
-    /* BMP280 初始化（地址 0x76，SDO 拉低；如硬件 SDO 接 VDD 改为 0x77） */
-    bsw_bmp280_ret_t bmp280_ret = bsw_bmp280_init(I2C_ID_1, BSW_BMP280_I2C_ADDR_0x76);
-    if (bmp280_ret != BSW_BMP280_OK)
+    /* BMP581 初始化（地址 0x46，SDO 拉低；如硬件 SDO 接 VDDIO 改为 0x47） */
+    bsw_bmp581_ret_t bmp581_ret = bsw_bmp581_init(I2C_ID_1, BSW_BMP581_I2C_ADDR_0x46);
+    if (bmp581_ret != BSW_BMP581_OK)
     {
-        bsw_log("[INIT] BMP280 init failed ret=%d, offline at boot\r\n", (int)bmp280_ret);
+        bsw_log("[INIT] BMP581 init failed ret=%d, offline at boot\r\n", (int)bmp581_ret);
     }
 
     /* INA226 初始化（地址 0x40，A0=A1=GND；VS=3.3V 常开域，VBUS=电池常接，
-     * 与 BMP280 同 I2C1 总线同供电域，不依赖继电器）
+     * 与 BMP581 同 I2C1 总线同供电域）
      * 失败不阻断启动：模块置离线态，app_sensor 按电池无效降级处理 */
     bsw_ina226_ret_t ina226_ret = bsw_ina226_init(I2C_ID_1, BSW_INA226_I2C_ADDR_0x40);
     if (ina226_ret != BSW_INA226_OK)
@@ -70,7 +70,7 @@ void bsw_init_all(void)
         bsw_log("[INIT] DAC wave init failed ret=%d, no TX carrier\r\n", (int)dac_wave_ret);
     }
 
-    /* ADC1 环形缓冲区采集启动（5V 母线由硬件直供常开，继电器已取消，无需等待上电时序）
+    /* ADC1 环形缓冲区采集启动（5V 母线由硬件直供常开，无需等待上电时序）
      * 启动后约一个容量时长（当前 512 点 / 1000Hz = 512ms）环形 buffer 一圈采样满，
      * 之后上层方可信任 snapshot() 返回值。 */
     bsw_adc_ringbuf_ret_t adc_ringbuf_ret = bsw_adc_ringbuf_init();

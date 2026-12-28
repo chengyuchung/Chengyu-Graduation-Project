@@ -25,6 +25,7 @@ static const gpio_pin_map_t s_gpio_map[] = {
     [GPIO_PIN_AD9833_FSYNC]  = {AD9833_FSYNC_GPIO_Port,       AD9833_FSYNC_Pin},       /* PC4 预留：AD9833 备用方案 */
     [GPIO_PIN_PA_POWER]      = {GPIOC,                        GPIO_PIN_8},             /* PC8 功率放大器电源控制 */
     [GPIO_PIN_AP_ERRO]       = {GPIOC,                        GPIO_PIN_7},             /* PC7 功放故障检测输入（FAULTZ） */
+    [GPIO_PIN_INA226_ALERT]  = {GPIOB,                        GPIO_PIN_2},             /* PB2 电量计告警检测输入（ALERT） */
 };
 
 /* ========== 引脚数量 ========== */
@@ -82,6 +83,13 @@ void mcal_gpio_init(void)
     GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
     HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
     HAL_GPIO_WritePin(GPIOB, GPIO_PIN_3 | GPIO_PIN_4 | GPIO_PIN_5, GPIO_PIN_RESET);
+
+    /* PB2（INA226_ALERT 电量计告警检测）：输入。INA226 ALERT 为开漏输出，
+       板载 R23 10kΩ 上拉到 3.3V，无需内部上下拉；高=正常，低=告警 */
+    GPIO_InitStruct.Pin   = GPIO_PIN_2;
+    GPIO_InitStruct.Mode  = GPIO_MODE_INPUT;
+    GPIO_InitStruct.Pull  = GPIO_NOPULL;
+    HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
     
     /* PD2（LED_SCAN 扫频指示灯）：CubeMX 未配置，需要手动初始化 */
     __HAL_RCC_GPIOD_CLK_ENABLE();

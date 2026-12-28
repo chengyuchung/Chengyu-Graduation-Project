@@ -6,8 +6,9 @@
  *   - 16 位寄存器读/写（基于 mcal_i2c，MSB 在前）
  *   - 标定（CAL=0x0800，Current_LSB=250µA，Rshunt=10mΩ）
  *   - 配置（16 次均值，分流+母线连续转换，35.2ms 刷新）
+ *   - ALERT 告警（BUL 母线欠压 18V，透明模式）+ PB2 引脚采样与边沿日志
  *
- * BSW 层职责（与 bsw_bmp280 同构）：
+ * BSW 层职责（与 bsw_bmp581 同构）：
  *   - 设备在线状态机
  *   - 最近一次有效数据缓存
  *   - 连续失败计数 → 自动标记离线
@@ -21,6 +22,7 @@
 
 #include "bsw_ina226.h"
 #include "mcal_i2c.h"
+#include "mcal_gpio.h"
 #include "bsw_log.h"
 #include <stddef.h>
 
@@ -30,6 +32,8 @@
 #define INA226_REG_POWER          0x03U   /* 功率 */
 #define INA226_REG_CURRENT        0x04U   /* 电流（二进制补码） */
 #define INA226_REG_CAL            0x05U   /* 标定：决定电流/功率 LSB */
+#define INA226_REG_MASK_ENABLE    0x06U   /* 屏蔽/使能：告警源选择 + AFF/CVRF/OVF 标志 */
+#define INA226_REG_ALERT_LIMIT    0x07U   /* 警报限值：与所选告警源寄存器原始值比较 */
 #define INA226_REG_MFRID          0xFEU   /* Manufacturer ID（固定 0x5449，TI） */
 
 /* ========== 标定值 ==========
@@ -66,6 +70,7 @@ static uint8_t             s_consec_err = 0U;    /* 连续读失败计数（达�
 static bsw_ina226_data_t   s_cached     = {0};
 static uint8_t             s_has_cached = 0U;
 static bsw_ina226_tick_fn  s_tick_fn    = 0;
+static uint8_t             s_alert_prev = 0U;   /* 上轮 ALERT 状态（仅边沿打日志） */
 
 /* INA226 没有多寄存器自动递增突发读语义，每个 16 位寄存器必须独立寻址。 */
 static int32_t _read_reg16(uint8_t reg, uint16_t *p_value)
@@ -93,6 +98,7 @@ bsw_ina226_ret_t bsw_ina226_init(uint8_t i2c_id, uint8_t dev_addr_7bit)
     s_state      = BSW_INA226_STATE_UNINIT;
     s_consec_err = 0U;
     s_has_cached = 0U;
+    s_alert_prev = 0U;
 
     /* Manufacturer ID 校验（read_buf 带 status：无应答/读失败归 ERR_I2C，ID 不匹配归 ERR_CHIP_ID） */
     uint8_t id_buf[2] = {0};
@@ -117,6 +123,15 @@ bsw_ina226_ret_t bsw_ina226_init(uint8_t i2c_id, uint8_t dev_addr_7bit)
 
     /* Config：16 次均值 + 1.1ms 转换 + 分流/母线连续，35.2ms 刷新（写入即生效，无复位等待） */
     if (mcal_i2c_write_reg16(s_i2c_id, s_dev_addr, INA226_REG_CONFIG, INA226_CONFIG_VALUE) != 0)
+    {
+        s_state = BSW_INA226_STATE_ERR;
+        return BSW_INA226_ERR_I2C;
+    }
+
+    /* Alert Limit + Mask/Enable：BUL 母线欠压 18V，APOL=0 低有效、LEN=0 透明。
+     * 上电默认 M/E=0（告警全禁），必须显式使能；热重启残留配置在此被覆盖。 */
+    if (mcal_i2c_write_reg16(s_i2c_id, s_dev_addr, INA226_REG_ALERT_LIMIT, BSW_INA226_ALERT_LIMIT) != 0
+        || mcal_i2c_write_reg16(s_i2c_id, s_dev_addr, INA226_REG_MASK_ENABLE, BSW_INA226_ALERT_MASK) != 0)
     {
         s_state = BSW_INA226_STATE_ERR;
         return BSW_INA226_ERR_I2C;
@@ -160,19 +175,21 @@ bsw_ina226_ret_t bsw_ina226_read(bsw_ina226_data_t *out)
         }
         return BSW_INA226_ERR_I2C;
     }
-    /* ERR→OK 恢复沿：器件可能已掉电复位（CAL=0 → 电流/功率恒 0）或 init 曾失败
-     * （CAL 从未写入），必须重写 CAL+Config。本帧数据采于旧配置，作废；
-     * 下帧在新配置下读取有效数据（避免忙等 35ms 均值窗）。 */
+    /* ERR→OK 恢复沿：器件可能已掉电复位（CAL=0 → 电流/功率恒 0，M/E=0 → 告警全禁）
+     * 或 init 曾失败（CAL 从未写入），必须重写 CAL+Config+Alert。本帧数据采于旧配置，
+     * 作废；下帧在新配置下读取有效数据（避免忙等 35ms 均值窗）。 */
     if (s_state == BSW_INA226_STATE_ERR)
     {
         if (mcal_i2c_write_reg16(s_i2c_id, s_dev_addr, INA226_REG_CAL, INA226_CAL_VALUE) != 0
-            || mcal_i2c_write_reg16(s_i2c_id, s_dev_addr, INA226_REG_CONFIG, INA226_CONFIG_VALUE) != 0)
+            || mcal_i2c_write_reg16(s_i2c_id, s_dev_addr, INA226_REG_CONFIG, INA226_CONFIG_VALUE) != 0
+            || mcal_i2c_write_reg16(s_i2c_id, s_dev_addr, INA226_REG_ALERT_LIMIT, BSW_INA226_ALERT_LIMIT) != 0
+            || mcal_i2c_write_reg16(s_i2c_id, s_dev_addr, INA226_REG_MASK_ENABLE, BSW_INA226_ALERT_MASK) != 0)
         {
             return BSW_INA226_ERR_I2C;   /* 配置失败：保持 ERR，下帧重试恢复 */
         }
         s_consec_err = 0U;
         s_state = BSW_INA226_STATE_OK;
-        bsw_log("[INA226] recovered: CAL/Config rewritten\r\n");
+        bsw_log("[INA226] recovered: CAL/Config/Alert rewritten\r\n");
         return BSW_INA226_ERR_I2C;       /* 本帧作废，下帧取新配置数据 */
     }
     s_consec_err = 0U;
@@ -190,6 +207,29 @@ bsw_ina226_ret_t bsw_ina226_read(bsw_ina226_data_t *out)
     s_cached.timestamp      = (s_tick_fn != 0) ? s_tick_fn() : 0U;
     s_cached.state          = BSW_INA226_STATE_OK;
     s_has_cached            = 1U;
+
+    /* ALERT 引脚采样（PB2，开漏低有效）：告警时读 Mask/Enable 取 AFF/OVF 标志。
+     * 引脚电平权威；标志读失败不废测量数据，置 0xFFFF 哨兵供上层区分
+     * （正常读回必含已使能的告警位，不可能为 0xFFFF）。 */
+    uint8_t alert = (mcal_gpio_read(GPIO_PIN_INA226_ALERT) == GPIO_LOW) ? 1U : 0U;
+    uint16_t flags = 0U;
+    if (alert != 0U)
+    {
+        uint16_t me_raw = 0U;
+        flags = (_read_reg16(INA226_REG_MASK_ENABLE, &me_raw) == 0) ? me_raw : 0xFFFFU;
+    }
+    /* 边沿日志：仅告警产生/解除沿各打一次，避免持续告警期间刷屏 */
+    if (alert != 0U && s_alert_prev == 0U)
+    {
+        bsw_log("[INA226] ALERT asserted: ME=0x%04X\r\n", (unsigned)flags);
+    }
+    else if (alert == 0U && s_alert_prev != 0U)
+    {
+        bsw_log("[INA226] ALERT deasserted\r\n");
+    }
+    s_alert_prev          = alert;
+    s_cached.alert_active = alert;
+    s_cached.alert_flags  = flags;
 
     *out    = s_cached;
     s_state = BSW_INA226_STATE_OK;

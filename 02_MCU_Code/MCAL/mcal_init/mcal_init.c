@@ -28,6 +28,6 @@ void mcal_init_all(void)
     mcal_adc_init();                         /* 6. ADC1+ADC2（依赖 DMA + TIM6） */
 
     (void)mcal_dac_init();                   /* 7. DAC1+TIM4+DMA（调制波形，替代 AD9833） */
-    mcal_i2c_init(I2C_ID_1);                 /* 8. I2C1（BMP280） */
+    mcal_i2c_init(I2C_ID_1);                 /* 8. I2C1（BMP581） */
 }
 

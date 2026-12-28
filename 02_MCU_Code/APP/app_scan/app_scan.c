@@ -121,7 +121,7 @@ static void _start_sweep_session(uint32_t now_tick)
      * 扫频推导），握手路径跳过发前监听（LBT 仅由 app_link 业务 TX 相位编排）。 */
     (void)bsw_bfsk_mod_stop();
 
-    /* 关闭 ADC，停止解调（发射模式不需要接收；显式 stop 归 IDLE 并关比较器，
+    /* 关闭 ADC，停止解调（发射模式不需要接收；显式 stop 归 IDLE，
      * 避免扫频发射期间解调器仍停留在 RUNNING 状态） */
     bsw_adc_ringbuf_disable();
     app_msg_receive_stop();

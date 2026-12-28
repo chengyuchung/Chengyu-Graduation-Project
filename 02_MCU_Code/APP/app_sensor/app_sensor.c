@@ -3,7 +3,7 @@
  * @brief   传感器聚合 - APP 层实现
  *
  * 职责：
- *   - 周期性触发 DS18B20 测温 + 读取 BMP280 气压 + 读取 INA226 电池
+ *   - 周期性触发 DS18B20 测温 + 读取 BMP581 气压 + 读取 INA226 电池
  *   - 维护最新快照（温度 + 气压 + 电池 + 时间戳 + per-field valid）
  *   - 对外提供单个 get_data() 快照接口
  *
@@ -15,7 +15,7 @@
 
 #include "app_sensor.h"
 #include "bsw_ds18b20.h"
-#include "bsw_bmp280.h"
+#include "bsw_bmp581.h"
 #include "bsw_ina226.h"
 #include "bsw_log.h"
 #include "FreeRTOS.h"
@@ -128,10 +128,11 @@ void app_sensor_task(uint32_t now)
     s_work.temp_valid  = 0U;
     s_work.press_valid = 0U;
     s_work.batt_valid  = 0U;
+    s_work.batt_alert  = 0U;
 
-    /* 气压：BMP280（I2C，有限超时，挂死时快速收敛而非无限阻塞） */
-    bsw_bmp280_data_t p = {0};
-    if (bsw_bmp280_read(&p) == BSW_BMP280_OK) {
+    /* 气压：BMP581（I2C，有限超时，挂死时快速收敛而非无限阻塞） */
+    bsw_bmp581_data_t p = {0};
+    if (bsw_bmp581_read(&p) == BSW_BMP581_OK) {
         s_work.pressure_kpa = (uint16_t)(p.pressure_pa / 1000u);  /* Pa → kPa */
         s_work.press_valid  = 1U;
     }
@@ -143,6 +144,7 @@ void app_sensor_task(uint32_t now)
         s_work.current_ma = bat.current_ma;
         s_work.batt_pct   = _batt_mv_to_pct(bat.bus_voltage_mv);
         s_work.batt_valid = 1U;
+        s_work.batt_alert = bat.alert_active;
     }
 
     /* 温度：启动 DS18B20 转换（非阻塞），转入 WAIT_TEMP 相等满 750ms 再读 */
@@ -190,7 +192,7 @@ const char *app_sensor_get_str(void)
     uint32_t abs_i = (raw_i < 0) ? (uint32_t)(-raw_i) : (uint32_t)raw_i;
 
     snprintf(buf, sizeof(buf),
-             "T=%s%d.%02d C  P=%u kPa  B=%u%% %u.%02uV I=%s%dmA%s%s%s",
+             "T=%s%d.%02d C  P=%u kPa  B=%u%% %u.%02uV I=%s%dmA%s%s%s%s",
              (raw_t < 0) ? "-" : "",
              t_int, t_dec,
              p_kpa,
@@ -201,7 +203,8 @@ const char *app_sensor_get_str(void)
              (int)abs_i,
              data.temp_valid  ? "" : " (T-NA)",
              data.press_valid ? "" : " (P-NA)",
-             data.batt_valid  ? "" : " (B-NA)");
+             data.batt_valid  ? "" : " (B-NA)",
+             (data.batt_valid && data.batt_alert) ? " (B-ALERT)" : "");
 
     return buf;
 }

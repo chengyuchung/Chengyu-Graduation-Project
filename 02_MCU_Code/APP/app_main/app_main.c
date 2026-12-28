@@ -85,7 +85,7 @@ void app_main_init(void)
     /* ============ BSW 日志首发（验证 MCAL UART → BSW log 链路） ============ */
     bsw_log("[MAIN] UnderGround node boot OK (RTOS online)\r\n");
 
-    /* 看门狗在全部慢初始化（BMP280 I2C / DS18B20）完成后、任务创建前启动：
+    /* 看门狗在全部慢初始化（BMP581 I2C / DS18B20）完成后、任务创建前启动：
      * 杜绝启动期误复位，同时覆盖任务创建期 configASSERT 死循环（IWDG ~2s 被动复位）。
      * 启动→idle 首喂间隔 ms 级 ≪ 2s。随后 main 调 osKernelStart。 */
     mcal_iwdg_init();

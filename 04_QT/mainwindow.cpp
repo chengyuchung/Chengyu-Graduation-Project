@@ -625,9 +625,6 @@ QWidget *MainWindow::buildCommandPage()
     m_btnVersion = new QPushButton(QStringLiteral("查看版本 (v)"), cmdGroup);
     m_btnTempPress = new QPushButton(QStringLiteral("查询温压 (t)"), cmdGroup);
     m_btnBattery = new QPushButton(QStringLiteral("查询电量 (b)"), cmdGroup);
-    // 固件电量采集未接线（_handle_query_battery 故意不回包），禁用避免假超时告警
-    m_btnBattery->setEnabled(false);
-    m_btnBattery->setToolTip(QStringLiteral("固件电量采集未接线，暂不支持查询（硬件就绪后启用）"));
     m_btnFreq = new QPushButton(QStringLiteral("查询频点 (f)"), cmdGroup);
     m_btnScan = new QPushButton(QStringLiteral("命令扫频 (s)"), cmdGroup);
     m_btnHeartbeat = new QPushButton(QStringLiteral("心跳排查 (h)"), cmdGroup);
