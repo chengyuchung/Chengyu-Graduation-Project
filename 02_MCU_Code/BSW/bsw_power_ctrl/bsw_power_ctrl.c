@@ -6,6 +6,8 @@
 
 #include "bsw_power_ctrl.h"
 #include "mcal_gpio.h"
+#include "mcal_timer.h"      /* mcal_timer_delay_ms：TR 继电器建立等待 */
+#include "mcal_syscfg.h"     /* MCAL_SYS_CFG_TR_SETTLE_MS */
 
 /* ========== 通道配置表项 ========== */
 typedef struct {
@@ -127,10 +129,12 @@ power_ctrl_ret_t bsw_power_ctrl_on(power_channel_t ch)
     }
     
     /* 收发切换先于功放：仅功放通道联动 TR_CTL。先置高切到发射通路，
-     * 再使能功放；继电器建立≤4ms 由后续 WARMUP(60ms) 覆盖（AUD/§13.4）。 */
+     * 等待继电器建立(MCAL_SYS_CFG_TR_SETTLE_MS)后再使能功放，
+     * 确保功放输出前触点已稳定在发射通路（§13.4）。 */
     if (ch == POWER_CH_PA)
     {
         mcal_gpio_write(GPIO_PIN_TR_CTL, GPIO_HIGH);
+        mcal_timer_delay_ms(MCAL_SYS_CFG_TR_SETTLE_MS);
     }
 
     /* 更新状态 */

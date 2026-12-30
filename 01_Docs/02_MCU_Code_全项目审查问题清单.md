@@ -68,12 +68,12 @@
 
 ### 1.2 构建结果
 
-2026-12-30 使用当前 `BFSK.uvprojx`（VETx/512KB）执行 Keil 增量 Build（含 AUD-029 512KB 迁移 + PE0 TR_CTL 驱动），结果为：
+2026-12-30 使用当前 `BFSK.uvprojx`（VETx/512KB）执行 Keil 增量 Build（含 AUD-029 512KB 迁移 + PE0 TR_CTL 驱动 + TR 建立等待），结果为：
 
 ```text
-Program Size: Code=66076 RO-data=2280 RW-data=372 ZI-data=23212
+Program Size: Code=66084 RO-data=2280 RW-data=372 ZI-data=23212
 "BFSK\BFSK.axf" - 0 Error(s), 0 Warning(s).
-Build Time Elapsed: 00:00:24
+Build Time Elapsed: 00:01:01
 ```
 
 该结果只说明当前工程能够编译、链接，不代表通信功能闭环已经成立，也不消除本文需要故障注入或 HIL 的问题。
@@ -2053,8 +2053,8 @@ Flash 非法地址会回退编译默认值，正常合法配置不会触发；�
 - 语义：PE0 高=调制/发射通路（**先于功放使能**），低（上电默认）=解调/接收通路（接收电路接通）。
 - 实现（2026-12-30）：集中在 [bsw_power_ctrl.c](../02_MCU_Code/BSW/bsw_power_ctrl/bsw_power_ctrl.c) 功放通道联动——`on(POWER_CH_PA)` **先置 TR_CTL 高再使能功放**；`off(POWER_CH_PA)` **先关功放再置 TR_CTL 低**；`init()` 置 TR_CTL 低（默认接收）。全部发送路径（调制 FSM/扫频/1010 共 9 处功放开/关）均经 bsw_power_ctrl，故自动获得正确时序。
 - [mcal_gpio.c](../02_MCU_Code/MCAL/mcal_gpio/mcal_gpio.c)/.h：新增 `GPIO_PIN_TR_CTL=11`→PE0，推挽输出、初始低，使能 GPIOE 时钟。
-- 时序：TR 高→功放 WARMUP(60ms) 覆盖继电器建立≤4ms；冷却结束先关功放再 TR 低回接收；LBT/接收期功放 off→TR 低，接收电路接通。
-- 状态：**已实现，待 HIL**。Keil 增量 Build 0 Error/0 Warning（Code=66076）。仍需 HIL 实测 T/R 切换与发射/接收通路。
+- 时序（2026-12-30 按用户要求补 TR 建立等待）：**TR 高→等待继电器建立 `MCAL_SYS_CFG_TR_SETTLE_MS`(10ms)→功放使能→WARMUP(60ms)→发送**；波形结束→COOLDOWN/扫频尾窗(≥60ms)→**先关功放→再 TR 低**回接收；LBT/接收期功放 off→TR 低，接收电路接通。即"先切调制电路→等待→再开功放"与"波形结束→等待→再切回接收"两条均满足。
+- 状态：**已实现，待 HIL**。Keil 增量 Build 0 Error/0 Warning（Code=66084）。仍需 HIL 实测 T/R 切换与发射/接收通路。
 
 ## 13.5 文档同步
 
