@@ -147,9 +147,13 @@ void app_sensor_task(uint32_t now)
         s_work.batt_alert = bat.alert_active;
     }
 
-    /* 温度：启动 DS18B20 转换（非阻塞），转入 WAIT_TEMP 相等满 750ms 再读 */
+    /* 温度：启动 DS18B20 转换（非阻塞），转入 WAIT_TEMP 相等满 750ms 再读。
+     * 转换起点取 trigger 成功后的实时 tick，而非任务入口 now：前置 BMP581/INA226
+     * 的 I2C 读取可能耗时（单次事务超时可达 100ms），沿用入口 now 会把这段前置
+     * 耗时计入 750ms 等待，使实际转换不足 750ms 而读到上一次结果（AUD-021）。
+     * xTaskGetTickCount() 与任务入口 now 同源同单位（ms），WAIT_TEMP 相减基准一致。 */
     if (bsw_ds18b20_trigger() == 0) {
-        s_temp_start = now;
+        s_temp_start = xTaskGetTickCount();
         s_phase      = SENSOR_PHASE_WAIT_TEMP;
     } else {
         /* 启动失败：本帧温度无效（气压可能已成功），直接收尾 */

@@ -98,6 +98,9 @@ void bsw_power_ctrl_init(void)
         mcal_gpio_write(p_config->gpio_pin, gpio_level);
     }
     
+    /* 收发切换默认接收态：TR_CTL 低（与 mcal_gpio_init 初始低一致，双保险） */
+    mcal_gpio_write(GPIO_PIN_TR_CTL, GPIO_LOW);
+
     /* 标记模块已初始化 */
     s_inited = 1;
 }
@@ -123,6 +126,13 @@ power_ctrl_ret_t bsw_power_ctrl_on(power_channel_t ch)
         return POWER_CTRL_OK;
     }
     
+    /* 收发切换先于功放：仅功放通道联动 TR_CTL。先置高切到发射通路，
+     * 再使能功放；继电器建立≤4ms 由后续 WARMUP(60ms) 覆盖（AUD/§13.4）。 */
+    if (ch == POWER_CH_PA)
+    {
+        mcal_gpio_write(GPIO_PIN_TR_CTL, GPIO_HIGH);
+    }
+
     /* 更新状态 */
     p_config->state = 1;
     
@@ -160,7 +170,13 @@ power_ctrl_ret_t bsw_power_ctrl_off(power_channel_t ch)
     /* 写入 GPIO */
     uint8_t gpio_level = power_ctrl_to_gpio_level(p_config, 0);
     mcal_gpio_write(p_config->gpio_pin, gpio_level);
-    
+
+    /* 先关功放再翻回接收：仅功放通道联动 TR_CTL，置低切回接收通路（§13.4）。 */
+    if (ch == POWER_CH_PA)
+    {
+        mcal_gpio_write(GPIO_PIN_TR_CTL, GPIO_LOW);
+    }
+
     return POWER_CTRL_OK;
 }
 

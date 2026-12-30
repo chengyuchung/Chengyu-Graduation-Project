@@ -26,6 +26,7 @@ static const gpio_pin_map_t s_gpio_map[] = {
     [GPIO_PIN_PA_POWER]      = {GPIOC,                        GPIO_PIN_8},             /* PC8 功率放大器电源控制 */
     [GPIO_PIN_AP_ERRO]       = {GPIOC,                        GPIO_PIN_7},             /* PC7 功放故障检测输入（FAULTZ） */
     [GPIO_PIN_INA226_ALERT]  = {GPIOB,                        GPIO_PIN_2},             /* PB2 电量计告警检测输入（ALERT） */
+    [GPIO_PIN_TR_CTL]        = {GPIOE,                        GPIO_PIN_0},             /* PE0 收发切换 TR_CTL（K1 线圈经 Q3） */
 };
 
 /* ========== 引脚数量 ========== */
@@ -99,6 +100,17 @@ void mcal_gpio_init(void)
     GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
     HAL_GPIO_Init(GPIOD, &GPIO_InitStruct);
     HAL_GPIO_WritePin(GPIOD, GPIO_PIN_2, GPIO_PIN_RESET);
+
+    /* PE0（TR_CTL 收发切换控制）：推挽输出，初始低=接收态（安全上电）。
+       高=调制/发射通路（须先于功放使能 PC8 置高），低=解调/接收通路。
+       板载 R46 下拉保证复位/高阻期低电平；经 NMOS Q3 驱动 K1 线圈。 */
+    __HAL_RCC_GPIOE_CLK_ENABLE();
+    GPIO_InitStruct.Pin   = GPIO_PIN_0;
+    GPIO_InitStruct.Mode  = GPIO_MODE_OUTPUT_PP;
+    GPIO_InitStruct.Pull  = GPIO_NOPULL;
+    GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
+    HAL_GPIO_Init(GPIOE, &GPIO_InitStruct);
+    HAL_GPIO_WritePin(GPIOE, GPIO_PIN_0, GPIO_PIN_RESET);
 }
 
 void mcal_gpio_write(uint8_t pin, uint8_t level)

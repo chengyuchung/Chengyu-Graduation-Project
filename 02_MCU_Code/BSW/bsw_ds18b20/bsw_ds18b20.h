@@ -81,8 +81,10 @@ int bsw_ds18b20_init(void);
 /**
  * @brief   启动一次温度转换（非阻塞）
  * @retval  0=成功  <0=错误码
- * @note    ERR（离线）态允许触发作为恢复探测，成功自动清 ERR 回 OK；
- *          UNINIT 态拒绝。get_result() 仍仅健康（OK）态可读。
+ * @note    ERR（离线）态允许触发作为恢复探测；UNINIT 态拒绝。
+ *          转换启动成功不清错误计数、不改状态——错误计数清零与 ERR→OK 恢复
+ *          统一在 get_result() 完整读成功后处理，避免持续读失败被每轮 trigger
+ *          清零而永远累计不到离线阈值（AUD-022）。
  */
 int bsw_ds18b20_trigger(void);
 
@@ -93,6 +95,8 @@ int bsw_ds18b20_trigger(void);
  * @note    调用方须先 bsw_ds18b20_trigger() 启动转换，并等待
  *          ≥ BSW_DS18B20_CONVERT_MIN_MS（750ms）后再调本函数，
  *          否则读到的是上一次转换结果或无效数据。
+ * @note    OK 态正常读取，ERR 态放行作恢复探测读取（UNINIT 拒绝）。
+ *          读成功才清错误计数、置 OK 并确认恢复；读失败累计错误计数。
  */
 int bsw_ds18b20_get_result(bsw_ds18b20_data_t *data);
 

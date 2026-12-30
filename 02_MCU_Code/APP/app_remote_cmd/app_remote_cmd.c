@@ -15,6 +15,7 @@
 #include "bsw_bfsk_mod.h"      /* 噪声底调试：采样与发送互斥判断 */
 #include "app_node_fsm.h"
 #include "app_link.h"
+#include "app_frame_handler.h"   /* 本地查询回显：t/b/f 0 查自身复用查询处理表 */
 #include "FreeRTOS.h"
 #include "task.h"          /* taskENTER_CRITICAL：噪声监测 ADC check+act 与 Fsm-LBT 互斥 */
 
@@ -59,6 +60,9 @@ static uint32_t          s_noise_sample_start = 0;
 /* ============================================================================ */
 /* 内部辅助                                                                       */
 /* ============================================================================ */
+
+/* 前向声明：本地查询回显复用 RESPOND 格式化（定义见文末） */
+static void _print_query_response(const proto_frame_t *p_frame);
 
 /**
  * @brief 触发一条下行查询帧（井上 → 目标节点）
@@ -192,6 +196,29 @@ static void _send_query_arg(proto_query_msg_t msg, const char *p, uint32_t now_t
         bsw_log("ERR target arg: expected node 0..49\r\n");
         return;
     }
+
+    /* 目标即本机（井上 t/b/f 0 查自身）：井上与其他节点一样有自己的温压/电量/频点，
+     * 本地读自身数据组 RESPOND 并回显，不下总线、不占用在途锁（AUD-023）。
+     * 数据无效时处理表返回 0 帧并已打印 WARN，与远端查询门禁一致。 */
+    if (target == bsw_node_id_get())
+    {
+        proto_frame_t reply;
+        uint8_t reply_count = 0;
+        if (app_frame_handler_local_query((uint8_t)msg, &reply, &reply_count)
+            == FRAME_HANDLER_OK)
+        {
+            if (reply_count > 0u)
+            {
+                _print_query_response(&reply);
+            }
+        }
+        else
+        {
+            bsw_log("ERR local query failed\r\n");
+        }
+        return;
+    }
+
     _send_query(msg, target, now_tick);
 }
 

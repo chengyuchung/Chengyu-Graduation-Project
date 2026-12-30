@@ -25,6 +25,7 @@ extern "C" {
 #define GPIO_PIN_PA_POWER      8    /* 功率放大器电源控制（PC8） */
 #define GPIO_PIN_AP_ERRO       9    /* 功放故障检测输入（PC7，TPA3116D2 FAULTZ：高=正常/低=故障） */
 #define GPIO_PIN_INA226_ALERT  10   /* 电量计告警检测输入（PB2，INA226 ALERT：高=正常/低=告警） */
+#define GPIO_PIN_TR_CTL        11   /* PE0 收发切换 TR_CTL：高=调制/发射(先于功放)，低(默认)=解调/接收 */
 
 /* ========== 宏定义：电平 ========== */
 #define GPIO_LOW   0U

@@ -21,23 +21,23 @@
 
 /* ========== Flash 存储配置 ========== */
 
-/* STM32L476VG 1MB Flash，出厂默认双 Bank（DBANK=1）：
- *   Bank1: 0x08000000 ~ 0x0807FFFF，Bank2: 0x08080000 ~ 0x080FFFFF
- *   每 Bank 256 页，每页 2KB
- * 配置区使用 Bank2 最后一页（Bank 内页号 255，全局页号 511），
- * 地址 0x080FF800，远离代码区。
- * 注意：HAL 擦除按 Bank 内页号寻址，Page 必须传 255 而非 511。
+/* STM32L476VE 512KB Flash，出厂默认双 Bank（DBANK=1）：
+ *   Bank1: 0x08000000 ~ 0x0803FFFF，Bank2: 0x08040000 ~ 0x0807FFFF
+ *   每 Bank 128 页，每页 2KB
+ * 配置区使用 Bank2 最后一页（Bank 内页号 127，全局页号 255），
+ * 地址 0x0807F800，远离代码区。
+ * 注意：HAL 擦除按 Bank 内页号寻址，Page 必须传 127 而非 255。
  */
 #define FREQ_STORAGE_PAGE_SIZE      2048U
 #define FREQ_STORAGE_BASE_ADDR      0x08000000U
-#define FREQ_STORAGE_TOTAL_SIZE     (1024U * 1024U)
-#define FREQ_STORAGE_BANK_PAGE_NUM  255U
+#define FREQ_STORAGE_TOTAL_SIZE     (512U * 1024U)
+#define FREQ_STORAGE_BANK_PAGE_NUM  127U
 #define FREQ_STORAGE_ADDR           (FREQ_STORAGE_BASE_ADDR + FREQ_STORAGE_TOTAL_SIZE - FREQ_STORAGE_PAGE_SIZE)
 
 /* 地址一致性：Bank2 基址 + Bank 内页号×页大小 必须等于配置区地址，
  * 防止 Bank/页号/地址再次漂移（编译期检查） */
 typedef char freq_storage_addr_check[
-    (0x08080000U + FREQ_STORAGE_BANK_PAGE_NUM * FREQ_STORAGE_PAGE_SIZE
+    (0x08040000U + FREQ_STORAGE_BANK_PAGE_NUM * FREQ_STORAGE_PAGE_SIZE
      == FREQ_STORAGE_ADDR) ? 1 : -1];
 
 /* V5 魔术字 "FRQ5" 与独立提交字均使用非 0、非擦除态的固定值。 */
@@ -176,7 +176,7 @@ static int32_t _erase_config_page(void)
     uint32_t page_error = 0;
 
     erase_init.TypeErase = FLASH_TYPEERASE_PAGES;
-    erase_init.Banks     = FLASH_BANK_2;  /* 配置区位于 Bank2（0x08080000 起） */
+    erase_init.Banks     = FLASH_BANK_2;  /* 配置区位于 Bank2（0x08040000 起，512KB/2） */
     erase_init.Page      = FREQ_STORAGE_BANK_PAGE_NUM;
     erase_init.NbPages   = 1;
 

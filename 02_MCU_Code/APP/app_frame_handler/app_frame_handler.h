@@ -98,6 +98,19 @@ frame_handler_ret_t app_frame_handler_dispatch(const proto_frame_t *frame,
                                               uint32_t now_tick,
                                               frame_handler_route_t *p_route);
 
+/**
+ * @brief   本地查询回显：目标为本机时复用查询处理表，从本机传感器/频对组 RESPOND
+ * @param   msg_num       查询子类型（proto_query_msg_t）
+ * @param   p_reply_buf   输出：RESPOND 帧缓冲（至少 1 帧容量）
+ * @param   p_reply_count 输出：回复帧数（0 = 数据无效不回复，与远端查询门禁一致）
+ * @return  FRAME_HANDLER_OK / FRAME_HANDLER_ERR_PARAM / FRAME_HANDLER_ERR_UNKNOWN_TYPE
+ * @note    仅组帧不发送、不经总线，由调用方本地回显（井上 t/b/f 0 查自身温压/电量/频点）。
+ *          数据有效性门禁与远端查询完全一致（复用同一查询处理表）。
+ */
+frame_handler_ret_t app_frame_handler_local_query(uint8_t msg_num,
+                                                  proto_frame_t *p_reply_buf,
+                                                  uint8_t *p_reply_count);
+
 #ifdef __cplusplus
 }
 #endif

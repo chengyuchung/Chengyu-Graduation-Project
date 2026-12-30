@@ -146,8 +146,10 @@ int bsw_ds18b20_is_online(void)
 
 int bsw_ds18b20_trigger(void)
 {
-    /* 仅拦截 UNINIT；ERR 态放行作恢复探测（app_sensor 5s 快重试驱动），
-     * 转换启动成功即清 ERR 回 OK，无需复位/重 init */
+    /* 仅拦截 UNINIT；ERR 态放行作恢复探测（app_sensor 5s 快重试驱动）。
+     * 转换启动成功只是本轮第一步，不代表采集成功：错误计数清零与 ERR→OK
+     * 恢复统一推迟到 get_result() 完整读成功后处理。否则持续读结果/CRC 失败
+     * 会被每轮 trigger 清零，永远累计不到离线阈值（AUD-022）。 */
     if (s_state == BSW_DS18B20_UNINIT) return -1;
 
     ds18b20_ret_t ret = ds18b20_start_convert();
@@ -155,12 +157,6 @@ int bsw_ds18b20_trigger(void)
         on_error(ret);
         return (int)ret;
     }
-    /* 仅 ERR→OK 恢复沿打一条 */
-    if (s_state == BSW_DS18B20_ERR) {
-        bsw_log("[DS18B20] recovered: convert start OK\r\n");
-    }
-    s_consec_err = 0;
-    s_state      = BSW_DS18B20_OK;
     return DS18B20_OK;
 }
 
@@ -170,7 +166,8 @@ int bsw_ds18b20_get_result(bsw_ds18b20_data_t *data)
     int16_t        raw = 0;
 
     if (data == NULL) return -1;
-    if (s_state != BSW_DS18B20_OK) return -1;
+    /* UNINIT 拒绝；OK 正常读取，ERR 放行作恢复探测读取（trigger 已成功启动转换）。 */
+    if (s_state == BSW_DS18B20_UNINIT) return -1;
 
     /* 非阻塞：直接读 scratchpad（CRC 校验 + 全 0xFF/0x00 检测）。
      * 转换须由调用方先 trigger() 并等满 ≥750ms，本函数不再启动/等待转换。 */
@@ -180,8 +177,13 @@ int bsw_ds18b20_get_result(bsw_ds18b20_data_t *data)
         return (int)ret;
     }
 
-    /* 成功：清错误计数 + 更新缓存 */
+    /* 完整一轮（trigger + 读结果）成功：此刻才清错误计数并确认 ERR→OK 恢复。
+     * 恢复日志仅在读成功沿打印，避免持续读失败期间误报"已恢复"。 */
+    if (s_state == BSW_DS18B20_ERR) {
+        bsw_log("[DS18B20] recovered: read OK\r\n");
+    }
     s_consec_err         = 0;
+    s_state              = BSW_DS18B20_OK;
     s_cached.raw_value   = raw;
     s_cached.timestamp   = (s_tick_fn != 0) ? s_tick_fn() : 0U;
     s_cached.state       = BSW_DS18B20_OK;

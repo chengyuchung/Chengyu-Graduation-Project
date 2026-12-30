@@ -293,6 +293,31 @@ void app_frame_handler_init(void)
     /* 当前无需要初始化的内容（各 BSW 模块自己负责 init）*/
 }
 
+frame_handler_ret_t app_frame_handler_local_query(uint8_t msg_num,
+                                                  proto_frame_t *p_reply_buf,
+                                                  uint8_t *p_reply_count)
+{
+    if ((p_reply_buf == NULL) || (p_reply_count == NULL))
+    {
+        return FRAME_HANDLER_ERR_PARAM;
+    }
+    *p_reply_count = 0;
+
+    /* 构造一条"发往本机"的查询帧，复用查询处理表从本机数据组 RESPOND。
+     * 处理函数以 frame->addr.src 作回复 dst、bsw_node_id_get() 作来源，
+     * 本机查询两者皆本机地址。仅组帧不发送，由调用方本地回显（AUD-023）。 */
+    proto_frame_t query;
+    memset(&query, 0, sizeof(query));
+    query.addr.dst          = bsw_node_id_get();
+    query.addr.src          = bsw_node_id_get();
+    query.type_info.type    = PROTO_TYPE_QUERY;
+    query.type_info.msg_num = msg_num;
+    query.payload_len       = PROTO_CMD_PAYLOAD_SIZE;
+    query.payload[0]        = bsw_node_id_get();
+
+    return _handle_query_frame(&query, p_reply_buf, p_reply_count);
+}
+
 frame_handler_ret_t app_frame_handler_dispatch(const proto_frame_t *frame,
                                               uint32_t now_tick,
                                               frame_handler_route_t *p_route)
